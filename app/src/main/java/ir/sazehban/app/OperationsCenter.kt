@@ -34,7 +34,18 @@ private data class OpsAttendance(val employeeId: Long, val employeeName: String,
 private data class OpsCheck(val id: Long, val number: String, val bank: String, val amount: Long, val dueDate: String, val kind: String, val party: String, val settled: Boolean)
 
 private fun opsToday(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-private fun opsMoney(s: String): Long = s.filter { it.isDigit() }.toLongOrNull() ?: 0L
+private fun opsMoney(s: String): Long {
+    val normalized = s.map { ch ->
+        when (ch) {
+            '۰' -> '0'; '۱' -> '1'; '۲' -> '2'; '۳' -> '3'; '۴' -> '4'
+            '۵' -> '5'; '۶' -> '6'; '۷' -> '7'; '۸' -> '8'; '۹' -> '9'
+            '٠' -> '0'; '١' -> '1'; '٢' -> '2'; '٣' -> '3'; '٤' -> '4'
+            '٥' -> '5'; '٦' -> '6'; '٧' -> '7'; '٨' -> '8'; '٩' -> '9'
+            else -> ch
+        }
+    }.filter { it.isDigit() }.joinToString("")
+    return normalized.toLongOrNull() ?: 0L
+}
 private fun opsFormat(n: Long): String = String.format(Locale.US, "%,d", n)
 
 class OperationsActivity : ComponentActivity() {
