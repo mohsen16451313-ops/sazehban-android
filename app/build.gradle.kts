@@ -7,13 +7,36 @@ plugins {
 android {
     namespace = "ir.sazehban.app"
     compileSdk = 35
+
     defaultConfig {
+        // شناسه برنامه را برای سازگاری با نصب‌های قبلی تغییر ندهید.
         applicationId = "ir.sazehban.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
     }
+
+    // امضای ثابت انتشار از متغیرهای محیطی CI خوانده می‌شود.
+    // کلید امضا نباید داخل مخزن یا فایل APK قرار گیرد.
+    val signingStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    if (!signingStorePath.isNullOrBlank()) {
+        signingConfigs {
+            create("stableRelease") {
+                storeFile = file(signingStorePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+        buildTypes {
+            getByName("release") {
+                signingConfig = signingConfigs.getByName("stableRelease")
+                isMinifyEnabled = false
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
