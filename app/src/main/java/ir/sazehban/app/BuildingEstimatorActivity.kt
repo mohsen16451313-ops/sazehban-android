@@ -80,11 +80,11 @@ private fun BuildingEstimatorScreen(){
         Box {
             OutlinedButton(onClick={cityMenu=true},modifier=Modifier.fillMaxWidth()) { Text("شهر مبنای قیمت: "+selectedCity) }
             DropdownMenu(expanded=cityMenu,onDismissRequest={cityMenu=false}) {
-                estimateCities.forEach { city -> DropdownMenuItem(text={Text(city)},onClick={selectedCity=city;cityMenu=false}) }
+                estimateCities.forEach { city -> DropdownMenuItem(text={Text(city)},onClick={save();selectedCity=city;cityMenu=false}) }
             }
         }
         OutlinedTextField(newCity,{newCity=it},label={Text("افزودن شهر دیگر")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-        OutlinedButton(onClick={if(newCity.trim().isNotEmpty()){selectedCity=newCity.trim();newCity="";cityMenu=false}},modifier=Modifier.fillMaxWidth()) { Text("استفاده از شهر جدید") }
+        OutlinedButton(onClick={if(newCity.trim().isNotEmpty()){save();selectedCity=newCity.trim();newCity="";cityMenu=false}},modifier=Modifier.fillMaxWidth()) { Text("استفاده از شهر جدید") }
         Text("قیمت‌ها و دستمزدهای واردشده برای هر شهر جداگانه ذخیره می‌شوند.",style=MaterialTheme.typography.bodySmall)
         Text("مشخصات زمین و ساختمان",fontWeight=FontWeight.Bold)
         OutlinedTextField(land,{land=it},label={Text("مساحت زمین (مترمربع)")},modifier=Modifier.fillMaxWidth())
