@@ -2,6 +2,8 @@ package ir.sazehban.app
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Build
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -18,6 +20,10 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 
 private data class OpsProject(val id: Long, val name: String, val address: String, val budget: Long)
 private data class OpsEmployee(
@@ -34,6 +40,11 @@ private fun opsFormat(n: Long): String = String.format(Locale.US, "%,d", n)
 class OperationsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val reminder = PeriodicWorkRequestBuilder<CheckReminderWorker>(12, TimeUnit.HOURS).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork("sazehban_check_reminders", ExistingPeriodicWorkPolicy.KEEP, reminder)
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 501)
+        }
         setContent { MaterialTheme { OperationsCenter(this) } }
     }
 }
