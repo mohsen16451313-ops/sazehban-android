@@ -233,6 +233,8 @@ private fun SazehbanApp() {
                                 Column(Modifier.weight(1f)) {
                                     Text("سازه‌بان", color = Gold, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
                                     Text("مدیریت هوشمند ساخت‌وساز", color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
+                                    Text("بسم الله الرحمن الرحیم", color = Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
                             Text("نسخه ۲۲  |  گروه فنی و مهندسی رایکا با کمک ChatGPT", color = Gold, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Text("🏗️", style = MaterialTheme.typography.displaySmall)
