@@ -1,6 +1,15 @@
 package ir.sazehban.app
 
 import android.content.Context
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import java.io.OutputStreamWriter
+import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +35,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 
 private val Navy = Color(0xFF071D35)
 private val NavySoft = Color(0xFF123653)
@@ -39,6 +53,10 @@ private data class Expense(val title: String, val amount: Long, val project: Str
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val backupRequest = PeriodicWorkRequestBuilder<AutomaticBackupWorker>(24, TimeUnit.HOURS).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "sazehban_daily_backup", ExistingPeriodicWorkPolicy.KEEP, backupRequest
+        )
         setContent { SazehbanApp() }
     }
 }
@@ -65,6 +83,15 @@ private fun SazehbanApp() {
         }
     }
     val formatter = remember { NumberFormat.getNumberInstance(Locale("fa", "IR")) }
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) writeUri(context, uri, backupJson(project, expenses))
+    }
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) writeUri(context, uri, expensesCsv(expenses))
+    }
+    val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) writePdf(context, uri, project, expenses)
+    }
     val total = expenses.sumOf { it.amount }
 
     MaterialTheme(
@@ -311,4 +338,64 @@ private fun saveExpenses(prefs: android.content.SharedPreferences, expenses: Lis
         )
     }
     prefs.edit().putString("expenses", array.toString()).apply()
+}
+
+private fun backupJson(project: String, expenses: List<Expense>): String {
+    val items = JSONArray()
+    expenses.forEach { e ->
+        items.put(JSONObject().put("title", e.title).put("amount", e.amount).put("project", e.project))
+    }
+    return JSONObject().put("format", "sazehban-backup-v1")
+        .put("createdAt", System.currentTimeMillis())
+        .put("project", project).put("expenses", items).toString(2)
+}
+
+private fun expensesCsv(expenses: List<Expense>): String {
+    val out = StringBuilder("\uFEFFشرح هزینه,مبلغ به تومان,پروژه\r\n")
+    expenses.forEach { e ->
+        val title = e.title.replace("\"", "\"\"")
+        val project = e.project.replace("\"", "\"\"")
+        out.append("\"").append(title).append("\",")
+            .append(e.amount).append(",\"").append(project).append("\"\r\n")
+    }
+    return out.toString()
+}
+
+private fun writeUri(context: Context, uri: Uri, content: String) {
+    context.contentResolver.openOutputStream(uri)?.use { stream ->
+        OutputStreamWriter(stream, StandardCharsets.UTF_8).use { it.write(content) }
+    }
+}
+
+private fun writePdf(context: Context, uri: Uri, project: String, expenses: List<Expense>) {
+    val pdf = PdfDocument()
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14f; color = android.graphics.Color.BLACK }
+    val page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+    val canvas = page.canvas
+    paint.textSize = 22f
+    paint.isFakeBoldText = true
+    canvas.drawText("SAZEHBAN - Project Expense Report", 40f, 55f, paint)
+    paint.textSize = 14f
+    paint.isFakeBoldText = false
+    canvas.drawText("Project: $project", 40f, 90f, paint)
+    canvas.drawText("Generated: " + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()), 40f, 115f, paint)
+    canvas.drawLine(40f, 135f, 555f, 135f, paint)
+    var y = 165f
+    canvas.drawText("No.", 40f, y, paint)
+    canvas.drawText("Description", 85f, y, paint)
+    canvas.drawText("Amount (Toman)", 390f, y, paint)
+    y += 28f
+    expenses.forEachIndexed { index, e ->
+        if (y > 790f) return@forEachIndexed
+        canvas.drawText((index + 1).toString(), 40f, y, paint)
+        canvas.drawText(e.title.take(42), 85f, y, paint)
+        canvas.drawText(e.amount.toString(), 390f, y, paint)
+        y += 24f
+    }
+    canvas.drawLine(40f, y + 8f, 555f, y + 8f, paint)
+    paint.isFakeBoldText = true
+    canvas.drawText("Total expenses: " + expenses.sumOf { it.amount } + " Toman", 40f, y + 35f, paint)
+    pdf.finishPage(page)
+    context.contentResolver.openOutputStream(uri)?.use { pdf.writeTo(it) }
+    pdf.close()
 }
