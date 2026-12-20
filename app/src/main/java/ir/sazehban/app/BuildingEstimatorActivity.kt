@@ -109,7 +109,7 @@ private fun BuildingEstimatorScreen(){
             Slider(value=progress[s]?:0f,onValueChange={progress[s]=it},valueRange=0f..100f)
             Text("وزن در پیشرفت کل: "+weights[i]+"٪",style=MaterialTheme.typography.labelSmall)
         }}
-        Card{Column(Modifier.padding(12.dp)){Text("پیشرفت کل پروژه",fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%.1f",overall)+"٪",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary);LinearProgressIndicator(progress={overall.coerceIn(0f,100f)/100f},modifier=Modifier.fillMaxWidth())}}
+        Card{Column(Modifier.padding(12.dp)){Text("پیشرفت کل پروژه",fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%.1f",overall)+"٪",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary);LinearProgressIndicator(progress=(overall.coerceIn(0f,100f)/100f),modifier=Modifier.fillMaxWidth())}}
         Button(onClick={save();notice="گزارش پیشرفت ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text("ذخیره گزارش پیشرفت")}
         if(notice.isNotBlank())Text(notice,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold)
         Text("این نسخه هنوز متره دقیق تیرچه و فوم، لیستوفر میلگرد، آجر بر اساس سطح واقعی دیوار، سنگ نما و پنجره بر اساس ابعاد نقشه، و ریزمتره برق و مکانیک را انجام نمی‌دهد. برای آن‌ها نقشه معماری، سازه و تأسیسات لازم است. قیمت زنده نیز به شهر و منبع معتبر قیمت نیاز دارد.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
