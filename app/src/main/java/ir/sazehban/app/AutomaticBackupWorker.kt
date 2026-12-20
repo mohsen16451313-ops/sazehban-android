@@ -20,6 +20,9 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                 .put("createdAt", System.currentTimeMillis())
                 .put("project", prefs.getString("project_name", "پروژه نمونه"))
                 .put("expenses", expenses)
+            listOf("contractor_contracts", "ops_projects", "ops_employees", "ops_attendance", "ops_checks").forEach { key ->
+                payload.put(key, prefs.getString(key, "[]") ?: "[]")
+            }
             val dir = File(applicationContext.filesDir, "automatic-backups")
             if (!dir.exists() && !dir.mkdirs()) return Result.retry()
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
