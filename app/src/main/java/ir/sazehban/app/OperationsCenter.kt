@@ -1,0 +1,144 @@
+package ir.sazehban.app
+
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private data class OpsProject(val id: Long, val name: String, val address: String, val budget: Long)
+private data class OpsEmployee(
+    val id: Long, val name: String, val phone: String, val role: String, val project: String,
+    val payType: String, val basePay: Long, val expectedDays: Int, val dailyHours: Int, val overtimeFactor: Double
+)
+private data class OpsAttendance(val employeeId: Long, val employeeName: String, val date: String, val inAt: Long, val outAt: Long)
+private data class OpsCheck(val id: Long, val number: String, val bank: String, val amount: Long, val dueDate: String, val kind: String, val party: String, val settled: Boolean)
+
+private fun opsToday(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+private fun opsMoney(s: String): Long = s.filter { it.isDigit() }.toLongOrNull() ?: 0L
+private fun opsFormat(n: Long): String = String.format(Locale.US, "%,d", n)
+
+class OperationsActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { MaterialTheme { OperationsCenter(this) } }
+    }
+}
+
+@Composable
+private fun OperationsCenter(context: Context) {
+    val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
+    val projects = remember { mutableStateListOf<OpsProject>().apply {
+        try { val a=JSONArray(prefs.getString("ops_projects","[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsProject(o.optLong("id"),o.optString("name"),o.optString("address"),o.optLong("budget")))}} catch(_:Exception){clear()}
+    } }
+    val employees = remember { mutableStateListOf<OpsEmployee>().apply {
+        try { val a=JSONArray(prefs.getString("ops_employees","[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsEmployee(o.optLong("id"),o.optString("name"),o.optString("phone"),o.optString("role"),o.optString("project"),o.optString("payType","ماهانه"),o.optLong("basePay"),o.optInt("expectedDays",26),o.optInt("dailyHours",8),o.optDouble("overtimeFactor",1.4)))}} catch(_:Exception){clear()}
+    } }
+    val attendance = remember { mutableStateListOf<OpsAttendance>().apply {
+        try { val a=JSONArray(prefs.getString("ops_attendance","[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsAttendance(o.optLong("employeeId"),o.optString("employeeName"),o.optString("date"),o.optLong("inAt"),o.optLong("outAt")))}} catch(_:Exception){clear()}
+    } }
+    val checks = remember { mutableStateListOf<OpsCheck>().apply {
+        try { val a=JSONArray(prefs.getString("ops_checks","[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsCheck(o.optLong("id"),o.optString("number"),o.optString("bank"),o.optLong("amount"),o.optString("dueDate"),o.optString("kind"),o.optString("party"),o.optBoolean("settled")))}} catch(_:Exception){clear()}
+    } }
+    fun saveProjects(){val a=JSONArray();projects.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("address",it.address).put("budget",it.budget))};prefs.edit().putString("ops_projects",a.toString()).apply()}
+    fun saveEmployees(){val a=JSONArray();employees.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("phone",it.phone).put("role",it.role).put("project",it.project).put("payType",it.payType).put("basePay",it.basePay).put("expectedDays",it.expectedDays).put("dailyHours",it.dailyHours).put("overtimeFactor",it.overtimeFactor))};prefs.edit().putString("ops_employees",a.toString()).apply()}
+    fun saveAttendance(){val a=JSONArray();attendance.forEach{a.put(JSONObject().put("employeeId",it.employeeId).put("employeeName",it.employeeName).put("date",it.date).put("inAt",it.inAt).put("outAt",it.outAt))};prefs.edit().putString("ops_attendance",a.toString()).apply()}
+    fun saveChecks(){val a=JSONArray();checks.forEach{a.put(JSONObject().put("id",it.id).put("number",it.number).put("bank",it.bank).put("amount",it.amount).put("dueDate",it.dueDate).put("kind",it.kind).put("party",it.party).put("settled",it.settled))};prefs.edit().putString("ops_checks",a.toString()).apply()}
+
+    var tab by remember { mutableIntStateOf(0) }
+    var pName by remember { mutableStateOf("") }; var pAddress by remember { mutableStateOf("") }; var pBudget by remember { mutableStateOf("") }
+    var eName by remember { mutableStateOf("") }; var ePhone by remember { mutableStateOf("") }; var eRole by remember { mutableStateOf("") }; var eProject by remember { mutableStateOf("") }
+    var payType by remember { mutableStateOf("ماهانه") }; var basePay by remember { mutableStateOf("") }; var expectedDays by remember { mutableStateOf("26") }; var dailyHours by remember { mutableStateOf("8") }; var overtimeFactor by remember { mutableStateOf("1.4") }
+    var attendanceName by remember { mutableStateOf("") }
+    var cNumber by remember { mutableStateOf("") }; var cBank by remember { mutableStateOf("") }; var cAmount by remember { mutableStateOf("") }; var cDate by remember { mutableStateOf("") }; var cKind by remember { mutableStateOf("پرداختی") }; var cParty by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf("") }
+    val today=opsToday(); val month=SimpleDateFormat("yyyy-MM",Locale.US).format(Date())
+    val dueSoon=checks.filter{c->!c.settled && runCatching{val due=SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(c.dueDate)?.time ?: Long.MAX_VALUE;val now=SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(today)?.time ?: System.currentTimeMillis();due>=now && due-now<=259200000L}.getOrDefault(false)}
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Text("مرکز عملیات سازه‌بان",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+        Text("این بخش اطلاعات را روی همین گوشی نگه می‌دارد. همگام‌سازی چند گوشی و حساب‌های کاربری نیازمند سرور امن است.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(dueSoon.isNotEmpty()) Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFFFF0D5))){Column(Modifier.padding(12.dp)){Text("هشدار: چک نزدیک سررسید",fontWeight=FontWeight.Bold,color=Color(0xFF8A4B00));dueSoon.forEach{Text("شماره "+it.number+" | "+it.dueDate+" | "+opsFormat(it.amount)+" تومان")}}}
+        ScrollableTabRow(selectedTabIndex=tab){listOf("پروژه‌ها","کارمندان","حضور و غیاب","چک‌ها","حقوق").forEachIndexed{i,label->Tab(selected=tab==i,onClick={tab=i},text={Text(label)})}}
+        when(tab){
+            0->{
+                Text("افزودن پروژه",fontWeight=FontWeight.Bold)
+                OutlinedTextField(pName,{pName=it},label={Text("نام پروژه")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(pAddress,{pAddress=it},label={Text("نشانی")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(pBudget,{pBudget=it},label={Text("بودجه به تومان")},modifier=Modifier.fillMaxWidth())
+                Button(onClick={if(pName.isBlank())notice="نام پروژه را وارد کن." else{projects.add(OpsProject(System.currentTimeMillis(),pName.trim(),pAddress.trim(),opsMoney(pBudget)));saveProjects();pName="";pAddress="";pBudget="";notice="پروژه ذخیره شد."}},modifier=Modifier.fillMaxWidth()){Text("ذخیره پروژه")}
+                Text("پروژه‌های ثبت‌شده: "+projects.size,fontWeight=FontWeight.Bold)
+                projects.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(p.name,fontWeight=FontWeight.Bold);Text(p.address);Text("بودجه: "+opsFormat(p.budget)+" تومان");TextButton(onClick={projects.remove(p);saveProjects();notice="پروژه حذف شد."}){Text("حذف")}}}}
+            }
+            1->{
+                Text("ثبت کارمند و مبنای قرارداد دستمزد",fontWeight=FontWeight.Bold)
+                OutlinedTextField(eName,{eName=it},label={Text("نام و نام خانوادگی")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(ePhone,{ePhone=it},label={Text("شماره تماس")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(eRole,{eRole=it},label={Text("سمت / تخصص")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(eProject,{eProject=it},label={Text("پروژه محل خدمت")},modifier=Modifier.fillMaxWidth())
+                Text("نوع قرارداد پرداخت")
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("ماهانه","روزانه","ساعتی").forEach{FilterChip(selected=payType==it,onClick={payType=it},label={Text(it)})}}
+                OutlinedTextField(basePay,{basePay=it},label={Text("مبلغ پایه قرارداد به تومان")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(expectedDays,{expectedDays=it},label={Text("روز کاری ماهانه")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(dailyHours,{dailyHours=it},label={Text("ساعت موظفی روزانه")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(overtimeFactor,{overtimeFactor=it},label={Text("ضریب اضافه‌کاری توافق‌شده")},modifier=Modifier.fillMaxWidth())
+                Button(onClick={val wage=opsMoney(basePay);if(eName.isBlank()||wage<=0)notice="نام و مبلغ قرارداد را وارد کن." else{employees.add(OpsEmployee(System.currentTimeMillis(),eName.trim(),ePhone.trim(),eRole.trim(),eProject.trim(),payType,wage,expectedDays.toIntOrNull()?.coerceAtLeast(1)?:26,dailyHours.toIntOrNull()?.coerceAtLeast(1)?:8,overtimeFactor.toDoubleOrNull()?.coerceAtLeast(1.0)?:1.4));saveEmployees();eName="";ePhone="";eRole="";eProject="";basePay="";notice="کارمند ذخیره شد."}},modifier=Modifier.fillMaxWidth()){Text("ذخیره کارمند")}
+                Text("کارمندان: "+employees.size,fontWeight=FontWeight.Bold)
+                employees.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(e.name,fontWeight=FontWeight.Bold);Text(e.role+" | "+e.project);Text(e.payType+": "+opsFormat(e.basePay)+" تومان");Text("تماس: "+e.phone);TextButton(onClick={employees.remove(e);saveEmployees();notice="کارمند حذف شد."}){Text("حذف کارمند")}}}}
+            }
+            2->{
+                Text("ثبت ساعت ورود و خروج",fontWeight=FontWeight.Bold)
+                if(employees.isEmpty())Text("ابتدا کارمند ثبت کن.")
+                OutlinedTextField(attendanceName,{attendanceName=it},label={Text("نام دقیق کارمند")},modifier=Modifier.fillMaxWidth())
+                Text("تاریخ امروز: "+today)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Button(onClick={val e=employees.firstOrNull{it.name.equals(attendanceName.trim(),true)};if(e==null)notice="کارمند پیدا نشد." else if(attendance.any{it.employeeId==e.id&&it.date==today})notice="ورود امروز قبلاً ثبت شده." else{attendance.add(OpsAttendance(e.id,e.name,today,System.currentTimeMillis(),0L));saveAttendance();notice="ورود ثبت شد."}},modifier=Modifier.weight(1f)){Text("ثبت ورود")}
+                    Button(onClick={val e=employees.firstOrNull{it.name.equals(attendanceName.trim(),true)};val i=attendance.indexOfLast{it.employeeId==e?.id&&it.date==today&&it.outAt==0L};if(i<0)notice="ورود باز پیدا نشد." else{attendance[i]=attendance[i].copy(outAt=System.currentTimeMillis());saveAttendance();notice="خروج ثبت شد."}},modifier=Modifier.weight(1f)){Text("ثبت خروج")}
+                }
+                Text("سوابق حضور و غیاب",fontWeight=FontWeight.Bold)
+                attendance.sortedByDescending{it.inAt}.take(100).forEach{a->val ins=SimpleDateFormat("HH:mm",Locale.US).format(Date(a.inAt));val outs=if(a.outAt==0L)"ثبت نشده" else SimpleDateFormat("HH:mm",Locale.US).format(Date(a.outAt));Card{Column(Modifier.padding(10.dp)){Text(a.employeeName,fontWeight=FontWeight.Bold);Text(a.date+" | ورود "+ins+" | خروج "+outs)}}}
+            }
+            3->{
+                Text("ثبت چک و پیگیری سررسید",fontWeight=FontWeight.Bold)
+                OutlinedTextField(cNumber,{cNumber=it},label={Text("شماره چک")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(cBank,{cBank=it},label={Text("بانک / شعبه")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(cAmount,{cAmount=it},label={Text("مبلغ به تومان")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(cDate,{cDate=it},label={Text("سررسید به شکل YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("پرداختی","دریافتی").forEach{FilterChip(selected=cKind==it,onClick={cKind=it},label={Text(it)})}}
+                OutlinedTextField(cParty,{cParty=it},label={Text("طرف حساب / در وجه")},modifier=Modifier.fillMaxWidth())
+                Button(onClick={val valid=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).apply{isLenient=false}.parse(cDate);true}.getOrDefault(false);if(cNumber.isBlank()||opsMoney(cAmount)<=0||!valid)notice="شماره، مبلغ و تاریخ معتبر لازم است." else{checks.add(OpsCheck(System.currentTimeMillis(),cNumber.trim(),cBank.trim(),opsMoney(cAmount),cDate.trim(),cKind,cParty.trim(),false));saveChecks();cNumber="";cBank="";cAmount="";cDate="";cParty="";notice="چک ذخیره شد."}},modifier=Modifier.fillMaxWidth()){Text("ذخیره چک")}
+                Text("چک‌های ثبت‌شده: "+checks.size,fontWeight=FontWeight.Bold)
+                checks.sortedBy{it.dueDate}.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(c.kind+" | شماره "+c.number,fontWeight=FontWeight.Bold);Text(c.bank+" | "+c.party);Text(opsFormat(c.amount)+" تومان | سررسید "+c.dueDate);Text(if(c.settled)"تسویه شده" else "در انتظار تسویه",color=if(c.settled)Color(0xFF16834A) else Color(0xFFB36A00));Row{TextButton(onClick={val i=checks.indexOf(c);if(i>=0){checks[i]=c.copy(settled=!c.settled);saveChecks()}}){Text(if(c.settled)"بازگردانی" else "ثبت تسویه")};TextButton(onClick={checks.remove(c);saveChecks();notice="چک حذف شد."}){Text("حذف")}}}}}
+            }
+            4->{
+                Text("برآورد دستمزد از قرارداد و کارکرد",fontWeight=FontWeight.Bold)
+                Text("ماه محاسبه: "+month)
+                employees.forEach{e->
+                    val rows=attendance.filter{it.employeeId==e.id&&it.date.startsWith(month)&&it.outAt>it.inAt}
+                    val days=rows.size
+                    val hours=rows.sumOf{(it.outAt-it.inAt).toDouble()/3600000.0}
+                    val overtime=(hours-e.dailyHours.toDouble()*days).coerceAtLeast(0.0)
+                    val base=when(e.payType){"روزانه"->e.basePay*days;"ساعتی"->(e.basePay*hours).toLong();else->(e.basePay*days/e.expectedDays.coerceAtLeast(1)).toLong()}
+                    val hourly=when(e.payType){"ساعتی"->e.basePay.toDouble();"روزانه"->e.basePay.toDouble()/e.dailyHours.coerceAtLeast(1);else->e.basePay.toDouble()/(e.expectedDays.coerceAtLeast(1)*e.dailyHours.coerceAtLeast(1))}
+                    val extra=(overtime*hourly*e.overtimeFactor).toLong()
+                    Card{Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){Text(e.name,fontWeight=FontWeight.Bold);Text("روز کارکرد: "+days+" | ساعت: "+String.format(Locale.US,"%.1f",hours)+" | اضافه‌کاری: "+String.format(Locale.US,"%.1f",overtime));Text("دستمزد پایه: "+opsFormat(base)+" تومان");Text("اضافه‌کاری برآوردی: "+opsFormat(extra)+" تومان");Text("جمع: "+opsFormat(base+extra)+" تومان",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)}}
+                }
+                Text("این محاسبه برآورد اولیه است؛ کسورات بیمه و مالیات، تعطیل‌کاری، مرخصی، غیبت و قواعد خاص قانون کار هنوز لحاظ نشده‌اند.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if(notice.isNotBlank())Text(notice,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold)
+    }
+}
