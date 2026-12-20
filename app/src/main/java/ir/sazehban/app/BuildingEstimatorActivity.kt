@@ -16,6 +16,7 @@ import java.util.Locale
 import kotlin.math.ceil
 
 private data class EstItem(val key:String,val title:String,val unit:String,val factor:Double,val note:String)
+private val estimateCities = listOf("شیراز","تهران","اصفهان","مشهد","تبریز","کرج","اهواز","قم","کرمان","یزد","رشت","بندرعباس")
 private val estItems = listOf(
     EstItem("concrete","بتن آماده","مترمکعب",0.38,"ضریب اولیه؛ نقشه سازه و فونداسیون تعیین‌کننده‌اند."),
     EstItem("rebar","میلگرد","کیلوگرم",45.0,"فقط شاخص اولیه؛ مقدار قطعی از لیستوفر مهندس محاسب."),
@@ -43,6 +44,9 @@ private fun BuildingEstimatorScreen(){
     val ctx=androidx.compose.ui.platform.LocalContext.current
     val prefs=remember{ctx.getSharedPreferences("sazehban_data",android.content.Context.MODE_PRIVATE)}
     var project by remember{mutableStateOf(prefs.getString("est_project","")?:"")}
+    var selectedCity by remember{mutableStateOf(prefs.getString("est_city","شیراز")?:"شیراز")}
+    var cityMenu by remember{mutableStateOf(false)}
+    var newCity by remember{mutableStateOf("")}
     var land by remember{mutableStateOf(prefs.getString("est_land","509")?:"509")}
     var occupancy by remember{mutableStateOf(prefs.getString("est_occ","60")?:"60")}
     var floors by remember{mutableStateOf(prefs.getString("est_floors","4")?:"4")}
@@ -52,7 +56,7 @@ private fun BuildingEstimatorScreen(){
     var structure by remember{mutableStateOf(prefs.getString("est_structure","بتنی")?:"بتنی")}
     var notice by remember{mutableStateOf("")}
     val factors=remember{mutableStateMapOf<String,String>().apply{estItems.forEach{put(it.key,prefs.getString("est_factor_"+it.key,it.factor.toString())?:it.factor.toString())}}}
-    val prices=remember{mutableStateMapOf<String,String>().apply{estItems.forEach{put(it.key,prefs.getString("est_price_"+it.key,"0")?:"0")}}}
+    val prices=remember(selectedCity){mutableStateMapOf<String,String>().apply{estItems.forEach{put(it.key,prefs.getString("est_price_"+selectedCity+"_"+it.key,"0")?:"0")}}}
     val stages=listOf("مجوز و تجهیز کارگاه","خاکبرداری و فونداسیون","اسکلت و سقف‌ها","دیوارچینی و سفت‌کاری","تأسیسات برق و مکانیک","نما و پنجره","نازک‌کاری و کف","آزمایش و تحویل")
     val weights=listOf(8,12,25,15,15,10,12,3)
     val progress=remember{mutableStateMapOf<String,Float>().apply{stages.forEachIndexed{i,n->put(n,prefs.getFloat("est_progress_"+i,0f))}}
@@ -63,8 +67,8 @@ private fun BuildingEstimatorScreen(){
     val sum=lines.sumOf{(_,q,p)->(q*p).toLong()}
     val overall=stages.mapIndexed{i,s->(progress[s]?:0f)*weights[i]}.sum()/100f
     fun save(){
-        val e=prefs.edit().putString("est_project",project).putString("est_land",land).putString("est_occ",occupancy).putString("est_floors",floors).putString("est_basement",basement).putString("est_waste",waste).putString("est_height",height).putString("est_structure",structure)
-        factors.forEach{(k,v)->e.putString("est_factor_"+k,v)};prices.forEach{(k,v)->e.putString("est_price_"+k,v)}
+        val e=prefs.edit().putString("est_project",project).putString("est_city",selectedCity).putString("est_land",land).putString("est_occ",occupancy).putString("est_floors",floors).putString("est_basement",basement).putString("est_waste",waste).putString("est_height",height).putString("est_structure",structure)
+        factors.forEach{(k,v)->e.putString("est_factor_"+k,v)};prices.forEach{(k,v)->e.putString("est_price_"+selectedCity+"_"+k,v)}
         stages.forEachIndexed{i,s->e.putFloat("est_progress_"+i,progress[s]?:0f)}
         e.apply()
     }
@@ -72,6 +76,16 @@ private fun BuildingEstimatorScreen(){
         Text("متره، برآورد مصالح و پیشرفت پروژه",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
         Text("برآورد مقدماتی است؛ مقدار قطعی سازه باید از نقشه اجرایی و تأیید مهندس محاسب به دست آید.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         OutlinedTextField(project,{project=it},label={Text("نام پروژه")},modifier=Modifier.fillMaxWidth())
+        Text("شهر محل اجرای پروژه",fontWeight=FontWeight.Bold)
+        Box {
+            OutlinedButton(onClick={cityMenu=true},modifier=Modifier.fillMaxWidth()) { Text("شهر مبنای قیمت: "+selectedCity) }
+            DropdownMenu(expanded=cityMenu,onDismissRequest={cityMenu=false}) {
+                estimateCities.forEach { city -> DropdownMenuItem(text={Text(city)},onClick={selectedCity=city;cityMenu=false}) }
+            }
+        }
+        OutlinedTextField(newCity,{newCity=it},label={Text("افزودن شهر دیگر")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+        OutlinedButton(onClick={if(newCity.trim().isNotEmpty()){selectedCity=newCity.trim();newCity="";cityMenu=false}},modifier=Modifier.fillMaxWidth()) { Text("استفاده از شهر جدید") }
+        Text("قیمت‌ها و دستمزدهای واردشده برای هر شهر جداگانه ذخیره می‌شوند.",style=MaterialTheme.typography.bodySmall)
         Text("مشخصات زمین و ساختمان",fontWeight=FontWeight.Bold)
         OutlinedTextField(land,{land=it},label={Text("مساحت زمین (مترمربع)")},modifier=Modifier.fillMaxWidth())
         OutlinedTextField(occupancy,{occupancy=it},label={Text("درصد سطح اشغال")},modifier=Modifier.fillMaxWidth())
@@ -91,7 +105,7 @@ private fun BuildingEstimatorScreen(){
         Button(onClick={save();notice="مشخصات پروژه ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text("ذخیره مشخصات")}
         Divider()
         Text("متره مصالح و قیمت",fontWeight=FontWeight.Bold)
-        Text("قیمت واحد را به تومان وارد کن. ضرایب قابل ویرایش و صرفاً نقطه شروع هستند. قیمت بازار به‌صورت خودکار و زنده دریافت نمی‌شود.",style=MaterialTheme.typography.bodySmall)
+        Text("قیمت واحد را به تومان وارد کن. ضرایب قابل ویرایش و صرفاً نقطه شروع هستند. قیمت بازار هنوز خودکار و زنده دریافت نمی‌شود؛ برای هر شهر باید قیمت معتبر و تاریخ آن ثبت شود.",style=MaterialTheme.typography.bodySmall)
         lines.forEach{(item,qty,price)->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Text(item.title,fontWeight=FontWeight.Bold);Text(item.note,style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(factors[item.key]?:item.factor.toString(),{factors[item.key]=it},label={Text("ضریب مصرف به ازای هر مترمربع")},modifier=Modifier.fillMaxWidth(),singleLine=true)
