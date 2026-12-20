@@ -59,7 +59,7 @@ private fun BuildingEstimatorScreen(){
     val prices=remember(selectedCity){mutableStateMapOf<String,String>().apply{estItems.forEach{put(it.key,prefs.getString("est_price_"+selectedCity+"_"+it.key,"0")?:"0")}}}
     val stages=listOf("مجوز و تجهیز کارگاه","خاکبرداری و فونداسیون","اسکلت و سقف‌ها","دیوارچینی و سفت‌کاری","تأسیسات برق و مکانیک","نما و پنجره","نازک‌کاری و کف","آزمایش و تحویل")
     val weights=listOf(8,12,25,15,15,10,12,3)
-    val progress=remember{mutableStateMapOf<String,Float>().apply{stages.forEachIndexed{i,n->put(n,prefs.getFloat("est_progress_"+i,0f))}}
+    val progress=remember{mutableStateMapOf<String,Float>().apply{stages.forEachIndexed{i,n->put(n,prefs.getFloat("est_progress_"+i,0f))}}}
     fun n(s:String):Double=s.replace(',','.').filter{it.isDigit()||it=='.'}.toDoubleOrNull()?:0.0
     val landN=n(land);val occ=n(occupancy).coerceIn(0.0,100.0);val floorN=n(floors).toInt().coerceAtLeast(0);val basementN=n(basement).toInt().coerceAtLeast(0)
     val footprint=landN*occ/100.0;val above=footprint*floorN;val below=footprint*basementN;val total=above+below;val wasteN=n(waste).coerceIn(0.0,50.0)/100.0
