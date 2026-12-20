@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.print.PrintManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import java.io.OutputStreamWriter
@@ -49,6 +52,30 @@ private val Muted = Color(0xFF718096)
 
 private data class Expense(val title: String, val amount: Long, val project: String)
 
+private data class ContractorContract(
+    val number: String = "",
+    val date: String = "",
+    val employer: String = "",
+    val employerId: String = "",
+    val employerPhone: String = "",
+    val contractor: String = "",
+    val contractorId: String = "",
+    val contractorPhone: String = "",
+    val subject: String = "",
+    val projectAddress: String = "",
+    val amount: String = "",
+    val advance: String = "",
+    val startDate: String = "",
+    val endDate: String = "",
+    val workDescription: String = "",
+    val materials: String = "",
+    val paymentSchedule: String = "",
+    val delayPenalty: String = "",
+    val warranty: String = "",
+    val insuranceSafety: String = "",
+    val disputeResolution: String = ""
+)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,6 +96,31 @@ private fun SazehbanApp() {
     var amount by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var contractDraft by remember { mutableStateOf(ContractorContract()) }
+    var contractMessage by remember { mutableStateOf("") }
+    val contracts = remember {
+        mutableStateListOf<ContractorContract>().apply {
+            try {
+                val array = JSONArray(prefs.getString("contractor_contracts", "[]") ?: "[]")
+                for (i in 0 until array.length()) {
+                    val o = array.getJSONObject(i)
+                    add(ContractorContract(
+                        number = o.optString("number"), date = o.optString("date"),
+                        employer = o.optString("employer"), employerId = o.optString("employerId"),
+                        employerPhone = o.optString("employerPhone"), contractor = o.optString("contractor"),
+                        contractorId = o.optString("contractorId"), contractorPhone = o.optString("contractorPhone"),
+                        subject = o.optString("subject"), projectAddress = o.optString("projectAddress"),
+                        amount = o.optString("amount"), advance = o.optString("advance"),
+                        startDate = o.optString("startDate"), endDate = o.optString("endDate"),
+                        workDescription = o.optString("workDescription"), materials = o.optString("materials"),
+                        paymentSchedule = o.optString("paymentSchedule"), delayPenalty = o.optString("delayPenalty"),
+                        warranty = o.optString("warranty"), insuranceSafety = o.optString("insuranceSafety"),
+                        disputeResolution = o.optString("disputeResolution")
+                    ))
+                }
+            } catch (_: Exception) { clear() }
+        }
+    }
     val expenses = remember {
         mutableStateListOf<Expense>().apply {
             val raw = prefs.getString("expenses", "[]") ?: "[]"
@@ -157,6 +209,12 @@ private fun SazehbanApp() {
                             icon = { Text("▤", style = MaterialTheme.typography.titleLarge) },
                             label = { Text("هزینه‌ها") }
                         )
+                        NavigationBarItem(
+                            selected = selectedTab == 3,
+                            onClick = { selectedTab = 3 },
+                            icon = { Text("📄", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text("قراردادها") }
+                        )
                     }
                 }
             ) { padding ->
@@ -175,6 +233,7 @@ private fun SazehbanApp() {
                                 Column(Modifier.weight(1f)) {
                                     Text("سازه‌بان", color = Gold, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
                                     Text("مدیریت هوشمند ساخت‌وساز", color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
+                            Text("نسخه ۲۲  |  گروه فنی و مهندسی رایکا با کمک ChatGPT", color = Gold, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Text("🏗️", style = MaterialTheme.typography.displaySmall)
                             }
@@ -185,13 +244,13 @@ private fun SazehbanApp() {
                     }
                     item {
                         Text(
-                            when (selectedTab) { 1 -> "مدیریت پروژه"; 2 -> "ثبت و پیگیری هزینه‌ها"; else -> "نمای کلی" },
+                            when (selectedTab) { 1 -> "مدیریت پروژه"; 2 -> "ثبت و پیگیری هزینه‌ها"; 3 -> "قراردادهای پیمانکاران"; else -> "نمای کلی" },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = Ink
                         )
                     }
-                    if (selectedTab != 2) {
+                    if (selectedTab != 2 && selectedTab != 3) {
                         item {
                             OutlinedTextField(
                                 value = project,
@@ -247,7 +306,7 @@ private fun SazehbanApp() {
                             }
                         }
                     }
-                    if (selectedTab != 1) {
+                    if (selectedTab != 1 && selectedTab != 3) {
                         item {
                             Card(
                                 shape = RoundedCornerShape(20.dp),
@@ -295,6 +354,99 @@ private fun SazehbanApp() {
                             }
                         }
                     }
+
+                    if (selectedTab == 3) {
+                        item {
+                            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("تنظیم قرارداد پیمانکار", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Navy)
+                                    Text("فرم عمومی قرارداد پیمانکاری؛ موارد ستاره‌دار برای ثبت اولیه ضروری‌اند.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    ContractInput("شماره قرارداد", contractDraft.number) { contractDraft = contractDraft.copy(number = it) }
+                                    ContractInput("تاریخ تنظیم", contractDraft.date) { contractDraft = contractDraft.copy(date = it) }
+                                    Text("۱. مشخصات طرفین", fontWeight = FontWeight.Bold, color = Teal)
+                                    ContractInput("نام و مشخصات کارفرما *", contractDraft.employer) { contractDraft = contractDraft.copy(employer = it) }
+                                    ContractInput("کد ملی / شناسه ملی کارفرما", contractDraft.employerId) { contractDraft = contractDraft.copy(employerId = it) }
+                                    ContractInput("تلفن کارفرما", contractDraft.employerPhone) { contractDraft = contractDraft.copy(employerPhone = it) }
+                                    ContractInput("نام و مشخصات پیمانکار *", contractDraft.contractor) { contractDraft = contractDraft.copy(contractor = it) }
+                                    ContractInput("کد ملی / شناسه ملی پیمانکار", contractDraft.contractorId) { contractDraft = contractDraft.copy(contractorId = it) }
+                                    ContractInput("تلفن پیمانکار", contractDraft.contractorPhone) { contractDraft = contractDraft.copy(contractorPhone = it) }
+                                    Divider()
+                                    Text("۲. موضوع و مبلغ قرارداد", fontWeight = FontWeight.Bold, color = Teal)
+                                    ContractInput("موضوع قرارداد *", contractDraft.subject) { contractDraft = contractDraft.copy(subject = it) }
+                                    ContractInput("نشانی و محل اجرای کار", contractDraft.projectAddress) { contractDraft = contractDraft.copy(projectAddress = it) }
+                                    ContractInput("مبلغ کل قرارداد (تومان) *", contractDraft.amount) { contractDraft = contractDraft.copy(amount = it) }
+                                    ContractInput("مبلغ پیش‌پرداخت", contractDraft.advance) { contractDraft = contractDraft.copy(advance = it) }
+                                    ContractInput("تاریخ شروع", contractDraft.startDate) { contractDraft = contractDraft.copy(startDate = it) }
+                                    ContractInput("تاریخ پایان / مدت اجرا", contractDraft.endDate) { contractDraft = contractDraft.copy(endDate = it) }
+                                    Divider()
+                                    Text("۳. شرح فنی و تعهدات", fontWeight = FontWeight.Bold, color = Teal)
+                                    ContractInput("شرح دقیق عملیات، مقدار و کیفیت کار", contractDraft.workDescription, true) { contractDraft = contractDraft.copy(workDescription = it) }
+                                    ContractInput("وضعیت تأمین مصالح و ابزار", contractDraft.materials, true) { contractDraft = contractDraft.copy(materials = it) }
+                                    ContractInput("مراحل پرداخت و صورت‌وضعیت‌ها", contractDraft.paymentSchedule, true) { contractDraft = contractDraft.copy(paymentSchedule = it) }
+                                    ContractInput("وجه التزام تأخیر و شرایط تمدید", contractDraft.delayPenalty, true) { contractDraft = contractDraft.copy(delayPenalty = it) }
+                                    ContractInput("تضمین کیفیت، رفع نقص و دوره ضمانت", contractDraft.warranty, true) { contractDraft = contractDraft.copy(warranty = it) }
+                                    ContractInput("بیمه، ایمنی، حوادث و مسئولیت نیروی انسانی", contractDraft.insuranceSafety, true) { contractDraft = contractDraft.copy(insuranceSafety = it) }
+                                    ContractInput("فسخ، تحویل کار و حل اختلاف", contractDraft.disputeResolution, true) { contractDraft = contractDraft.copy(disputeResolution = it) }
+                                    if (contractMessage.isNotBlank()) Text(contractMessage, color = Teal, style = MaterialTheme.typography.bodySmall)
+                                    Button(
+                                        onClick = {
+                                            if (contractDraft.employer.isBlank() || contractDraft.contractor.isBlank() ||
+                                                contractDraft.subject.isBlank() || contractDraft.amount.isBlank()) {
+                                                contractMessage = "لطفاً مشخصات کارفرما، پیمانکار، موضوع و مبلغ را تکمیل کنید."
+                                            } else {
+                                                val saved = contractDraft.copy(
+                                                    number = contractDraft.number.ifBlank { "SR-" + (contracts.size + 1).toString().padStart(4, '0') },
+                                                    date = contractDraft.date.ifBlank { SimpleDateFormat("yyyy/MM/dd", Locale("fa", "IR")).format(Date()) }
+                                                )
+                                                contracts.add(0, saved)
+                                                saveContracts(prefs, contracts)
+                                                contractDraft = ContractorContract()
+                                                contractMessage = "قرارداد ذخیره شد. برای نسخه چاپی، دکمه چاپ را بزنید."
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Navy)
+                                    ) { Text("ذخیره قرارداد") }
+                                }
+                            }
+                        }
+                        item {
+                            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("قراردادهای ذخیره‌شده (" + contracts.size + ")", fontWeight = FontWeight.Bold, color = Ink)
+                                    if (contracts.isEmpty()) {
+                                        Text("هنوز قراردادی ثبت نشده است.", color = Muted)
+                                    } else {
+                                        contracts.forEach { contract ->
+                                            Card(colors = CardDefaults.cardColors(containerColor = Canvas)) {
+                                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                    Text(contract.subject, fontWeight = FontWeight.Bold, color = Navy)
+                                                    Text("شماره: " + contract.number + "  |  پیمانکار: " + contract.contractor, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                                    Text("مبلغ: " + contract.amount + " تومان", color = Teal, fontWeight = FontWeight.SemiBold)
+                                                    OutlinedButton(onClick = { printContract(context, contract) }, modifier = Modifier.fillMaxWidth()) {
+                                                        Text("چاپ قرارداد / ذخیره PDF")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text("درباره سازه‌بان", fontWeight = FontWeight.Bold, color = Navy)
+                                    Text("تیم سازنده: گروه فنی و مهندسی رایکا", color = Ink)
+                                    Text("با کمک هوش مصنوعی ChatGPT", color = Ink)
+                                    Text("نسخه ۲۲ | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text("این فرم نمونه است و جایگزین بررسی و تنظیم حقوقی قرارداد متناسب با پروژه، قوانین کار، بیمه و مالیات نیست.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+
+                    if (selectedTab != 3) {
                     item {
                         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -314,6 +466,8 @@ private fun SazehbanApp() {
                             }
                         }
                     }
+                    }
+                    if (selectedTab != 3) {
                     item {
                         Text(
                             if (selectedTab == 2) "سوابق هزینه" else "آخرین هزینه‌ها",
@@ -348,15 +502,29 @@ private fun SazehbanApp() {
                     }
                     item {
                         Text(
-                            "نسخه آزمایشی: اطلاعات پروژه و هزینه‌ها روی همین گوشی ذخیره می‌شود. امکانات حسابداری پیشرفته هنوز در حال توسعه است.",
+                            "نسخه ۲۲ آزمایشی: اطلاعات این نسخه روی همین گوشی ذخیره می‌شود. امکانات حسابداری پیشرفته هنوز در حال توسعه است.",
                             color = Muted,
                             style = MaterialTheme.typography.bodySmall
                         )
+                    }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ContractInput(label: String, value: String, multiline: Boolean = false, onValueChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        modifier = Modifier.fillMaxWidth(),
+        minLines = if (multiline) 3 else 1,
+        maxLines = if (multiline) 5 else 1,
+        shape = RoundedCornerShape(12.dp)
+    )
 }
 
 @Composable
@@ -373,6 +541,77 @@ private fun MetricCard(title: String, value: String, icon: String, accent: Color
             Text(value, color = accent, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
         }
     }
+}
+
+
+private fun saveContracts(prefs: android.content.SharedPreferences, contracts: List<ContractorContract>) {
+    val array = JSONArray()
+    contracts.forEach { c ->
+        array.put(JSONObject()
+            .put("number", c.number).put("date", c.date)
+            .put("employer", c.employer).put("employerId", c.employerId).put("employerPhone", c.employerPhone)
+            .put("contractor", c.contractor).put("contractorId", c.contractorId).put("contractorPhone", c.contractorPhone)
+            .put("subject", c.subject).put("projectAddress", c.projectAddress)
+            .put("amount", c.amount).put("advance", c.advance)
+            .put("startDate", c.startDate).put("endDate", c.endDate)
+            .put("workDescription", c.workDescription).put("materials", c.materials)
+            .put("paymentSchedule", c.paymentSchedule).put("delayPenalty", c.delayPenalty)
+            .put("warranty", c.warranty).put("insuranceSafety", c.insuranceSafety)
+            .put("disputeResolution", c.disputeResolution))
+    }
+    prefs.edit().putString("contractor_contracts", array.toString()).apply()
+}
+
+private fun htmlEscape(value: String): String = value
+    .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    .replace("\"", "&quot;").replace("\n", "<br>")
+
+private fun printContract(context: Context, c: ContractorContract) {
+    val sections = listOf(
+        "مشخصات قرارداد" to ("شماره: " + c.number + "　 تاریخ: " + c.date),
+        "مشخصات کارفرما" to ("نام: " + c.employer + "　 شناسه: " + c.employerId + "　 تلفن: " + c.employerPhone),
+        "مشخصات پیمانکار" to ("نام: " + c.contractor + "　 شناسه: " + c.contractorId + "　 تلفن: " + c.contractorPhone),
+        "موضوع و محل اجرا" to ("موضوع: " + c.subject + "　 محل: " + c.projectAddress),
+        "مبلغ و مدت" to ("مبلغ کل: " + c.amount + " تومان　 پیش‌پرداخت: " + c.advance + " تومان　 شروع: " + c.startDate + "　 پایان: " + c.endDate),
+        "شرح عملیات و مشخصات فنی" to c.workDescription,
+        "مصالح، ابزار و تجهیزات" to c.materials,
+        "مراحل پرداخت و صورت‌وضعیت‌ها" to c.paymentSchedule,
+        "تأخیر، تمدید و وجه التزام" to c.delayPenalty,
+        "تضمین کیفیت و رفع نقص" to c.warranty,
+        "بیمه، ایمنی و مسئولیت‌ها" to c.insuranceSafety,
+        "فسخ، تحویل و حل اختلاف" to c.disputeResolution
+    )
+    val body = StringBuilder()
+    sections.forEach { (title, value) ->
+        body.append("<section><h2>").append(htmlEscape(title)).append("</h2><p>")
+            .append(htmlEscape(value.ifBlank { "طبق توافق کتبی طرفین و قوانین لازم‌الاجرا تعیین شود." }))
+            .append("</p></section>")
+    }
+    body.append("<section><h2>شرایط عمومی و تأیید طرفین</h2>")
+        .append("<p>طرفین اقرار می‌نمایند مفاد قرارداد و پیوست‌های آن را مطالعه کرده و با اختیار و اهلیت قانونی امضا می‌کنند. هرگونه تغییر یا الحاق باید به‌صورت مکتوب و با امضای طرفین باشد. پیمانکار متعهد به اجرای کار مطابق مشخصات فنی، مقررات ایمنی و الزامات قانونی مرتبط است. کارفرما متعهد به فراهم‌کردن دسترسی‌های توافق‌شده و پرداخت مطالبات طبق برنامه مصوب است. تحویل کار با صورت‌جلسه کتبی انجام می‌شود و موارد نقص در صورت‌جلسه درج خواهد شد.</p>")
+        .append("<p>این متن قالب عمومی است؛ شروط اختصاصی، بیمه، مالیات، روابط کار، تضمین‌ها و مرجع حل اختلاف باید پیش از امضا با توجه به نوع پروژه بررسی و تکمیل شوند.</p>")
+        .append("<div class='sign'><div>امضا و اثر انگشت کارفرما<br><br><br>نام و تاریخ: ....................</div><div>امضا و اثر انگشت پیمانکار<br><br><br>نام و تاریخ: ....................</div></div>")
+        .append("<div class='sign'><div>شاهد اول: نام، شناسه و امضا<br><br>............................</div><div>شاهد دوم: نام، شناسه و امضا<br><br>............................</div></div>")
+        .append("<p>پیوست‌ها: نقشه‌ها، مشخصات فنی، فهرست مقادیر، برنامه زمان‌بندی، صورت‌جلسات و مدارک هویتی.</p></section>")
+    val html = "<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><style>" +
+        "@page{size:A4;margin:18mm}body{font-family:sans-serif;color:#17283b;line-height:2;font-size:12pt}" +
+        "h1{font-size:20pt;color:#071d35;text-align:center}h2{font-size:14pt;color:#0e756f;border-bottom:1px solid #bbb;padding-bottom:4px}" +
+        "section{break-inside:avoid;margin:12px 0}.meta{text-align:center;color:#555}.sign{display:flex;gap:24px;margin-top:30px}.sign div{width:50%;border:1px solid #aaa;padding:12px;min-height:90px}" +
+        ".footer{margin-top:24px;text-align:center;font-size:9pt;color:#777}</style></head><body>" +
+        "<h1>قرارداد پیمانکاری</h1><div class='meta'>سازه‌بان | نسخه ۲۲</div>" + body.toString() +
+        "<div class='footer'>فرم نمونه گروه فنی و مهندسی رایکا با کمک ChatGPT</div></body></html>"
+    val webView = WebView(context)
+    webView.settings.javaScriptEnabled = false
+    webView.webViewClient = object : WebViewClient() {
+        override fun onPageFinished(view: WebView, url: String?) {
+            val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+            val adapter = view.createPrintDocumentAdapter("قرارداد-" + c.number)
+            manager.print("قرارداد-" + c.number, adapter, android.print.PrintAttributes.Builder()
+                .setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4)
+                .setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS).build())
+        }
+    }
+    webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
 }
 
 private fun normalizeDigits(value: String): String = value
