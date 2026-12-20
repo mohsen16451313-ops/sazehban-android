@@ -91,6 +91,36 @@ private fun SazehbanApp() {
     val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) writePdf(context, uri, project, expenses)
     }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: throw IllegalArgumentException("فایل قابل خواندن نیست.")
+                val root = JSONObject(raw)
+                val format = root.optString("format")
+                require(format == "sazehban-backup-v1" || format == "sazehban-automatic-backup-v1") {
+                    "قالب فایل پشتیبان سازه‌بان معتبر نیست."
+                }
+                val imported = root.optJSONArray("expenses") ?: JSONArray()
+                val restored = mutableListOf<Expense>()
+                for (i in 0 until imported.length()) {
+                    val item = imported.getJSONObject(i)
+                    val value = item.optLong("amount", -1L)
+                    require(value > 0L) { "مبلغ یکی از هزینه‌ها معتبر نیست." }
+                    restored.add(Expense(item.optString("title"), value, item.optString("project")))
+                }
+                val restoredProject = root.optString("project", project)
+                project = restoredProject
+                prefs.edit().putString("project_name", restoredProject).apply()
+                expenses.clear()
+                expenses.addAll(restored)
+                saveExpenses(prefs, expenses)
+                error = "بازیابی انجام شد؛ ${restored.size} هزینه بارگذاری شد."
+            } catch (e: Exception) {
+                error = "بازیابی ناموفق بود: ${e.message ?: "فایل نامعتبر است."}"
+            }
+        }
+    }
     val total = expenses.sumOf { it.amount }
 
     MaterialTheme(
@@ -185,7 +215,7 @@ private fun SazehbanApp() {
                             }
                         }
                         item {
-                            MetricCard("جمع هزینه‌های ثبت‌شده", "${formatter.format(total)} تومان", "💳", Color(0xFF9A63D7), Modifier.fillMaxWidth())
+                            MetricCard("جمع هزینه‌های ثبت‌شده", "${formatAmountWithCommas(total)} تومان", "💳", Color(0xFF9A63D7), Modifier.fillMaxWidth())
                         }
                         item {
                             Card(
@@ -236,7 +266,7 @@ private fun SazehbanApp() {
                                     )
                                     OutlinedTextField(
                                         value = amount,
-                                        onValueChange = { amount = it.filter(Char::isDigit); error = "" },
+                                        onValueChange = { amount = formatGroupedAmount(it); error = "" },
                                         label = { Text("مبلغ به تومان") },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.fillMaxWidth(),
@@ -246,7 +276,7 @@ private fun SazehbanApp() {
                                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                                     Button(
                                         onClick = {
-                                            val value = amount.toLongOrNull()
+                                            val value = amount.replace(",", "").toLongOrNull()
                                             if (title.isBlank() || value == null || value <= 0L) {
                                                 error = "شرح و مبلغ معتبر را وارد کنید."
                                             } else {
@@ -261,6 +291,25 @@ private fun SazehbanApp() {
                                         shape = RoundedCornerShape(14.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Navy)
                                     ) { Text("ذخیره هزینه") }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("گزارش‌گیری و پشتیبان‌گیری", fontWeight = FontWeight.Bold, color = Ink)
+                                OutlinedButton(onClick = { pdfLauncher.launch("gozaresh-sazehban.pdf") }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("دریافت گزارش PDF و چاپ")
+                                }
+                                OutlinedButton(onClick = { csvLauncher.launch("hazinehaye-sazehban.csv") }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("خروجی اکسل (CSV)")
+                                }
+                                OutlinedButton(onClick = { backupLauncher.launch("backup-sazehban.json") }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("تهیه نسخه پشتیبان")
+                                }
+                                OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/json", "text/json")) }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("بازیابی نسخه پشتیبان")
                                 }
                             }
                         }
@@ -292,7 +341,7 @@ private fun SazehbanApp() {
                                         Text(expense.title, fontWeight = FontWeight.SemiBold, color = Ink)
                                         Text(expense.project, color = Muted, style = MaterialTheme.typography.bodySmall)
                                     }
-                                    Text("${formatter.format(expense.amount)}", color = Teal, fontWeight = FontWeight.Bold)
+                                    Text(formatAmountWithCommas(expense.amount), color = Teal, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -324,6 +373,20 @@ private fun MetricCard(title: String, value: String, icon: String, accent: Color
             Text(value, color = accent, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
         }
     }
+}
+
+private fun normalizeDigits(value: String): String = value
+    .replace('۰', '0').replace('۱', '1').replace('۲', '2').replace('۳', '3').replace('۴', '4')
+    .replace('۵', '5').replace('۶', '6').replace('۷', '7').replace('۸', '8').replace('۹', '9')
+    .replace('٠', '0').replace('١', '1').replace('٢', '2').replace('٣', '3').replace('٤', '4')
+    .replace('٥', '5').replace('٦', '6').replace('٧', '7').replace('٨', '8').replace('٩', '9')
+
+private fun formatAmountWithCommas(value: Long): String = String.format(Locale.US, "%,d", value)
+
+private fun formatGroupedAmount(input: String): String {
+    val digits = normalizeDigits(input).filter(Char::isDigit).take(15)
+    if (digits.isEmpty()) return ""
+    return digits.toLongOrNull()?.let(::formatAmountWithCommas) ?: digits
 }
 
 private fun saveExpenses(prefs: android.content.SharedPreferences, expenses: List<Expense>) {
