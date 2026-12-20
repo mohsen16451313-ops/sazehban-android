@@ -1,6 +1,7 @@
 package ir.sazehban.app
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -214,6 +215,12 @@ private fun SazehbanApp() {
                             onClick = { selectedTab = 3 },
                             icon = { Text("📄", style = MaterialTheme.typography.titleLarge) },
                             label = { Text("قراردادها") }
+                        )
+                        NavigationBarItem(
+                            selected = false,
+                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java)) },
+                            icon = { Text("⚙️", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text("عملیات") }
                         )
                     }
                 }
