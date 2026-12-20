@@ -136,7 +136,7 @@ private fun SazehbanApp() {
     }
     val formatter = remember { NumberFormat.getNumberInstance(Locale("fa", "IR")) }
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) writeUri(context, uri, backupJson(project, expenses))
+        if (uri != null) writeUri(context, uri, backupJson(project, expenses, prefs))
     }
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) writeUri(context, uri, expensesCsv(expenses))
@@ -161,6 +161,14 @@ private fun SazehbanApp() {
                     val value = item.optLong("amount", -1L)
                     require(value > 0L) { "مبلغ یکی از هزینه‌ها معتبر نیست." }
                     restored.add(Expense(item.optString("title"), value, item.optString("project")))
+                }
+                val extraKeys = listOf("contractor_contracts", "ops_projects", "ops_employees", "ops_attendance", "ops_checks")
+                extraKeys.forEach { key ->
+                    if (root.has(key)) {
+                        val rawArray = root.optString(key, "[]")
+                        JSONArray(rawArray)
+                        prefs.edit().putString(key, rawArray).apply()
+                    }
                 }
                 val restoredProject = root.optString("project", project)
                 project = restoredProject
@@ -650,14 +658,18 @@ private fun saveExpenses(prefs: android.content.SharedPreferences, expenses: Lis
     prefs.edit().putString("expenses", array.toString()).apply()
 }
 
-private fun backupJson(project: String, expenses: List<Expense>): String {
+private fun backupJson(project: String, expenses: List<Expense>, prefs: android.content.SharedPreferences): String {
     val items = JSONArray()
     expenses.forEach { e ->
         items.put(JSONObject().put("title", e.title).put("amount", e.amount).put("project", e.project))
     }
-    return JSONObject().put("format", "sazehban-backup-v1")
+    val backup = JSONObject().put("format", "sazehban-backup-v1")
         .put("createdAt", System.currentTimeMillis())
-        .put("project", project).put("expenses", items).toString(2)
+        .put("project", project).put("expenses", items)
+    listOf("contractor_contracts", "ops_projects", "ops_employees", "ops_attendance", "ops_checks").forEach { key ->
+        backup.put(key, prefs.getString(key, "[]") ?: "[]")
+    }
+    return backup.toString(2)
 }
 
 private fun expensesCsv(expenses: List<Expense>): String {
