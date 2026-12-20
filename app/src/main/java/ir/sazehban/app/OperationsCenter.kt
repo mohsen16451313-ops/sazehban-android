@@ -92,6 +92,7 @@ private fun OperationsCenter(context: Context) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text("مرکز عملیات سازه‌بان",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+        Button(onClick={context.startActivity(android.content.Intent(context, BuildingEstimatorActivity::class.java))},modifier=Modifier.fillMaxWidth()) { Text("متره، برآورد مصالح و پیشرفت پروژه") }
         Text("این بخش اطلاعات را روی همین گوشی نگه می‌دارد. همگام‌سازی چند گوشی و حساب‌های کاربری نیازمند سرور امن است.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(dueSoon.isNotEmpty()) Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFFFF0D5))){Column(Modifier.padding(12.dp)){Text("هشدار: چک نزدیک سررسید",fontWeight=FontWeight.Bold,color=Color(0xFF8A4B00));dueSoon.forEach{Text("شماره "+it.number+" | "+it.dueDate+" | "+opsFormat(it.amount)+" تومان")}}}
         ScrollableTabRow(selectedTabIndex=tab){listOf("پروژه‌ها","کارمندان","حضور و غیاب","چک‌ها","حقوق").forEachIndexed{i,label->Tab(selected=tab==i,onClick={tab=i},text={Text(label)})}}
