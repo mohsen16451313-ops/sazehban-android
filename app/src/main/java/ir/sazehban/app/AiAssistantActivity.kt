@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import ir.sazehban.app.ai.AiEndpointConfig
 import ir.sazehban.app.ai.AiSecretStore
 import ir.sazehban.app.ai.OpenAiCompatibleClient
+import ir.sazehban.app.ai.local.OnDeviceAiProfile
 import kotlinx.coroutines.launch
 
 class AiAssistantActivity : ComponentActivity() {
@@ -29,6 +30,7 @@ class AiAssistantActivity : ComponentActivity() {
 @Composable
 private fun AiAssistantScreen(projectName: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val deviceProfile = remember { OnDeviceAiProfile.inspect(context) }
     val prefs = remember { context.getSharedPreferences("sazehban_ai_settings", android.content.Context.MODE_PRIVATE) }
     var baseUrl by remember { mutableStateOf(prefs.getString("base_url", "https://api.openai.com/v1") ?: "https://api.openai.com/v1") }
     var model by remember { mutableStateOf(prefs.getString("model", "gpt-4o-mini") ?: "gpt-4o-mini") }
@@ -78,6 +80,24 @@ private fun AiAssistantScreen(projectName: String) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("دستیار هوشمند سازه‌بان", style = MaterialTheme.typography.headlineSmall)
         Text("پروژه فعال: " + projectName.ifBlank { "انتخاب نشده" })
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("وضعیت هوش مصنوعی روی همین گوشی", style = MaterialTheme.typography.titleMedium)
+                Text("دستگاه: " + deviceProfile.deviceName)
+                Text("سطح سخت‌افزار: " + when (deviceProfile.tier) {
+                    OnDeviceAiProfile.Tier.ENTRY -> "پایه"
+                    OnDeviceAiProfile.Tier.STANDARD -> "استاندارد"
+                    OnDeviceAiProfile.Tier.HIGH_MEMORY -> "حافظه بالا"
+                })
+                Text("RAM کل: " + (deviceProfile.totalRamBytes / (1024L * 1024L * 1024L)) + " گیگابایت | RAM آزاد: " + (deviceProfile.availableRamBytes / (1024L * 1024L)) + " مگابایت")
+                Text("فضای آزاد داخلی: " + (deviceProfile.internalFreeBytes / (1024L * 1024L * 1024L)) + " گیگابایت")
+                Text("پیشنهاد سخت‌افزاری: " + deviceProfile.recommendedTextModelClass, style = MaterialTheme.typography.bodySmall)
+                Text("وضعیت مدل محلی: هنوز فایل مدل نصب و موتور اجرای آفلاین به برنامه متصل نشده است.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                deviceProfile.warnings.forEach { warning ->
+                    Text("• " + warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("اتصال سرویس هوش مصنوعی", style = MaterialTheme.typography.titleMedium)
