@@ -301,7 +301,13 @@ private val translations: Map<String, Pair<String, String>> = mapOf(
     "سررسید" to ("الاستحقاق" to "Due date"),
     "ماهانه" to ("شهري" to "Monthly"),
     "روزانه" to ("يومي" to "Daily"),
-    "ساعتی" to ("بالساعة" to "Hourly")
+    "ساعتی" to ("بالساعة" to "Hourly"),
+    "مبلغ به ریال" to ("المبلغ بالريال" to "Amount in rial"),
+    "حذف پروژه از فهرست" to ("حذف المشروع من القائمة" to "Remove project from list"),
+    "تأیید حذف از فهرست" to ("تأكيد الإزالة من القائمة" to "Confirm removal from list"),
+    "حذف" to ("حذف" to "Remove"),
+    "انصراف" to ("إلغاء" to "Cancel"),
+    "📏 اندازه‌گیری روی نقشه PDF / تصویر" to ("📏 القياس على مخطط PDF / صورة" to "📏 Measure on PDF / image plan")
 )
 
 @Composable

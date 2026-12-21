@@ -54,6 +54,65 @@ private val Muted = Color(0xFF718096)
 
 private data class Expense(val title: String, val amount: Long, val project: String)
 
+
+/** Convert legacy main-dashboard amounts (historically stored as Toman) once.
+ * Purchase invoices already use IRR and are deliberately not touched here.
+ */
+private fun migrateLegacyMainAmountsToRial(prefs: android.content.SharedPreferences) {
+    if (prefs.getBoolean("main_amounts_toman_to_rial_v1", false)) return
+    val edit = prefs.edit()
+    prefs.all.forEach { (key, rawValue) ->
+        val raw = rawValue as? String ?: return@forEach
+        if (key == "expenses" || key.startsWith("expenses_project_")) {
+            runCatching {
+                val array = JSONArray(raw)
+                for (i in 0 until array.length()) {
+                    val item = array.getJSONObject(i)
+                    val old = item.optLong("amount", -1L)
+                    if (old >= 0L) item.put("amount", Math.multiplyExact(old, 10L))
+                }
+                edit.putString(key, array.toString())
+            }
+        } else if (key == "contractor_contracts" || key.startsWith("contractor_contracts_project_")) {
+            runCatching {
+                val array = JSONArray(raw)
+                convertLegacyContractsToRial(array)
+                edit.putString(key, array.toString())
+            }
+        }
+    }
+    edit.putBoolean("main_amounts_toman_to_rial_v1", true).apply()
+}
+
+private fun convertLegacyOperationsToRial(key: String, array: JSONArray) {
+    val field = when (key) {
+        "ops_projects" -> "budget"
+        "ops_employees" -> "basePay"
+        "ops_checks" -> "amount"
+        else -> return
+    }
+    for (i in 0 until array.length()) {
+        val item = array.optJSONObject(i) ?: continue
+        val old = item.optLong(field, -1L)
+        if (old >= 0L) runCatching { Math.multiplyExact(old, 10L) }.onSuccess { item.put(field, it) }
+    }
+}
+
+private fun convertLegacyContractsToRial(array: JSONArray) {
+    for (i in 0 until array.length()) {
+        val item = array.optJSONObject(i) ?: continue
+        listOf("amount", "advance").forEach { field ->
+            val old = item.optString(field, "").trim().replace(",", "")
+            if (old.isNotBlank()) {
+                runCatching {
+                    java.math.BigDecimal(old).multiply(java.math.BigDecimal.TEN)
+                        .setScale(0, java.math.RoundingMode.HALF_UP).toPlainString()
+                }.onSuccess { item.put(field, it) }
+            }
+        }
+    }
+}
+
 private fun projectDataKey(base: String, project: String): String {
     val encoded = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
     return "${base}_project_$encoded"
@@ -98,10 +157,12 @@ class MainActivity : ComponentActivity() {
 private fun SazehbanApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
+    migrateLegacyMainAmountsToRial(prefs)
     var language by remember { mutableStateOf(SazehbanLanguage.load(context)) }
     var project by remember { mutableStateOf(prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه") }
     var newProjectName by remember { mutableStateOf("") }
     var projectMessage by remember { mutableStateOf("") }
+    var projectToRemove by remember { mutableStateOf<String?>(null) }
     val projects = remember {
         mutableStateListOf<String>().apply {
             try {
@@ -183,14 +244,15 @@ private fun SazehbanApp() {
                     ?: throw IllegalArgumentException("فایل قابل خواندن نیست.")
                 val root = JSONObject(raw)
                 val format = root.optString("format")
-                require(format == "sazehban-backup-v1" || format == "sazehban-automatic-backup-v1") {
+                require(format == "sazehban-backup-v1" || format == "sazehban-automatic-backup-v1" || format == "sazehban-backup-v2") {
                     "قالب فایل پشتیبان سازه‌بان معتبر نیست."
                 }
                 val imported = root.optJSONArray("expenses") ?: JSONArray()
                 val restored = mutableListOf<Expense>()
                 for (i in 0 until imported.length()) {
                     val item = imported.getJSONObject(i)
-                    val value = item.optLong("amount", -1L)
+                    val rawValue = item.optLong("amount", -1L)
+                    val value = if (format == "sazehban-backup-v2") rawValue else runCatching { Math.multiplyExact(rawValue, 10L) }.getOrDefault(-1L)
                     require(value > 0L) { "مبلغ یکی از هزینه‌ها معتبر نیست." }
                     restored.add(Expense(item.optString("title"), value, item.optString("project")))
                 }
@@ -198,8 +260,12 @@ private fun SazehbanApp() {
                 extraKeys.forEach { key ->
                     if (root.has(key)) {
                         val rawArray = root.optString(key, "[]")
-                        JSONArray(rawArray)
-                        prefs.edit().putString(key, rawArray).apply()
+                        val checkedArray = JSONArray(rawArray)
+                        if (format == "sazehban-backup-v1" || format == "sazehban-automatic-backup-v1") {
+                            if (key == "contractor_contracts") convertLegacyContractsToRial(checkedArray)
+                            else convertLegacyOperationsToRial(key, checkedArray)
+                        }
+                        prefs.edit().putString(key, checkedArray.toString()).apply()
                     }
                 }
                 val restoredProject = root.optString("project", project)
@@ -228,51 +294,56 @@ private fun SazehbanApp() {
         )
     ) {
         CompositionLocalProvider(LocalSazehbanLanguage provides language, LocalLayoutDirection provides if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            if (projectToRemove != null) {
+                val target = projectToRemove!!
+                AlertDialog(
+                    onDismissRequest = { projectToRemove = null },
+                    title = { Text(tr("حذف پروژه از فهرست")) },
+                    text = { Text(tr("پروژه از فهرست فعال خارج می‌شود، اما اطلاعات مالی و اسناد آن برای جلوگیری از حذف ناخواسته در حافظه باقی می‌ماند. برای حذف قطعی داده‌ها باید از بخش پشتیبان‌گیری و مدیریت اطلاعات اقدام شود.")) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            if (target == project) {
+                                projectMessage = "برای حذف از فهرست، ابتدا پروژه دیگری را فعال کنید."
+                            } else {
+                                projects.remove(target)
+                                persistProjects()
+                                projectMessage = "پروژه از فهرست خارج شد؛ اطلاعات آن حفظ شده است."
+                            }
+                            projectToRemove = null
+                        }) { Text(tr("تأیید حذف از فهرست")) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { projectToRemove = null }) { Text(tr("انصراف")) }
+                    }
+                )
+            }
             Scaffold(
                 containerColor = Canvas,
                 bottomBar = {
-                    NavigationBar(containerColor = Color.White) {
+                    NavigationBar(containerColor = Color.White, tonalElevation = 8.dp) {
                         NavigationBarItem(
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
-                            icon = { Text(tr("⌂"), style = MaterialTheme.typography.titleLarge) },
+                            icon = { Text("⌂", style = MaterialTheme.typography.titleLarge) },
                             label = { Text(language.text("خانه", "الرئيسية", "Home")) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 1,
                             onClick = { selectedTab = 1 },
-                            icon = { Text(tr("▦"), style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("پروژه", "المشاريع", "Projects")) }
+                            icon = { Text("▦", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("پروژه‌ها", "المشاريع", "Projects")) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 2,
                             onClick = { selectedTab = 2 },
-                            icon = { Text(tr("▤"), style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("هزینه‌ها", "المصروفات", "Expenses")) }
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 3,
-                            onClick = { selectedTab = 3 },
-                            icon = { Text(tr("📄"), style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("قراردادها", "العقود", "Contracts")) }
+                            icon = { Text("▤", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("هزینه‌ها", "المصروفات", "Costs")) }
                         )
                         NavigationBarItem(
                             selected = false,
-                            onClick = { context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", project)) },
-                            icon = { Text("📁", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("اسناد", "المستندات", "Documents")) }
-                        )
-                        NavigationBarItem(
-                            selected = false,
-                            onClick = { context.startActivity(Intent(context, FinanceActivity::class.java)) },
-                            icon = { Text(tr("💰"), style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("مالی", "المالية", "Finance")) }
-                        )
-                        NavigationBarItem(
-                            selected = false,
-                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java)) },
-                            icon = { Text(tr("⚙️"), style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("عملیات", "العمليات", "Operations")) }
+                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java).putExtra("project_name", project)) },
+                            icon = { Text("⚙", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("کارگاه", "الموقع", "Site")) }
                         )
                     }
                 }
@@ -294,7 +365,7 @@ private fun SazehbanApp() {
                                     Text(language.text("مدیریت هوشمند ساخت‌وساز", "الإدارة الذكية للبناء", "Smart Construction Management"), color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
                                     Text(tr("بسم الله الرحمن الرحیم"), color = Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text(tr("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵"), color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
-                            Text(tr("نسخه ۲۵  |  گروه فنی و مهندسی رایکا با کمک ChatGPT"), color = Gold, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("نسخه ۰.۷.۰ | مدیریت یکپارچه پروژه"), color = Gold, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     TextButton(onClick = { language = language.next(); SazehbanLanguage.save(context, language) }) { Text(language.nativeName, color = Gold, fontWeight = FontWeight.Bold) }
@@ -343,7 +414,7 @@ private fun SazehbanApp() {
                             }
                         }
                         item {
-                            MetricCard("جمع هزینه‌های ثبت‌شده", "${formatAmountWithCommas(total)} تومان", "💳", Color(0xFF9A63D7), Modifier.fillMaxWidth())
+                            MetricCard("جمع هزینه‌های ثبت‌شده", "${formatAmountWithCommas(total)} ریال", "💳", Color(0xFF9A63D7), Modifier.fillMaxWidth())
                         }
                         item {
                             Card(
@@ -354,12 +425,43 @@ private fun SazehbanApp() {
                                 Column(Modifier.padding(18.dp)) {
                                     Text(tr("دسترسی سریع"), fontWeight = FontWeight.Bold, color = Ink)
                                     Spacer(Modifier.height(12.dp))
-                                    Button(
-                                        onClick = { selectedTab = 2 },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = Teal)
-                                    ) { Text(tr("＋ ثبت هزینه جدید")) }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = { selectedTab = 2 },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Teal)
+                                        ) { Text(tr("＋ هزینه جدید")) }
+                                        OutlinedButton(
+                                            onClick = { context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", project)) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(14.dp)
+                                        ) { Text(tr("🧾 خرید و فاکتور")) }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { context.startActivity(Intent(context, FinanceActivity::class.java).putExtra("project_name", project)) },
+                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                                        ) { Text(tr("💰 حسابداری")) }
+                                        OutlinedButton(
+                                            onClick = { context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", project)) },
+                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                                        ) { Text(tr("📁 اسناد پروژه")) }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java).putExtra("project_name", project)) },
+                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                                        ) { Text(tr("⚙️ عملیات کارگاه")) }
+                                        OutlinedButton(
+                                            onClick = { context.startActivity(Intent(context, BuildingEstimatorActivity::class.java).putExtra("project_name", project)) },
+                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                                        ) { Text(tr("📐 متره و برآورد")) }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { context.startActivity(Intent(context, PlanMeasurementActivity::class.java).putExtra("project_name", project)) },
+                                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
+                                    ) { Text(tr("📏 اندازه‌گیری روی نقشه PDF / تصویر")) }
                                 }
                             }
                         }
@@ -400,6 +502,7 @@ private fun SazehbanApp() {
                                                     Text(savedProject, fontWeight = FontWeight.SemiBold, color = Navy)
                                                     if (savedProject == project) Text(tr("پروژه فعال"), color = Teal, style = MaterialTheme.typography.labelSmall)
                                                 }
+                                                TextButton(onClick = { projectToRemove = savedProject }) { Text(tr("حذف")) }
                                                 TextButton(onClick = {
                                                     project = savedProject
                                                     prefs.edit().putString("project_name", savedProject).apply()
@@ -446,7 +549,7 @@ private fun SazehbanApp() {
                                     OutlinedTextField(
                                         value = amount,
                                         onValueChange = { amount = formatGroupedAmount(it); error = "" },
-                                        label = { Text(tr("مبلغ به تومان")) },
+                                        label = { Text(tr("مبلغ به ریال")) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.fillMaxWidth(),
                                         singleLine = true,
@@ -494,7 +597,7 @@ private fun SazehbanApp() {
                                     Text(tr("۲. موضوع و مبلغ قرارداد"), fontWeight = FontWeight.Bold, color = Teal)
                                     ContractInput("موضوع قرارداد *", contractDraft.subject) { contractDraft = contractDraft.copy(subject = it) }
                                     ContractInput("نشانی و محل اجرای کار", contractDraft.projectAddress) { contractDraft = contractDraft.copy(projectAddress = it) }
-                                    ContractInput("مبلغ کل قرارداد (تومان) *", contractDraft.amount) { contractDraft = contractDraft.copy(amount = it) }
+                                    ContractInput("مبلغ کل قرارداد (ریال) *", contractDraft.amount) { contractDraft = contractDraft.copy(amount = it) }
                                     ContractInput("مبلغ پیش‌پرداخت", contractDraft.advance) { contractDraft = contractDraft.copy(advance = it) }
                                     ContractInput("تاریخ شروع", contractDraft.startDate) { contractDraft = contractDraft.copy(startDate = it) }
                                     ContractInput("تاریخ پایان / مدت اجرا", contractDraft.endDate) { contractDraft = contractDraft.copy(endDate = it) }
@@ -542,7 +645,7 @@ private fun SazehbanApp() {
                                                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                                     Text(contract.subject, fontWeight = FontWeight.Bold, color = Navy)
                                                     Text(tr("شماره: ") + contract.number + "  |  پیمانکار: " + contract.contractor, color = Muted, style = MaterialTheme.typography.bodySmall)
-                                                    Text(tr("مبلغ: ") + contract.amount + " تومان", color = Teal, fontWeight = FontWeight.SemiBold)
+                                                    Text(tr("مبلغ: ") + contract.amount + " ریال", color = Teal, fontWeight = FontWeight.SemiBold)
                                                     OutlinedButton(onClick = { printContract(context, contract) }, modifier = Modifier.fillMaxWidth()) {
                                                         Text(tr("چاپ قرارداد / ذخیره PDF"))
                                                     }
@@ -559,7 +662,7 @@ private fun SazehbanApp() {
                                     Text(tr("درباره سازه‌بان"), fontWeight = FontWeight.Bold, color = Navy)
                                     Text(tr("تیم سازنده: گروه فنی و مهندسی رایکا"), color = Ink)
                                     Text(tr("با کمک هوش مصنوعی ChatGPT"), color = Ink)
-                                    Text(tr("نسخه ۲۵ | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران"), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text(tr("نسخه ۰.۷.۰ | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران"), color = Muted, style = MaterialTheme.typography.bodySmall)
                                     Text(tr("این فرم نمونه است و جایگزین بررسی و تنظیم حقوقی قرارداد متناسب با پروژه، قوانین کار، بیمه و مالیات نیست."), color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -622,7 +725,7 @@ private fun SazehbanApp() {
                     }
                     item {
                         Text(
-                            "نسخه ۲۵ آزمایشی: اطلاعات این نسخه روی همین گوشی ذخیره می‌شود. امکانات حسابداری پیشرفته هنوز در حال توسعه است.",
+                            "نسخه ۰.۷.۰ آزمایشی: اطلاعات این نسخه روی همین گوشی ذخیره می‌شود؛ همگام‌سازی ابری و چندسازمانی هنوز فعال نیست.",
                             color = Muted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -692,7 +795,7 @@ private fun printContract(context: Context, c: ContractorContract) {
         "مشخصات کارفرما" to ("نام: " + c.employer + "　 شناسه: " + c.employerId + "　 تلفن: " + c.employerPhone),
         "مشخصات پیمانکار" to ("نام: " + c.contractor + "　 شناسه: " + c.contractorId + "　 تلفن: " + c.contractorPhone),
         "موضوع و محل اجرا" to ("موضوع: " + c.subject + "　 محل: " + c.projectAddress),
-        "مبلغ و مدت" to ("مبلغ کل: " + c.amount + " تومان　 پیش‌پرداخت: " + c.advance + " تومان　 شروع: " + c.startDate + "　 پایان: " + c.endDate),
+        "مبلغ و مدت" to ("مبلغ کل: " + c.amount + " ریال　 پیش‌پرداخت: " + c.advance + " ریال　 شروع: " + c.startDate + "　 پایان: " + c.endDate),
         "شرح عملیات و مشخصات فنی" to c.workDescription,
         "مصالح، ابزار و تجهیزات" to c.materials,
         "مراحل پرداخت و صورت‌وضعیت‌ها" to c.paymentSchedule,
@@ -718,7 +821,7 @@ private fun printContract(context: Context, c: ContractorContract) {
         "h1{font-size:20pt;color:#071d35;text-align:center}h2{font-size:14pt;color:#0e756f;border-bottom:1px solid #bbb;padding-bottom:4px}" +
         "section{break-inside:avoid;margin:12px 0}.meta{text-align:center;color:#555}.sign{display:flex;gap:24px;margin-top:30px}.sign div{width:50%;border:1px solid #aaa;padding:12px;min-height:90px}" +
         ".footer{margin-top:24px;text-align:center;font-size:9pt;color:#777}</style></head><body>" +
-        "<h1>قرارداد پیمانکاری</h1><div class='meta'>سازه‌بان | نسخه ۲۵</div>" + body.toString() +
+        "<h1>قرارداد پیمانکاری</h1><div class='meta'>سازه‌بان | نسخه ۰.۷.۰</div>" + body.toString() +
         "<div class='footer'>فرم نمونه گروه فنی و مهندسی رایکا با کمک ChatGPT</div></body></html>"
     val webView = WebView(context)
     webView.settings.javaScriptEnabled = false
@@ -766,7 +869,7 @@ private fun backupJson(project: String, expenses: List<Expense>, prefs: android.
     expenses.forEach { e ->
         items.put(JSONObject().put("title", e.title).put("amount", e.amount).put("project", e.project))
     }
-    val backup = JSONObject().put("format", "sazehban-backup-v1")
+    val backup = JSONObject().put("format", "sazehban-backup-v2").put("currency", "IRR")
         .put("createdAt", System.currentTimeMillis())
         .put("project", project).put("expenses", items)
     listOf("contractor_contracts", "ops_projects", "ops_employees", "ops_attendance", "ops_checks").forEach { key ->
@@ -776,7 +879,7 @@ private fun backupJson(project: String, expenses: List<Expense>, prefs: android.
 }
 
 private fun expensesCsv(expenses: List<Expense>): String {
-    val out = StringBuilder("\uFEFFشرح هزینه,مبلغ به تومان,پروژه\r\n")
+    val out = StringBuilder("\uFEFFشرح هزینه,مبلغ به ریال,پروژه\r\n")
     expenses.forEach { e ->
         val title = e.title.replace("\"", "\"\"")
         val project = e.project.replace("\"", "\"\"")
@@ -808,7 +911,7 @@ private fun writePdf(context: Context, uri: Uri, project: String, expenses: List
     var y = 165f
     canvas.drawText(tr(context, "No."), 40f, y, paint)
     canvas.drawText(tr(context, "Description"), 85f, y, paint)
-    canvas.drawText(tr(context, "Amount (Toman)"), 390f, y, paint)
+    canvas.drawText(tr(context, "Amount (Rial)"), 390f, y, paint)
     y += 28f
     expenses.forEachIndexed { index, e ->
         if (y > 790f) return@forEachIndexed
@@ -819,7 +922,7 @@ private fun writePdf(context: Context, uri: Uri, project: String, expenses: List
     }
     canvas.drawLine(40f, y + 8f, 555f, y + 8f, paint)
     paint.isFakeBoldText = true
-    canvas.drawText(tr(context, "Total expenses: ") + expenses.sumOf { it.amount } + " Toman", 40f, y + 35f, paint)
+    canvas.drawText(tr(context, "Total expenses: ") + expenses.sumOf { it.amount } + " Rial", 40f, y + 35f, paint)
     pdf.finishPage(page)
     context.contentResolver.openOutputStream(uri)?.use { pdf.writeTo(it) }
     pdf.close()

@@ -8,7 +8,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 
-/** Financial data is always scoped to both organization and project. Amounts are integer Toman. */
+/** Financial data is always scoped to both organization and project. Amounts are integer rial (IRR). */
 @Entity(tableName = "finance_contractors", indices = [
     Index(value = ["organizationId", "projectId"]),
     Index(value = ["organizationId", "projectId", "normalizedName"])

@@ -186,6 +186,9 @@ interface ProjectAccountingDao {
     @Query("SELECT * FROM purchase_invoices WHERE organizationId = :org AND projectId = :project AND status != 'VOID' ORDER BY issueDate DESC, createdAt DESC")
     suspend fun invoices(org: String, project: String): List<PurchaseInvoiceEntity>
 
+    @Query("SELECT COUNT(*) FROM purchase_invoices WHERE organizationId = :org AND projectId = :project AND LOWER(TRIM(vendorNameSnapshot)) = LOWER(TRIM(:vendor)) AND LOWER(TRIM(invoiceNumber)) = LOWER(TRIM(:invoiceNumber)) AND status != 'VOID'")
+    suspend fun duplicateInvoiceCount(org: String, project: String, vendor: String, invoiceNumber: String): Int
+
     @Query("SELECT * FROM purchase_invoices WHERE organizationId = :org AND projectId = :project AND vendorId = :vendor ORDER BY issueDate DESC")
     suspend fun invoicesForVendor(org: String, project: String, vendor: String): List<PurchaseInvoiceEntity>
 
@@ -233,4 +236,41 @@ interface ProjectAccountingDao {
 
     @Query("UPDATE purchase_invoices SET status = :status, updatedAt = :updatedAt WHERE id = :invoice AND organizationId = :org AND projectId = :project")
     suspend fun updateInvoiceStatus(invoice: String, org: String, project: String, status: String, updatedAt: Long): Int
+
+    @Query("UPDATE purchase_invoices SET status = 'VOID', notes = CASE WHEN TRIM(notes) = '' THEN 'VOID_REASON: ' || :reason ELSE notes || char(10) || 'VOID_REASON: ' || :reason END, updatedAt = :updatedAt WHERE id = :invoice AND organizationId = :org AND projectId = :project AND status != 'VOID'")
+    suspend fun voidInvoice(invoice: String, org: String, project: String, reason: String, updatedAt: Long): Int
+
+    @Query("UPDATE purchase_payment_schedules SET status = 'CANCELLED', updatedAt = :updatedAt WHERE invoiceId = :invoice AND organizationId = :org AND projectId = :project AND status != 'CANCELLED'")
+    suspend fun cancelSchedulesForInvoice(invoice: String, org: String, project: String, updatedAt: Long): Int
+}
+
+
+/** Deterministic FIFO allocation of one payment over outstanding invoice installments. */
+internal data class InstallmentAllocation(val scheduleId: String, val amountMinor: Long)
+
+internal fun allocatePaymentAcrossInstallments(
+    schedules: List<PurchasePaymentScheduleEntity>,
+    paymentMinor: Long
+): List<InstallmentAllocation> {
+    require(paymentMinor > 0L) { "مبلغ پرداخت باید مثبت باشد." }
+    var remaining = paymentMinor
+    val result = mutableListOf<InstallmentAllocation>()
+    schedules
+        .filter { it.status != "PAID" && it.status != "CANCELLED" }
+        .sortedWith(compareBy<PurchasePaymentScheduleEntity> { it.dueDate ?: Long.MAX_VALUE }.thenBy { it.createdAt })
+        .forEach { schedule ->
+            require(schedule.amountMinor >= 0L && schedule.paidMinor >= 0L && schedule.paidMinor <= schedule.amountMinor) {
+                "مانده قسط نامعتبر است."
+            }
+            if (remaining > 0L) {
+                val balance = schedule.amountMinor - schedule.paidMinor
+                val allocation = minOf(remaining, balance)
+                if (allocation > 0L) {
+                    result += InstallmentAllocation(schedule.id, allocation)
+                    remaining -= allocation
+                }
+            }
+        }
+    require(remaining == 0L) { "مبلغ پرداخت از مانده کل اقساط بیشتر است." }
+    return result
 }
