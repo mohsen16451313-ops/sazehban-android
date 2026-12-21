@@ -11,6 +11,7 @@ android {
 
     defaultConfig {
         // شناسه برنامه را برای سازگاری با نصب‌های قبلی تغییر ندهید.
+        // نسخه انتشار 1.18.0؛ versionCode باید از نسخه نصب‌شده بزرگ‌تر باشد.
         applicationId = "ir.sazehban.mobile"
         minSdk = 26
         targetSdk = 34
