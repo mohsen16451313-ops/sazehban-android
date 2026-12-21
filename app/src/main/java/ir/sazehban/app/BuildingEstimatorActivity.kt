@@ -45,13 +45,46 @@ private val estItems = listOf(
 )
 
 class BuildingEstimatorActivity:ComponentActivity(){
-    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val language=SazehbanLanguage.load(this);setContent{MaterialTheme{CompositionLocalProvider(LocalSazehbanLanguage provides language,LocalLayoutDirection provides if(language.isRtl)LayoutDirection.Rtl else LayoutDirection.Ltr){BuildingEstimatorScreen()}}}}
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        val language=SazehbanLanguage.load(this)
+        val selectedProject=intent.getStringExtra("project_name")?.takeIf{it.isNotBlank()}
+            ?:getSharedPreferences("sazehban_data",android.content.Context.MODE_PRIVATE).getString("project_name","پروژه نمونه")
+            ?: "پروژه نمونه"
+        setContent{MaterialTheme{CompositionLocalProvider(LocalSazehbanLanguage provides language,LocalLayoutDirection provides if(language.isRtl)LayoutDirection.Rtl else LayoutDirection.Ltr){BuildingEstimatorScreen(selectedProject)}}}
+    }
 }
 
 @Composable
-private fun BuildingEstimatorScreen(){
+private fun BuildingEstimatorScreen(projectName:String){
     val ctx=androidx.compose.ui.platform.LocalContext.current
     val prefs=remember{ctx.getSharedPreferences("sazehban_data",android.content.Context.MODE_PRIVATE)}
+    val projectToken=remember(projectName){android.util.Base64.encodeToString(projectName.trim().toByteArray(Charsets.UTF_8),android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)}
+    val scopedKey:(String)->String={raw->"estimator_"+projectToken+"_"+raw.removePrefix("est_")}
+    // Import the old global estimator data only once, into the project active during migration.
+    val legacyOwnerKey="estimator_legacy_owner_project_v1"
+    if(!prefs.contains(legacyOwnerKey)){
+        prefs.edit().putString(legacyOwnerKey,projectName).apply()
+    }
+    if(prefs.getString(legacyOwnerKey,null)==projectName && !prefs.getBoolean(scopedKey("est_migrated_v1"),false)){
+        val edit=prefs.edit()
+        prefs.all.forEach{(key,value)->
+            if(key.startsWith("est_") && key!="estimator_legacy_owner_project_v1"){
+                val destination=scopedKey(key)
+                if(!prefs.contains(destination)){
+                    when(value){
+                        is String->edit.putString(destination,value)
+                        is Boolean->edit.putBoolean(destination,value)
+                        is Int->edit.putInt(destination,value)
+                        is Long->edit.putLong(destination,value)
+                        is Float->edit.putFloat(destination,value)
+                        is Set<*>->edit.putStringSet(destination,value.filterIsInstance<String>().toSet())
+                    }
+                }
+            }
+        }
+        edit.putBoolean(scopedKey("est_migrated_v1"),true).apply()
+    }
     // One-time migration: historical estimator unit prices were stored in toman.
     // Convert every saved city/item price to rial before reading it into the UI.
     if (!prefs.getBoolean("estimator_toman_to_rial_v1", false)) {
@@ -73,27 +106,27 @@ private fun BuildingEstimatorScreen(){
         edit.putBoolean("estimator_toman_to_rial_v1", true).apply()
     }
     var project by remember{mutableStateOf(prefs.getString("est_project","")?:"")}
-    var selectedCity by remember{mutableStateOf(prefs.getString("est_city","شیراز")?:"شیراز")}
+    var selectedCity by remember{mutableStateOf(prefs.getString(scopedKey("est_city"),"شیراز")?:"شیراز")}
     var cityMenu by remember{mutableStateOf(false)}
     var newCity by remember{mutableStateOf("")}
-    var land by remember{mutableStateOf(prefs.getString("est_land","509")?:"509")}
-    var occupancy by remember{mutableStateOf(prefs.getString("est_occ","60")?:"60")}
-    var floors by remember{mutableStateOf(prefs.getString("est_floors","4")?:"4")}
-    var basement by remember{mutableStateOf(prefs.getString("est_basement","0")?:"0")}
-    var waste by remember{mutableStateOf(prefs.getString("est_waste","5")?:"5")}
-    var height by remember{mutableStateOf(prefs.getString("est_height","3.2")?:"3.2")}
-    var structure by remember{mutableStateOf(prefs.getString("est_structure","بتنی")?:"بتنی")}
+    var land by remember{mutableStateOf(prefs.getString(scopedKey("est_land"),"509")?:"509")}
+    var occupancy by remember{mutableStateOf(prefs.getString(scopedKey("est_occ"),"60")?:"60")}
+    var floors by remember{mutableStateOf(prefs.getString(scopedKey("est_floors"),"4")?:"4")}
+    var basement by remember{mutableStateOf(prefs.getString(scopedKey("est_basement"),"0")?:"0")}
+    var waste by remember{mutableStateOf(prefs.getString(scopedKey("est_waste"),"5")?:"5")}
+    var height by remember{mutableStateOf(prefs.getString(scopedKey("est_height"),"3.2")?:"3.2")}
+    var structure by remember{mutableStateOf(prefs.getString(scopedKey("est_structure"),"بتنی")?:"بتنی")}
     var notice by remember{mutableStateOf("")}
-    var priceFeedUrl by remember{mutableStateOf(prefs.getString("est_price_feed_url", "") ?: "")}
-    var priceUpdatedAt by remember{mutableStateOf(prefs.getString("est_price_updated_at", "") ?: "")}
-    var priceSource by remember{mutableStateOf(prefs.getString("est_price_source", "ورود دستی") ?: "ورود دستی")}
+    var priceFeedUrl by remember{mutableStateOf(prefs.getString(scopedKey("est_price_feed_url"), "") ?: "")}
+    var priceUpdatedAt by remember{mutableStateOf(prefs.getString(scopedKey("est_price_updated_at"), "") ?: "")}
+    var priceSource by remember{mutableStateOf(prefs.getString(scopedKey("est_price_source"), "ورود دستی") ?: "ورود دستی")}
     val scope = rememberCoroutineScope()
-    val manualOverrides = remember{mutableStateMapOf<String,Boolean>().apply{estItems.forEach{put(it.key,prefs.getBoolean("est_manual_"+it.key,false))}}}
-    val factors=remember{mutableStateMapOf<String,String>().apply{estItems.forEach{put(it.key,prefs.getString("est_factor_"+it.key,it.factor.toString())?:it.factor.toString())}}}
-    val prices=remember(selectedCity){mutableStateMapOf<String,String>().apply{estItems.forEach{put(it.key,prefs.getString("est_price_"+selectedCity+"_"+it.key,"0")?:"0")}}}
+    val manualOverrides = remember{mutableStateMapOf<String,Boolean>().apply{estItems.forEach{put(it.key,prefs.getBoolean(scopedKey("est_manual_"+it.key),false))}}}
+    val factors=remember{mutableStateMapOf<String,String>().apply{estItems.forEach{put(it.key,prefs.getString(scopedKey("est_factor_"+it.key),it.factor.toString())?:it.factor.toString())}}}
+    val prices=remember(selectedCity){mutableStateMapOf<String,String>().apply{estItems.forEach{put(it.key,prefs.getString(scopedKey("est_price_"+selectedCity+"_"+it.key),"0")?:"0")}}}
     val stages=listOf("مجوز و تجهیز کارگاه","خاکبرداری و فونداسیون","اسکلت و سقف‌ها","دیوارچینی و سفت‌کاری","تأسیسات برق و مکانیک","نما و پنجره","نازک‌کاری و کف","آزمایش و تحویل")
     val weights=listOf(8,12,25,15,15,10,12,3)
-    val progress=remember{mutableStateMapOf<String,Float>().apply{stages.forEachIndexed{i,n->put(n,prefs.getFloat("est_progress_"+i,0f))}}}
+    val progress=remember{mutableStateMapOf<String,Float>().apply{stages.forEachIndexed{i,n->put(n,prefs.getFloat(scopedKey("est_progress_"+i),0f))}}}
     fun n(s:String):Double=s.replace(',','.').filter{it.isDigit()||it=='.'}.toDoubleOrNull()?:0.0
     val landN=n(land);val occ=n(occupancy).coerceIn(0.0,100.0);val floorN=n(floors).toInt().coerceAtLeast(0);val basementN=n(basement).toInt().coerceAtLeast(0)
     val footprint=landN*occ/100.0;val above=footprint*floorN;val below=footprint*basementN;val total=above+below;val wasteN=n(waste).coerceIn(0.0,50.0)/100.0
@@ -101,11 +134,11 @@ private fun BuildingEstimatorScreen(){
     val sum=lines.sumOf{(_,q,p)->(q*p).toLong()}
     val overall=stages.mapIndexed{i,s->(progress[s]?:0f)*weights[i]}.sum()/100f
     fun save(){
-        val e=prefs.edit().putString("est_project",project).putString("est_city",selectedCity).putString("est_land",land).putString("est_occ",occupancy).putString("est_floors",floors).putString("est_basement",basement).putString("est_waste",waste).putString("est_height",height).putString("est_structure",structure)
-        factors.forEach{(k,v)->e.putString("est_factor_"+k,v)};prices.forEach{(k,v)->e.putString("est_price_"+selectedCity+"_"+k,v)}
-        manualOverrides.forEach{(k,v)->e.putBoolean("est_manual_"+k,v)}
-        e.putString("est_price_feed_url",priceFeedUrl).putString("est_price_updated_at",priceUpdatedAt).putString("est_price_source",priceSource)
-        stages.forEachIndexed{i,s->e.putFloat("est_progress_"+i,progress[s]?:0f)}
+        val e=prefs.edit().putString(scopedKey("est_project"),project).putString(scopedKey("est_city"),selectedCity).putString(scopedKey("est_land"),land).putString(scopedKey("est_occ"),occupancy).putString(scopedKey("est_floors"),floors).putString(scopedKey("est_basement"),basement).putString(scopedKey("est_waste"),waste).putString(scopedKey("est_height"),height).putString(scopedKey("est_structure"),structure)
+        factors.forEach{(k,v)->e.putString(scopedKey("est_factor_"+k),v)};prices.forEach{(k,v)->e.putString(scopedKey("est_price_"+selectedCity+"_"+k),v)}
+        manualOverrides.forEach{(k,v)->e.putBoolean(scopedKey("est_manual_"+k),v)}
+        e.putString(scopedKey("est_price_feed_url"),priceFeedUrl).putString(scopedKey("est_price_updated_at"),priceUpdatedAt).putString(scopedKey("est_price_source"),priceSource)
+        stages.forEachIndexed{i,s->e.putFloat(scopedKey("est_progress_"+i),progress[s]?:0f)}
         e.apply()
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
