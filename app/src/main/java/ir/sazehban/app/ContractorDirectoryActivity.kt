@@ -353,7 +353,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 item{
                     Card{Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
                         Text("پرونده مالی استادکار: "+c.name,style=MaterialTheme.typography.titleMedium)
-                        val contractTotal=linkedContracts.filter{it.currency=="IRR"}.sumOf{it.totalAmount}
+                        val contractTotal=linkedContracts.filter{it.currency=="IRR" && it.status !in setOf("VOID","CANCELLED")}.sumOf{it.totalAmount}
                         val paidTotal=linkedPayments.filter{it.currency=="IRR" && it.approvalState in setOf("APPROVED","PAID")}.sumOf{it.amount}
                         val unverifiedPaidTotal=linkedPayments.filter{it.currency=="IRR" && it.approvalState=="LEGACY_LOCAL_UNVERIFIED"}.sumOf{it.amount}
                         Card { Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
@@ -361,6 +361,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                             Text("جمع قراردادهای ریالی: "+directoryMoneyText(contractTotal))
                             Text("پرداخت‌های ثبت‌شده در دفتر حسابداری: "+directoryMoneyText(paidTotal))
                             Text("مانده محاسباتی: "+directoryMoneyText((contractTotal-paidTotal).coerceAtLeast(0L)))
+                            if(paidTotal>contractTotal) Text("اضافه‌پرداخت ثبت‌شده: "+directoryMoneyText(paidTotal-contractTotal))
                             Text("پرداخت‌های قدیمیِ نیازمند تطبیق: "+directoryMoneyText(unverifiedPaidTotal))
                             Text("فیش‌های مستقل: "+linkedReceipts.size)
                             Text("مانده فقط از پرداخت‌های دارای وضعیت تأییدشده محاسبه می‌شود. سوابق قدیمیِ واردشده از حافظه گوشی جداگانه نشان داده می‌شوند و تا تطبیق، پرداخت قطعی محسوب نمی‌شوند.",style=MaterialTheme.typography.bodySmall)
@@ -413,6 +414,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                     Card{Column(Modifier.fillMaxWidth().padding(10.dp)){
                         Text(r.category+" — "+directoryMoneyText(r.amountRial))
                         Text(r.date+" • "+r.fileName)
+                        r.contractId?.let{id->linkedContracts.firstOrNull{it.id==id}?.let{Text("قرارداد مرتبط: "+it.title)}}
                         if(r.note.isNotBlank())Text(r.note)
                         Text("وضعیت: پیش‌نویس محلی / نیازمند بررسی",style=MaterialTheme.typography.bodySmall)
                     }}
@@ -431,7 +433,9 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 message="با تأیید شما، پرونده جداگانه ثبت شد."
             }){Text("ثبت جداگانه")}},
             dismissButton={TextButton(onClick={
-                selected=duplicate;duplicate=null;pending=null;name="";trade="";phone="";iban="";card="";account=""
+                selected=duplicate
+                duplicate?.let{chosen->scope.launch{refreshLinkedRecords(chosen.id)}}
+                duplicate=null;pending=null;name="";trade="";phone="";iban="";card="";account=""
                 message="پرونده موجود انتخاب شد؛ اطلاعات جدید خودکار ادغام نشد."
             }){Text("انتخاب پرونده موجود")}}
         )
