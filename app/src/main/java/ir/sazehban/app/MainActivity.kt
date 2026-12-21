@@ -410,7 +410,7 @@ private fun SazehbanApp() {
                                                         for (i in 0 until data.length()) { val o = data.getJSONObject(i); contracts.add(ContractorContract(number=o.optString("number"), date=o.optString("date"), employer=o.optString("employer"), employerId=o.optString("employerId"), employerPhone=o.optString("employerPhone"), contractor=o.optString("contractor"), contractorId=o.optString("contractorId"), contractorPhone=o.optString("contractorPhone"), subject=o.optString("subject"), projectAddress=o.optString("projectAddress"), amount=o.optString("amount"), advance=o.optString("advance"), startDate=o.optString("startDate"), endDate=o.optString("endDate"), workDescription=o.optString("workDescription"), materials=o.optString("materials"), paymentSchedule=o.optString("paymentSchedule"), delayPenalty=o.optString("delayPenalty"), warranty=o.optString("warranty"), insuranceSafety=o.optString("insuranceSafety"), disputeResolution=o.optString("disputeResolution"))) }
                                                     } catch (_: Exception) { }
                                                     projectMessage = "پروژه «$savedProject» انتخاب شد؛ اطلاعات همان پروژه بارگذاری شد."
-                                                }) { Text(if (savedProject == project) "فعال" else "انتخاب") }
+                                                }) { Text(if (savedProject == project) tr("فعال") else tr("انتخاب")) }
                                             }
                                         }
                                     }
