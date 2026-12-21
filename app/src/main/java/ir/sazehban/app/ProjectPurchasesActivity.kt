@@ -31,6 +31,7 @@ import java.util.Locale
 import java.util.UUID
 
 private const val PURCHASE_ORG = "local-default-organization"
+private data class PurchaseLineDraft(val description: String = "", val quantity: String = "1", val unit: String = "عدد", val unitPrice: String = "")
 private fun purchaseProjectId(name: String): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(name.trim().lowercase(Locale.ROOT).toByteArray())
     return bytes.take(16).joinToString("") { "%02x".format(it) }
@@ -84,10 +85,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var invoiceNo by remember { mutableStateOf("") }
     var invoiceDate by remember { mutableStateOf(LocalDate.now().toString()) }
     var dueDate by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var quantity by remember { mutableStateOf("1") }
-    var unit by remember { mutableStateOf("عدد") }
-    var unitPrice by remember { mutableStateOf("") }
+    var lineDrafts by remember { mutableStateOf(listOf(PurchaseLineDraft())) }
     var discount by remember { mutableStateOf("0") }
     var tax by remember { mutableStateOf("0") }
     var currency by remember { mutableStateOf(AccountingCurrency.IRR) }
@@ -132,9 +130,14 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     }
     LaunchedEffect(projectId) { refresh() }
 
-    val qtyMilli = runCatching { quantity.toBigDecimal().movePointRight(3).longValueExact() }.getOrDefault(0L)
-    val unitMinor = purchaseMinor(unitPrice, currency) ?: 0L
-    val subtotal = runCatching { java.math.BigDecimal.valueOf(qtyMilli).multiply(java.math.BigDecimal.valueOf(unitMinor)).divide(java.math.BigDecimal.valueOf(1000)).longValueExact() }.getOrDefault(0L)
+    val parsedLines = lineDrafts.map { line ->
+        val qty = runCatching { line.quantity.toBigDecimal().movePointRight(3).longValueExact() }.getOrDefault(0L)
+        val price = purchaseMinor(line.unitPrice, currency) ?: 0L
+        Triple(line, qty, price)
+    }
+    val subtotal = parsedLines.sumOf { (_, qty, price) ->
+        runCatching { java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000)).longValueExact() }.getOrDefault(0L)
+    }
     val discountMinor = purchaseMinor(discount, currency) ?: 0L
     val taxMinor = purchaseMinor(tax, currency) ?: 0L
     val total = (subtotal - discountMinor + taxMinor).coerceAtLeast(0L)
@@ -165,12 +168,24 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 OutlinedTextField(invoiceNo, { invoiceNo = it }, label = { Text(tr("شماره فاکتور", "رقم الفاتورة", "Invoice number")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(invoiceDate, { invoiceDate = it }, label = { Text(tr("تاریخ فاکتور YYYY-MM-DD", "تاريخ الفاتورة YYYY-MM-DD", "Invoice date YYYY-MM-DD")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(dueDate, { dueDate = it }, label = { Text(tr("تاریخ سررسید", "تاريخ الاستحقاق", "Due date")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(description, { description = it }, label = { Text(tr("شرح کالا یا خدمات", "وصف السلع أو الخدمات", "Item or service description")) }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(quantity, { quantity = it }, label = { Text(tr("تعداد", "الكمية", "Quantity")) }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(unit, { unit = it }, label = { Text(tr("واحد", "الوحدة", "Unit")) }, modifier = Modifier.weight(1f))
+                Text(tr("ریز اقلام فاکتور", "تفاصيل بنود الفاتورة", "Invoice line items"), style = MaterialTheme.typography.titleSmall)
+                lineDrafts.forEachIndexed { index, line ->
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(tr("ردیف ", "البند ", "Line ") + (index + 1))
+                            OutlinedTextField(line.description, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(description = v) } }, label = { Text(tr("شرح کالا / خدمات", "وصف السلعة / الخدمة", "Item / service")) }, modifier = Modifier.fillMaxWidth())
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(line.quantity, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(quantity = v) } }, label = { Text(tr("تعداد", "الكمية", "Quantity")) }, modifier = Modifier.weight(1f))
+                                OutlinedTextField(line.unit, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(unit = v) } }, label = { Text(tr("واحد", "الوحدة", "Unit")) }, modifier = Modifier.weight(1f))
+                            }
+                            OutlinedTextField(line.unitPrice, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(unitPrice = v) } }, label = { Text(tr("قیمت واحد", "سعر الوحدة", "Unit price")) }, modifier = Modifier.fillMaxWidth())
+                            if (lineDrafts.size > 1) TextButton(onClick = { lineDrafts = lineDrafts.filterIndexed { i, _ -> i != index } }) { Text(tr("حذف ردیف", "حذف البند", "Remove line")) }
+                        }
+                    }
                 }
-                OutlinedTextField(unitPrice, { unitPrice = it }, label = { Text(tr("قیمت واحد", "سعر الوحدة", "Unit price")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(onClick = { lineDrafts = lineDrafts + PurchaseLineDraft() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("＋ افزودن ردیف کالا", "＋ إضافة بند", "＋ Add line item"))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(discount, { discount = it }, label = { Text(tr("تخفیف", "الخصم", "Discount")) }, modifier = Modifier.weight(1f))
                     OutlinedTextField(tax, { tax = it }, label = { Text(tr("مالیات", "الضريبة", "Tax")) }, modifier = Modifier.weight(1f))
@@ -197,8 +212,8 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     val due = if (dueDate.isBlank()) null else purchaseDate(dueDate)
                     val paid = purchaseMinor(initialPaid, currency)
                     val paidAt = if ((paid ?: 0L) > 0L) purchaseDate(paidDate) else null
-                    if (vendor.isBlank() || invoiceNo.isBlank() || description.isBlank() || issue == null ||
-                        (dueDate.isNotBlank() && due == null) || qtyMilli <= 0L || unitMinor <= 0L ||
+                    if (vendor.isBlank() || invoiceNo.isBlank() || lineDrafts.isEmpty() || parsedLines.any { it.first.description.isBlank() || it.second <= 0L || it.third <= 0L } || issue == null ||
+                        (dueDate.isNotBlank() && due == null) ||
                         discountMinor > subtotal + taxMinor || paid == null || paid > total || (paid > 0L && paidAt == null)
                     ) {
                         message = tr("فیلدهای ضروری، مبلغ یا تاریخ را بررسی کن.", "تحقق من الحقول المطلوبة والمبلغ والتاريخ.", "Check required fields, amount and dates.")
@@ -221,10 +236,10 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                         attachment, if (paid == total && total > 0L) "PAID" else if (paid > 0L) "PARTIALLY_PAID" else "APPROVED",
                                         "local-user", now, now
                                     ))
-                                    dao.insertInvoiceLines(listOf(PurchaseInvoiceLineEntity(
-                                        UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, description.trim(), null,
-                                        qtyMilli, unit.trim(), unitMinor, subtotal, now
-                                    )))
+                                    dao.insertInvoiceLines(parsedLines.map { (line, qty, price) ->
+                                        val lineTotal = java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000)).longValueExact()
+                                        PurchaseInvoiceLineEntity(UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, line.description.trim(), null, qty, line.unit.trim(), price, lineTotal, now)
+                                    })
                                     dao.insertPaymentSchedule(listOf(PurchasePaymentScheduleEntity(
                                         UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, total, paid, currency,
                                         method, terms.trim(), due, paidAt, null, null,
@@ -235,7 +250,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                             }
                             if (saved.isSuccess) {
                                 message = tr("فاکتور و حساب پرداخت ثبت شد.", "تم تسجيل الفاتورة وحساب الدفع.", "Invoice and payable schedule saved.")
-                                vendor = ""; invoiceNo = ""; description = ""; unitPrice = ""; discount = "0"; tax = "0"; terms = ""; notes = ""; initialPaid = "0"; attachment = null; attachmentName = ""
+                                vendor = ""; invoiceNo = ""; lineDrafts = listOf(PurchaseLineDraft()); discount = "0"; tax = "0"; terms = ""; notes = ""; initialPaid = "0"; attachment = null; attachmentName = ""
                                 refresh()
                             } else message = tr("ثبت ناموفق: ", "فشل التسجيل: ", "Save failed: ") + (saved.exceptionOrNull()?.message ?: "")
                         }
