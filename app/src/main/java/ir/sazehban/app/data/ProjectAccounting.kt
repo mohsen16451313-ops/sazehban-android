@@ -27,6 +27,13 @@ object AccountingCurrency {
     }
 }
 
+/**
+ * A purchase invoice can only be voided locally when it has no recorded payment
+ * and a non-empty reason. This is a client-side integrity guard, not server authorization.
+ */
+internal fun canVoidPurchaseInvoice(currentStatus: String, hasRecordedPayments: Boolean, reason: String): Boolean =
+    currentStatus in setOf("DRAFT", "APPROVED") && !hasRecordedPayments && reason.isNotBlank()
+
 @Entity(
     tableName = "project_sections",
     indices = [Index(value = ["organizationId", "projectId"]), Index(value = ["organizationId", "projectId", "code"], unique = true)]
