@@ -24,7 +24,9 @@ data class FinanceContractorEntity(
     val phone: String?,
     val createdAt: Long,
     val updatedAt: Long,
-    val archived: Boolean = false
+    val archived: Boolean = false,
+    /** WORKER, CRAFTSMAN, COMPANY, SUPPLIER, OTHER */
+    val personnelType: String = "CRAFTSMAN"
 )
 
 /** Bank identifiers are stored as keyed digests plus masked suffixes, never as full account numbers. */
