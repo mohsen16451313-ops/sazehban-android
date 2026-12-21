@@ -205,6 +205,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE finance_payments ADD COLUMN chequeNumber TEXT")
                 db.execSQL("ALTER TABLE finance_payments ADD COLUMN chequeIssueDate INTEGER")
+                db.execSQL("ALTER TABLE finance_payments ADD COLUMN paymentDate INTEGER")
                 db.execSQL("ALTER TABLE finance_payments ADD COLUMN bankName TEXT")
                 db.execSQL("ALTER TABLE finance_payments ADD COLUMN accountHolder TEXT")
                 db.execSQL("ALTER TABLE finance_payments ADD COLUMN sourceIdentifierType TEXT")
