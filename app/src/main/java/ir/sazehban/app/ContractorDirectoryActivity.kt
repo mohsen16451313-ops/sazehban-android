@@ -102,6 +102,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     val receiptsKey="contractor_receipts_v1_"+key
     var contractors by remember{mutableStateOf<List<DirectoryContractor>>(emptyList())}
     var receipts by remember{mutableStateOf<List<ContractorReceipt>>(emptyList())}
+    var message by remember{mutableStateOf("")}
     var linkedContracts by remember{mutableStateOf<List<FinanceContractEntity>>(emptyList())}
     var linkedPayments by remember{mutableStateOf<List<FinancePaymentEntity>>(emptyList())}
     var linkedReceipts by remember{mutableStateOf<List<FinanceContractorReceiptEntity>>(emptyList())}
@@ -263,7 +264,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var name by remember{mutableStateOf("")};var trade by remember{mutableStateOf("")}
     var phone by remember{mutableStateOf("")};var iban by remember{mutableStateOf("")}
     var card by remember{mutableStateOf("")};var account by remember{mutableStateOf("")}
-    var query by remember{mutableStateOf("")};var message by remember{mutableStateOf("")}
+    var query by remember{mutableStateOf("")}
     var selected by remember{mutableStateOf<DirectoryContractor?>(null)}
     var pendingSelection by remember{mutableStateOf<DirectoryContractor?>(null)}
     var duplicate by remember{mutableStateOf<DirectoryContractor?>(null)}
