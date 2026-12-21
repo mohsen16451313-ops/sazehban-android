@@ -35,12 +35,41 @@ jobs:
           name: sazehban-debug-test-only
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - name: Prepare stable release signing key
+      - name: Prepare and validate stable release signing key
         if: env.ANDROID_KEYSTORE_BASE64 != ''
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/sazehban-signing"
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sazehban-signing/release.jks"
+          export KEYSTORE_OUTPUT="$RUNNER_TEMP/sazehban-signing/release.jks"
+          python3 - <<'PY'
+          import base64
+          import os
+          import re
+          import sys
+
+          encoded = os.environ.get("ANDROID_KEYSTORE_BASE64", "")
+          compact = "".join(encoded.split())
+          invalid_count = sum(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=" for ch in compact)
+          print(f"Keystore Base64 length after whitespace cleanup: {len(compact)}")
+          print(f"Invalid Base64 character count: {invalid_count}")
+          if not compact or invalid_count or len(compact) % 4 != 0:
+              print("::error::Keystore secret is not valid Base64. Update ANDROID_KEYSTORE_BASE64 using the complete contents of keystore.base64.")
+              sys.exit(1)
+          try:
+              decoded = base64.b64decode(compact, validate=True)
+          except Exception:
+              print("::error::Keystore secret failed strict Base64 decoding. No secret content was logged.")
+              sys.exit(1)
+          if not decoded:
+              print("::error::Decoded keystore is empty.")
+              sys.exit(1)
+          with open(os.environ["KEYSTORE_OUTPUT"], "wb") as output:
+              output.write(decoded)
+          print(f"Decoded keystore size: {len(decoded)} bytes")
+          PY
           test -s "$RUNNER_TEMP/sazehban-signing/release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/sazehban-signing/release.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/sazehban-signing/release.jks" >> "$GITHUB_ENV"
       - name: Build update-compatible release APK
         if: env.ANDROID_KEYSTORE_BASE64 != ''
