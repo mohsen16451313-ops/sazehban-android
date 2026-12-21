@@ -25,7 +25,7 @@ data class AiEndpointConfig(val baseUrl: String, val model: String) {
         require(!normalized.contains("/chat/completions")) { "فقط آدرس پایه سرویس را وارد کنید، نه مسیر chat/completions." }
         require(!normalized.contains("?") && !normalized.contains("#")) { "آدرس پایه نباید query یا fragment داشته باشد." }
         val parsed = URL(normalized)
-        require(parsed.protocol.equals("https", ignoreCase = true) && parsed.host.isNotBlank()) { "دامنه HTTPS معتبر نیست." }
+        require(parsed.protocol.equals("https", ignoreCase = true) && parsed.host.isNotBlank() && parsed.userInfo == null) { "دامنه HTTPS معتبر نیست؛ اطلاعات ورود را داخل آدرس قرار ندهید." }
         return normalized + "/chat/completions"
     }
 }
@@ -88,6 +88,8 @@ object OpenAiCompatibleClient {
         require(prompt.length <= 20_000) { "پرسش بیش از حد طولانی است." }
         val connection = (URL(config.validatedEndpoint()).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
+            // Never forward the bearer token to a redirect destination.
+            instanceFollowRedirects = false
             connectTimeout = 15_000
             readTimeout = 60_000
             doOutput = true
@@ -111,6 +113,7 @@ object OpenAiCompatibleClient {
                 throw IllegalStateException(when (status) {
                     401, 403 -> "کلید API یا مجوز دسترسی معتبر نیست. (" + status + ")"
                     429 -> "محدودیت درخواست یا اعتبار سرویس اعمال شده است. (" + status + ")"
+                    in 300..399 -> "سرویس درخواست را به آدرس دیگری هدایت کرد؛ برای حفظ امنیت کلید API، تغییر مسیر خودکار مسدود شد. آدرس پایه را اصلاح کنید."
                     else -> detail ?: "سرویس هوش مصنوعی پاسخ خطا داد. کد: " + status
                 })
             }
