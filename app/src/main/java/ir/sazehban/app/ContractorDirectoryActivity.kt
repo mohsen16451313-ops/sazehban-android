@@ -43,7 +43,8 @@ private data class DirectoryContractor(
 )
 private data class ContractorReceipt(
     val id:String,val contractorId:String,val category:String,val amountRial:Long,
-    val date:String,val note:String,val filePath:String,val fileName:String,val createdAt:Long
+    val date:String,val note:String,val filePath:String,val fileName:String,val createdAt:Long,
+    val contractId:String?=null,val paymentId:String?=null
 )
 private fun directoryDigits(value:String)=value.map{c->when(c){
     in '۰'..'۹'->('0'.code+c.code-'۰'.code).toChar()
@@ -147,7 +148,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             val a=JSONArray(prefs.getString(receiptsKey,"[]"))
             (0 until a.length()).map{val o=a.getJSONObject(it);ContractorReceipt(
                 o.optString("id"),o.optString("contractorId"),o.optString("category"),o.optLong("amountRial"),
-                o.optString("date"),o.optString("note"),o.optString("filePath"),o.optString("fileName"),o.optLong("createdAt")
+                o.optString("date"),o.optString("note"),o.optString("filePath"),o.optString("fileName"),o.optLong("createdAt"),
+                o.optString("contractId").takeIf{it.isNotBlank()},o.optString("paymentId").takeIf{it.isNotBlank()}
             )}
         }.getOrDefault(emptyList())
     }
@@ -162,7 +164,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     fun saveReceipts(items:List<ContractorReceipt>){
         val a=JSONArray();items.forEach{r->a.put(JSONObject().put("id",r.id).put("contractorId",r.contractorId)
             .put("category",r.category).put("amountRial",r.amountRial).put("date",r.date).put("note",r.note)
-            .put("filePath",r.filePath).put("fileName",r.fileName).put("createdAt",r.createdAt))}
+            .put("filePath",r.filePath).put("fileName",r.fileName).put("createdAt",r.createdAt)
+            .put("contractId",r.contractId).put("paymentId",r.paymentId))}
         prefs.edit().putString(receiptsKey,a.toString()).apply();receipts=items
         items.forEach{r->scope.launch{
             runCatching{
@@ -170,7 +173,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                     val parsedDate=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(r.date)?.time}.getOrNull()?:r.createdAt
                     database.finance().insertReceipt(FinanceContractorReceiptEntity(
                         id=r.id,organizationId=organizationId,projectId=key,contractorId=r.contractorId,
-                        contractId=null,paymentId=null,category=r.category,amountRial=r.amountRial,
+                        contractId=r.contractId,paymentId=r.paymentId,category=r.category,amountRial=r.amountRial,
                         receiptDate=parsedDate,description=r.note,attachmentPath=r.filePath,
                         attachmentName=r.fileName,reviewState="DRAFT_REVIEW",createdAt=r.createdAt
                     ))
@@ -249,7 +252,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 val parsedDate=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(r.date)?.time}.getOrNull()?:r.createdAt
                 runCatching{dao.insertReceipt(FinanceContractorReceiptEntity(
                     id=r.id,organizationId=organizationId,projectId=key,contractorId=r.contractorId,
-                    contractId=null,paymentId=null,category=r.category,amountRial=r.amountRial,
+                    contractId=r.contractId,paymentId=r.paymentId,category=r.category,amountRial=r.amountRial,
                     receiptDate=parsedDate,description=r.note,attachmentPath=r.filePath,
                     attachmentName=r.fileName,reviewState="DRAFT_REVIEW",createdAt=r.createdAt
                 ))}
@@ -269,6 +272,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var date by remember{mutableStateOf(SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date()))}
     var note by remember{mutableStateOf("")};var filePath by remember{mutableStateOf("")}
     var fileName by remember{mutableStateOf("")};var receiptFilter by remember{mutableStateOf("همه")}
+    var receiptContractId by remember{mutableStateOf("")}
 
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri?->
         if(uri!=null){
@@ -369,6 +373,13 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                         Text("ثبت فیش برای استادکار",style=MaterialTheme.typography.titleSmall)
                         Text("این سند، پیش‌نویس محلی برای بررسی است و به معنی انتقال وجه یا تأیید بانکی نیست.",style=MaterialTheme.typography.bodySmall)
                         OutlinedTextField(category,{category=it},label={Text("دسته‌بندی: دستمزد / پیش‌پرداخت / مصالح / تسویه")},modifier=Modifier.fillMaxWidth())
+                        Text("اتصال فیش به قرارداد (اختیاری)",style=MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                            FilterChip(selected=receiptContractId.isBlank(),onClick={receiptContractId=""},label={Text("بدون قرارداد")})
+                            linkedContracts.forEach{contract->
+                                FilterChip(selected=receiptContractId==contract.id,onClick={receiptContractId=contract.id},label={Text(contract.title.take(18))})
+                            }
+                        }
                         OutlinedTextField(amount,{amount=it},label={Text("مبلغ به ریال")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(date,{date=it},label={Text("تاریخ YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(note,{note=it},label={Text("شرح یا شماره پیگیری")},modifier=Modifier.fillMaxWidth())
@@ -380,7 +391,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                             if(n==null||date.isBlank()||filePath.isBlank())message="مبلغ، تاریخ و فایل فیش الزامی است."
                             else{
                                 val r=ContractorReceipt(UUID.randomUUID().toString(),c.id,category.trim().ifBlank{"سایر"},
-                                    n,date.trim(),note.trim(),filePath,fileName,System.currentTimeMillis())
+                                    n,date.trim(),note.trim(),filePath,fileName,System.currentTimeMillis(),
+                                    receiptContractId.takeIf{it.isNotBlank()},null)
                                 saveReceipts(receipts+r);message="فیش در پرونده همین استادکار و پروژه ذخیره شد؛ پیش‌نویس در انتظار بررسی است."
                                 amount="";note="";filePath="";fileName=""
                             }
@@ -433,7 +445,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 val chosen=pendingSelection
                 selected=chosen
                 if(chosen!=null) scope.launch { refreshLinkedRecords(chosen.id) }
-                amount="";note="";filePath="";fileName=""
+                amount="";note="";filePath="";fileName="";receiptContractId=""
                 pendingSelection=null
             }){Text("تأیید استادکار")}},
             dismissButton={TextButton(onClick={pendingSelection=null}){Text("بازگشت")}}
