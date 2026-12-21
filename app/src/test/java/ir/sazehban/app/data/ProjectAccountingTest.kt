@@ -31,6 +31,19 @@ class ProjectAccountingTest {
         assertEquals(false, canVoidPurchaseInvoice("DRAFT", false, "   "))
     }
 
+    @Test fun constructionQuantitiesAcceptPersianAndArabicDigitsAndSeparators() {
+        assertEquals(1_234_567L, AccountingNumber.parseQuantityMilli("۱٬۲۳۴٫۵۶۷"))
+        assertEquals(2_500L, AccountingNumber.parseQuantityMilli("٢٫٥"))
+        assertEquals(1_000L, AccountingNumber.parseQuantityMilli("1"))
+    }
+
+    @Test fun constructionQuantitiesRejectInvalidPrecisionAndNonPositiveValues() {
+        assertEquals(null, AccountingNumber.parseQuantityMilli("1.2345"))
+        assertEquals(null, AccountingNumber.parseQuantityMilli("0"))
+        assertEquals(null, AccountingNumber.parseQuantityMilli("-2"))
+        assertEquals(null, AccountingNumber.parseQuantityMilli("abc"))
+    }
+
     @Test fun negativeAmountsAreRejected() {
         assertThrows(IllegalArgumentException::class.java) { AccountingCurrency.validateAmount(-1L, "IRR") }
     }
