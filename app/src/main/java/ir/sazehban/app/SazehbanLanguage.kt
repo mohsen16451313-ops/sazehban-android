@@ -213,6 +213,20 @@ private val translations: Map<String, Pair<String, String>> = mapOf(
     "No." to ("رقم" to "No."),
     "Description" to ("الوصف" to "Description"),
     "Amount (Toman)" to ("المبلغ (تومان)" to "Amount (Toman)")
+    "پروژه فعال: $project" to ("المشروع النشط: $project" to "Active project: $project"),
+    "پروژه فعال: $activeProject" to ("المشروع النشط: $activeProject" to "Active project: $activeProject"),
+    "فهرست پروژه‌های ذخیره‌شده (${projects.size})" to ("قائمة المشاريع المحفوظة (${projects.size})" to "Saved projects (${projects.size})"),
+    "فعال" to ("نشط" to "Active"),
+    "انتخاب" to ("اختيار" to "Select"),
+    "انتخاب شد" to ("تم الاختيار" to "Selected"),
+    "ثبت پرداخت" to ("تسجيل دفعة" to "Record payment"),
+    "تسویه شده" to ("تمت التسوية" to "Settled"),
+    "در انتظار تسویه" to ("بانتظار التسوية" to "Pending settlement"),
+    "بازگردانی" to ("إلغاء التسوية" to "Undo settlement"),
+    "مبنای قیمت: دستی؛ به‌روزرسانی خودکار این قلم را تغییر نمی‌دهد." to ("مصدر السعر: يدوي؛ لن يغيّر التحديث التلقائي هذا البند." to "Price source: manual; automatic updates will not change this item."),
+    "مبنای قیمت: منبع خودکار؛ در صورت دریافت قیمت جدید جایگزین می‌شود." to ("مصدر السعر: تلقائي؛ سيتم استبداله عند استلام سعر جديد." to "Price source: automatic; replaced when a new price is received."),
+    "این نسخه هنوز متره دقیق تیرچه و فوم، لیستوفر میلگرد، آجر بر اساس سطح واقعی دیوار، سنگ نما و پنجره بر اساس ابعاد نقشه، و ریزمتره برق و مکانیک را انجام نمی‌دهد. برای آن‌ها نقشه معماری، سازه و تأسیسات لازم است. قیمت زنده نیز به شهر و منبع معتبر قیمت نیاز دارد." to ("لا تنفذ هذه النسخة بعد حصرًا دقيقًا للأعصاب والبلوكات وقائمة قص الحديد والطوب وفق المساحة الفعلية للجدران والحجر والواجهات والنوافذ وفق المخططات، ولا تفصيلاً دقيقاً للكهرباء والميكانيكا. تتطلب هذه الأعمال المخططات المعمارية والإنشائية ومخططات الخدمات. كما تتطلب الأسعار الحية مدينة ومصدراً موثوقاً." to "This version does not yet provide detailed joist and block takeoffs, rebar schedules, brick quantities from actual wall areas, facade stone and window quantities from drawings, or detailed electrical and mechanical takeoffs. These require architectural, structural and MEP drawings. Live prices also require a city and a reliable pricing source."),
+    "وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵" to ("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا | البقرة، ٢٧٥" to "God has permitted trade and forbidden usury | Al-Baqarah 2:275")
 )
 
 @Composable
