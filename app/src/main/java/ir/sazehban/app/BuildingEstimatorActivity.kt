@@ -9,6 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
@@ -41,7 +43,7 @@ private val estItems = listOf(
 )
 
 class BuildingEstimatorActivity:ComponentActivity(){
-    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{MaterialTheme{BuildingEstimatorScreen()}}}
+    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val language=SazehbanLanguage.load(this);setContent{MaterialTheme{CompositionLocalProvider(LocalSazehbanLanguage provides language,LocalLayoutDirection provides if(language.isRtl)LayoutDirection.Rtl else LayoutDirection.Ltr){BuildingEstimatorScreen()}}}}
 }
 
 @Composable
@@ -85,42 +87,42 @@ private fun BuildingEstimatorScreen(){
         e.apply()
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
-        Text("متره، برآورد مصالح و پیشرفت پروژه",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-        Text("برآورد مقدماتی است؛ مقدار قطعی سازه باید از نقشه اجرایی و تأیید مهندس محاسب به دست آید.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-        OutlinedTextField(project,{project=it},label={Text("نام پروژه")},modifier=Modifier.fillMaxWidth())
-        Text("شهر محل اجرای پروژه",fontWeight=FontWeight.Bold)
+        Text(tr("متره، برآورد مصالح و پیشرفت پروژه"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+        Text(tr("برآورد مقدماتی است؛ مقدار قطعی سازه باید از نقشه اجرایی و تأیید مهندس محاسب به دست آید."),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        OutlinedTextField(project,{project=it},label={Text(tr("نام پروژه"))},modifier=Modifier.fillMaxWidth())
+        Text(tr("شهر محل اجرای پروژه"),fontWeight=FontWeight.Bold)
         Box {
-            OutlinedButton(onClick={cityMenu=true},modifier=Modifier.fillMaxWidth()) { Text("شهر مبنای قیمت: "+selectedCity) }
+            OutlinedButton(onClick={cityMenu=true},modifier=Modifier.fillMaxWidth()) { Text(tr("شهر مبنای قیمت: ")+selectedCity) }
             DropdownMenu(expanded=cityMenu,onDismissRequest={cityMenu=false}) {
                 estimateCities.forEach { city -> DropdownMenuItem(text={Text(city)},onClick={save();selectedCity=city;cityMenu=false}) }
             }
         }
-        OutlinedTextField(newCity,{newCity=it},label={Text("افزودن شهر دیگر")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-        OutlinedButton(onClick={if(newCity.trim().isNotEmpty()){save();selectedCity=newCity.trim();newCity="";cityMenu=false}},modifier=Modifier.fillMaxWidth()) { Text("استفاده از شهر جدید") }
-        Text("قیمت‌ها و دستمزدهای واردشده برای هر شهر جداگانه ذخیره می‌شوند.",style=MaterialTheme.typography.bodySmall)
-        Text("مشخصات زمین و ساختمان",fontWeight=FontWeight.Bold)
-        OutlinedTextField(land,{land=it},label={Text("مساحت زمین (مترمربع)")},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(occupancy,{occupancy=it},label={Text("درصد سطح اشغال")},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(floors,{floors=it},label={Text("تعداد طبقات روی زمین")},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(basement,{basement=it},label={Text("تعداد زیرزمین")},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(height,{height=it},label={Text("ارتفاع متوسط هر طبقه (متر)")},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(waste,{waste=it},label={Text("درصد پرت مصالح")},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(newCity,{newCity=it},label={Text(tr("افزودن شهر دیگر"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+        OutlinedButton(onClick={if(newCity.trim().isNotEmpty()){save();selectedCity=newCity.trim();newCity="";cityMenu=false}},modifier=Modifier.fillMaxWidth()) { Text(tr("استفاده از شهر جدید")) }
+        Text(tr("قیمت‌ها و دستمزدهای واردشده برای هر شهر جداگانه ذخیره می‌شوند."),style=MaterialTheme.typography.bodySmall)
+        Text(tr("مشخصات زمین و ساختمان"),fontWeight=FontWeight.Bold)
+        OutlinedTextField(land,{land=it},label={Text(tr("مساحت زمین (مترمربع)"))},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(occupancy,{occupancy=it},label={Text(tr("درصد سطح اشغال"))},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(floors,{floors=it},label={Text(tr("تعداد طبقات روی زمین"))},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(basement,{basement=it},label={Text(tr("تعداد زیرزمین"))},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(height,{height=it},label={Text(tr("ارتفاع متوسط هر طبقه (متر)"))},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(waste,{waste=it},label={Text(tr("درصد پرت مصالح"))},modifier=Modifier.fillMaxWidth())
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("بتنی","فلزی").forEach{FilterChip(selected=structure==it,onClick={structure=it},label={Text(it)})}}
         Card{Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
-            Text("نتیجه زیربنا",fontWeight=FontWeight.Bold)
-            Text("سطح اشغال: "+String.format(Locale.US,"%.2f",footprint)+" مترمربع")
-            Text("زیربنای روی زمین: "+String.format(Locale.US,"%.2f",above)+" مترمربع")
-            Text("زیربنای زیرزمین: "+String.format(Locale.US,"%.2f",below)+" مترمربع")
-            Text("مجموع زیربنا: "+String.format(Locale.US,"%.2f",total)+" مترمربع",fontWeight=FontWeight.Bold)
-            Text("ارتفاع تقریبی روی زمین: "+String.format(Locale.US,"%.2f",n(height)*floorN)+" متر")
+            Text(tr("نتیجه زیربنا"),fontWeight=FontWeight.Bold)
+            Text(tr("سطح اشغال: ")+String.format(Locale.US,"%.2f",footprint)+" مترمربع")
+            Text(tr("زیربنای روی زمین: ")+String.format(Locale.US,"%.2f",above)+" مترمربع")
+            Text(tr("زیربنای زیرزمین: ")+String.format(Locale.US,"%.2f",below)+" مترمربع")
+            Text(tr("مجموع زیربنا: ")+String.format(Locale.US,"%.2f",total)+" مترمربع",fontWeight=FontWeight.Bold)
+            Text(tr("ارتفاع تقریبی روی زمین: ")+String.format(Locale.US,"%.2f",n(height)*floorN)+" متر")
         }}
-        Button(onClick={save();notice="مشخصات پروژه ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text("ذخیره مشخصات")}
+        Button(onClick={save();notice="مشخصات پروژه ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره مشخصات"))}
         Divider()
-        Text("متره مصالح و قیمت",fontWeight=FontWeight.Bold)
-        Text("قیمت واحد به تومان است. قیمت خودکار از نشانی منبع JSON دریافت می‌شود؛ قیمت دستی هر قلم اولویت دارد و با به‌روزرسانی خودکار بازنویسی نمی‌شود.",style=MaterialTheme.typography.bodySmall)
-        OutlinedTextField(priceFeedUrl,{priceFeedUrl=it},label={Text("نشانی منبع قیمت JSON")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-        Text("قالب منبع: {\"city\":\"شیراز\",\"currency\":\"IRR\",\"updatedAt\":\"2026-12-21T10:00:00Z\",\"prices\":{\"concrete\":4500000,\"rebar\":42000}}",style=MaterialTheme.typography.bodySmall)
-        Text("آخرین به‌روزرسانی: "+(priceUpdatedAt.ifBlank{"هنوز دریافت نشده"})+" | منبع: "+priceSource,style=MaterialTheme.typography.bodySmall)
+        Text(tr("متره مصالح و قیمت"),fontWeight=FontWeight.Bold)
+        Text(tr("قیمت واحد به تومان است. قیمت خودکار از نشانی منبع JSON دریافت می‌شود؛ قیمت دستی هر قلم اولویت دارد و با به‌روزرسانی خودکار بازنویسی نمی‌شود."),style=MaterialTheme.typography.bodySmall)
+        OutlinedTextField(priceFeedUrl,{priceFeedUrl=it},label={Text(tr("نشانی منبع قیمت JSON"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+        Text(tr("قالب منبع: {\"city\":\"شیراز\",\"currency\":\"IRR\",\"updatedAt\":\"2026-12-21T10:00:00Z\",\"prices\":{\"concrete\":4500000,\"rebar\":42000}}"),style=MaterialTheme.typography.bodySmall)
+        Text(tr("آخرین به‌روزرسانی: ")+(priceUpdatedAt.ifBlank{"هنوز دریافت نشده"})+" | منبع: "+priceSource,style=MaterialTheme.typography.bodySmall)
         Button(onClick={
             save()
             if(priceFeedUrl.isBlank()){notice="ابتدا نشانی منبع قیمت معتبر را وارد کن."} else scope.launch {
@@ -145,29 +147,29 @@ private fun BuildingEstimatorScreen(){
                     save();notice="$changed قلم قیمت با موفقیت به‌روزرسانی شد. قیمت‌های دستی بدون تغییر ماندند."
                 } catch(e:Exception){notice="به‌روزرسانی انجام نشد: ${e.message ?: "خطای نامشخص"}"}
             }
-        },modifier=Modifier.fillMaxWidth()){Text("به‌روزرسانی خودکار قیمت‌ها") }
+        },modifier=Modifier.fillMaxWidth()){Text(tr("به‌روزرسانی خودکار قیمت‌ها")) }
         lines.forEach{(item,qty,price)->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Text(item.title,fontWeight=FontWeight.Bold);Text(item.note,style=MaterialTheme.typography.bodySmall)
-            OutlinedTextField(factors[item.key]?:item.factor.toString(),{factors[item.key]=it},label={Text("ضریب مصرف به ازای هر مترمربع")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-            OutlinedTextField(prices[item.key]?:"0",{prices[item.key]=it;manualOverrides[item.key]=true},label={Text("قیمت واحد ("+item.unit+") به تومان")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("قیمت‌گذاری دستی");Switch(checked=manualOverrides[item.key]?:false,onCheckedChange={manualOverrides[item.key]=it;save()})}
+            OutlinedTextField(factors[item.key]?:item.factor.toString(),{factors[item.key]=it},label={Text(tr("ضریب مصرف به ازای هر مترمربع"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+            OutlinedTextField(prices[item.key]?:"0",{prices[item.key]=it;manualOverrides[item.key]=true},label={Text(tr("قیمت واحد (")+item.unit+") به تومان")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(tr("قیمت‌گذاری دستی"));Switch(checked=manualOverrides[item.key]?:false,onCheckedChange={manualOverrides[item.key]=it;save()})}
             Text(if(manualOverrides[item.key]==true) "مبنای قیمت: دستی؛ به‌روزرسانی خودکار این قلم را تغییر نمی‌دهد." else "مبنای قیمت: منبع خودکار؛ در صورت دریافت قیمت جدید جایگزین می‌شود.",style=MaterialTheme.typography.bodySmall)
-            Text("مقدار برآوردی: "+String.format(Locale.US,"%.2f",qty)+" "+item.unit)
-            Text("هزینه: "+String.format(Locale.US,"%,d",(qty*price).toLong())+" تومان",fontWeight=FontWeight.SemiBold)
+            Text(tr("مقدار برآوردی: ")+String.format(Locale.US,"%.2f",qty)+" "+item.unit)
+            Text(tr("هزینه: ")+String.format(Locale.US,"%,d",(qty*price).toLong())+" تومان",fontWeight=FontWeight.SemiBold)
         }}}
-        Card{Column(Modifier.padding(12.dp)){Text("جمع اقلام قیمت‌گذاری‌شده",fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%,d",sum)+" تومان",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary);Text("اقلام با قیمت صفر در جمع وارد نمی‌شوند.",style=MaterialTheme.typography.bodySmall)}}
-        Button(onClick={save();notice="ضرایب و قیمت‌های واردشده ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text("ذخیره ضرایب و قیمت‌ها")}
+        Card{Column(Modifier.padding(12.dp)){Text(tr("جمع اقلام قیمت‌گذاری‌شده"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%,d",sum)+" تومان",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary);Text(tr("اقلام با قیمت صفر در جمع وارد نمی‌شوند."),style=MaterialTheme.typography.bodySmall)}}
+        Button(onClick={save();notice="ضرایب و قیمت‌های واردشده ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره ضرایب و قیمت‌ها"))}
         Divider()
-        Text("گزارش پیشرفت فیزیکی",fontWeight=FontWeight.Bold)
-        Text("درصد هر مرحله را مطابق کار واقعی کارگاه تعیین کن؛ وزن مراحل مجموعاً ۱۰۰ درصد است.",style=MaterialTheme.typography.bodySmall)
+        Text(tr("گزارش پیشرفت فیزیکی"),fontWeight=FontWeight.Bold)
+        Text(tr("درصد هر مرحله را مطابق کار واقعی کارگاه تعیین کن؛ وزن مراحل مجموعاً ۱۰۰ درصد است."),style=MaterialTheme.typography.bodySmall)
         stages.forEachIndexed{i,s->Column{
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(s,fontWeight=FontWeight.Medium);Text((progress[s]?:0f).toInt().toString()+"٪")}
             Slider(value=progress[s]?:0f,onValueChange={progress[s]=it},valueRange=0f..100f)
-            Text("وزن در پیشرفت کل: "+weights[i]+"٪",style=MaterialTheme.typography.labelSmall)
+            Text(tr("وزن در پیشرفت کل: ")+weights[i]+"٪",style=MaterialTheme.typography.labelSmall)
         }}
-        Card{Column(Modifier.padding(12.dp)){Text("پیشرفت کل پروژه",fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%.1f",overall)+"٪",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary);LinearProgressIndicator(progress=(overall.coerceIn(0f,100f)/100f),modifier=Modifier.fillMaxWidth())}}
-        Button(onClick={save();notice="گزارش پیشرفت ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text("ذخیره گزارش پیشرفت")}
+        Card{Column(Modifier.padding(12.dp)){Text(tr("پیشرفت کل پروژه"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%.1f",overall)+"٪",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary);LinearProgressIndicator(progress=(overall.coerceIn(0f,100f)/100f),modifier=Modifier.fillMaxWidth())}}
+        Button(onClick={save();notice="گزارش پیشرفت ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره گزارش پیشرفت"))}
         if(notice.isNotBlank())Text(notice,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold)
-        Text("این نسخه هنوز متره دقیق تیرچه و فوم، لیستوفر میلگرد، آجر بر اساس سطح واقعی دیوار، سنگ نما و پنجره بر اساس ابعاد نقشه، و ریزمتره برق و مکانیک را انجام نمی‌دهد. برای آن‌ها نقشه معماری، سازه و تأسیسات لازم است. قیمت زنده نیز به شهر و منبع معتبر قیمت نیاز دارد.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        Text(tr("این نسخه هنوز متره دقیق تیرچه و فوم، لیستوفر میلگرد، آجر بر اساس سطح واقعی دیوار، سنگ نما و پنجره بر اساس ابعاد نقشه، و ریزمتره برق و مکانیک را انجام نمی‌دهد. برای آن‌ها نقشه معماری، سازه و تأسیسات لازم است. قیمت زنده نیز به شهر و منبع معتبر قیمت نیاز دارد."),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
     }
 }
