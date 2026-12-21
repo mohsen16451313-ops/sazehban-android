@@ -143,6 +143,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var linkedPayments by remember{mutableStateOf<List<FinancePaymentEntity>>(emptyList())}
     var linkedReceipts by remember{mutableStateOf<List<FinanceContractorReceiptEntity>>(emptyList())}
     var linkedBankAccounts by remember{mutableStateOf<List<FinanceContractorBankAccountEntity>>(emptyList())}
+    // CSV export includes the complete local ledger; bank identifiers remain masked by design.
     var exportContent by remember{mutableStateOf("")}
     val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){uri->
         if(uri!=null){
