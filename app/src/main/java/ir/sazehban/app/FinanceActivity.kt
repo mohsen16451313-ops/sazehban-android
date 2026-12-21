@@ -84,7 +84,7 @@ private fun FinanceScreen(context: Context) {
             Text(tr("حالت امن: احراز هویت سازمانی به سرور متصل نیست."), style=MaterialTheme.typography.titleSmall)
             Text(tr("این نسخه فقط ثبت پیش‌نویس و مشاهده اطلاعات محلی را انجام می‌دهد. پرداخت، تأیید مالی، امضای قرارداد و حذف سوابق تا اتصال هویت معتبر، تأیید سروری و ثبت ممیزی غیرفعال است."), style=MaterialTheme.typography.bodySmall)
         } }
-        ScrollableTabRow(selectedTabIndex=tab){listOf("استادکاران و پرداخت","ثبت هزینه","تأیید هزینه‌ها").forEachIndexed{i,s->Tab(selected=tab==i,onClick={tab=i},text={Text(s)})}}
+        ScrollableTabRow(selectedTabIndex=tab){listOf("استادکاران و پرداخت","ثبت هزینه","تأیید هزینه‌ها").forEachIndexed{i,s->Tab(selected=tab==i,onClick={tab=i},text={Text(tr(s))})}}
         if(notice.isNotBlank()) Text(notice,color=MaterialTheme.colorScheme.primary)
         when(tab){
             0->{
@@ -96,7 +96,7 @@ private fun FinanceScreen(context: Context) {
                 Divider()
                 Text(tr("ثبت هر مرحله پرداخت"),style=MaterialTheme.typography.titleMedium)
                 contracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);Text(tr("قرارداد: ")+financeMoney(c.total)+" تومان | پرداخت‌شده: "+financeMoney(payments.filter{it.contractorId==c.id}.sumOf{it.amount})+" | مانده: "+financeMoney((c.total-payments.filter{it.contractorId==c.id}.sumOf{it.amount}).coerceAtLeast(0))+" تومان")
-                    Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)"انتخاب شد" else "ثبت پرداخت")};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
+                    Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)tr("انتخاب شد") else tr("ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
                 }}
                 }
                 if(selectedContract!=null){OutlinedTextField(payAmount,{payAmount=it},label={Text(tr("مبلغ این مرحله (تومان)"))},modifier=Modifier.fillMaxWidth());OutlinedTextField(payNote,{payNote=it},label={Text(tr("شرح / شماره رسید"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("paynote")}){Text(tr("🎙"))}});Button(onClick={notice="اجرای پرداخت از این نسخه محلی مجاز نیست؛ ابتدا باید درخواست پرداخت به سرور ارسال و دو تأیید مستقل ثبت شود."},modifier=Modifier.fillMaxWidth(),enabled=false){Text(tr("ثبت پرداخت — قفل امنیتی فعال"))}}
