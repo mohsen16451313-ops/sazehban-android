@@ -101,15 +101,44 @@ interface SyncOutboxDao {
 }
 
 @Database(
-    entities = [LocalProjectEntity::class, SyncOutboxEntity::class],
-    version = 1,
+    entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class],
+    version = 2,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
     abstract fun projects(): LocalProjectDao
     abstract fun outbox(): SyncOutboxDao
+    abstract fun finance(): FinanceDao
 
     companion object {
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS finance_contractors (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, name TEXT NOT NULL, normalizedName TEXT NOT NULL, trade TEXT NOT NULL, phone TEXT, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, archived INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_contractors_organizationId_projectId ON finance_contractors(organizationId, projectId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_contractors_organizationId_projectId_normalizedName ON finance_contractors(organizationId, projectId, normalizedName)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS finance_contracts (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, contractorId TEXT NOT NULL, title TEXT NOT NULL, totalAmount INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, startDate INTEGER, endDate INTEGER, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_contracts_organizationId_projectId ON finance_contracts(organizationId, projectId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_contracts_organizationId_contractorId ON finance_contracts(organizationId, contractorId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_contracts_organizationId_projectId_status ON finance_contracts(organizationId, projectId, status)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS finance_payments (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, contractId TEXT NOT NULL, contractorId TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, note TEXT NOT NULL, receiptUri TEXT, approvalState TEXT NOT NULL, createdBy TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_payments_organizationId_projectId ON finance_payments(organizationId, projectId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_payments_organizationId_contractId ON finance_payments(organizationId, contractId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_payments_organizationId_contractorId ON finance_payments(organizationId, contractorId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_payments_organizationId_projectId_createdAt ON finance_payments(organizationId, projectId, createdAt)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS finance_expenses (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, title TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, employeeName TEXT NOT NULL, vendorName TEXT, note TEXT NOT NULL, receiptUri TEXT, approvalState TEXT NOT NULL, createdBy TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_expenses_organizationId_projectId ON finance_expenses(organizationId, projectId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_expenses_organizationId_projectId_approvalState ON finance_expenses(organizationId, projectId, approvalState)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_expenses_organizationId_createdBy_createdAt ON finance_expenses(organizationId, createdBy, createdAt)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS finance_approvals (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, recordType TEXT NOT NULL, recordId TEXT NOT NULL, stage TEXT NOT NULL, decision TEXT NOT NULL, actorId TEXT NOT NULL, actorRole TEXT NOT NULL, comment TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_approvals_organizationId_projectId_recordType_recordId ON finance_approvals(organizationId, projectId, recordType, recordId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_approvals_organizationId_actorId_createdAt ON finance_approvals(organizationId, actorId, createdAt)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS audit_log (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT, actorId TEXT NOT NULL, actorRole TEXT NOT NULL, action TEXT NOT NULL, entityType TEXT NOT NULL, entityId TEXT NOT NULL, beforeJson TEXT, afterJson TEXT, reason TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_audit_log_organizationId_projectId_createdAt ON audit_log(organizationId, projectId, createdAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_audit_log_organizationId_actorId_createdAt ON audit_log(organizationId, actorId, createdAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_audit_log_organizationId_entityType_entityId ON audit_log(organizationId, entityType, entityId)")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -118,7 +147,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
             }
     }
 }
