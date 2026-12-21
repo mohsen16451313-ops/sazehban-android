@@ -228,6 +228,9 @@ private fun FinanceScreen(context: Context) {
         Button(onClick = {
             context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", project))
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("دفتر خرید، فروشگاه‌ها و فاکتورها")) }
+        Button(onClick = {
+            context.startActivity(Intent(context, ContractorDirectoryActivity::class.java).putExtra("project_name", project))
+        }, modifier = Modifier.fillMaxWidth()) { Text(tr("دفتر استادکاران، جست‌وجوی بانکی و فیش‌ها")) }
         Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Text(tr("حالت امن: احراز هویت سازمانی به سرور متصل نیست."), style=MaterialTheme.typography.titleSmall)
             Text(tr("این نسخه فقط ثبت پیش‌نویس و مشاهده اطلاعات محلی را انجام می‌دهد. پرداخت، تأیید مالی، امضای قرارداد و حذف سوابق تا اتصال هویت معتبر، تأیید سروری و ثبت ممیزی غیرفعال است."), style=MaterialTheme.typography.bodySmall)
