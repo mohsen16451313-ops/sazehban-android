@@ -530,6 +530,25 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                             linkedContractDocuments[contract.id].orEmpty().forEach{doc->
                                 Text("نسخه ${doc.version}: ${doc.documentName} — ${doc.description}",style=MaterialTheme.typography.bodySmall)
                             }
+                            OutlinedButton(onClick={
+                                if(contractDocPath.isBlank()) message="ابتدا فایل نسخه جدید قرارداد را انتخاب کنید."
+                                else scope.launch{
+                                    runCatching{
+                                        val docs=database.finance().contractDocuments(organizationId,selectedProjectKey,contract.id)
+                                        val now=System.currentTimeMillis()
+                                        database.finance().insertContractDocument(FinanceContractDocumentEntity(
+                                            id=UUID.randomUUID().toString(),organizationId=organizationId,projectId=selectedProjectKey,
+                                            contractId=contract.id,version=(docs.maxOfOrNull{it.version}?:0)+1,
+                                            documentPath=contractDocPath,documentName=contractDocName,
+                                            description=contractDescription.trim(),createdAt=now
+                                        ))
+                                        refreshLinkedRecords(c.id,selectedProjectKey)
+                                        contractDocPath="";contractDocName="";contractDescription=""
+                                        message="نسخه جدید قرارداد به سوابق قبلی اضافه شد؛ نسخه‌های قبلی حفظ شدند."
+                                    }.onFailure{message="ثبت نسخه جدید ناموفق بود: ${it.message}"}
+                                }
+                            }){Text("افزودن نسخه بعدی قرارداد")}
+
                         }
                         Divider()
                         Text("ثبت مرحله پرداخت",style=MaterialTheme.typography.titleSmall)
