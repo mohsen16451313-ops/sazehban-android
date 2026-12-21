@@ -316,13 +316,29 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
         }
     }
 
-    val normalizedQuery=directoryDigits(query)
-    val queryHash=directoryHash(context,query)
-    val found=contractors.filter{c->
-        query.isBlank() || c.name.contains(query.trim(),true) || c.trade.contains(query.trim(),true) ||
-        c.phone.contains(normalizedQuery) ||
-        (queryHash.isNotBlank() && queryHash in listOf(c.ibanHash,c.cardHash,c.accountHash)) ||
-        (normalizedQuery.length>=4 && normalizedQuery.takeLast(4) in listOf(c.ibanLast4,c.cardLast4,c.accountLast4))
+    val normalizedQuery=directoryDigits(query).trim()
+    val queryText=query.trim()
+    val queryHash=remember(normalizedQuery){ if(normalizedQuery.length>=8) directoryHash(context,normalizedQuery) else "" }
+    val found=remember(contractors,queryText,normalizedQuery,queryHash){
+        contractors.mapNotNull{c->
+            val exactBankMatch=queryHash.isNotBlank() && queryHash in listOf(c.ibanHash,c.cardHash,c.accountHash)
+            val lastFourMatch=normalizedQuery.length==4 && normalizedQuery.all(Char::isDigit) &&
+                normalizedQuery in listOf(c.ibanLast4,c.cardLast4,c.accountLast4)
+            val phoneDigits=directoryDigits(c.phone)
+            val nameMatch=queryText.isNotBlank() && c.name.contains(queryText,true)
+            val tradeMatch=queryText.isNotBlank() && c.trade.contains(queryText,true)
+            val phoneMatch=normalizedQuery.length>=4 && phoneDigits.contains(normalizedQuery)
+            val matches=queryText.isBlank() || exactBankMatch || lastFourMatch || nameMatch || tradeMatch || phoneMatch
+            if(!matches) null else c to when{
+                exactBankMatch->0
+                lastFourMatch->1
+                nameMatch->2
+                phoneMatch->3
+                tradeMatch->4
+                else->5
+            }
+        }.sortedWith(compareBy<Pair<DirectoryContractor,Int>>{it.second}.thenBy{it.first.name.lowercase(Locale.ROOT)})
+            .map{it.first}
     }
 
     Scaffold(topBar={TopAppBar(title={Text("دفتر استادکاران پروژه")},navigationIcon={TextButton(onClick=onBack){Text("بازگشت")}})}){pad->
