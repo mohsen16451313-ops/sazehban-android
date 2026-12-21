@@ -94,7 +94,7 @@ private fun BuildingEstimatorScreen(){
         Box {
             OutlinedButton(onClick={cityMenu=true},modifier=Modifier.fillMaxWidth()) { Text(tr("شهر مبنای قیمت: ")+selectedCity) }
             DropdownMenu(expanded=cityMenu,onDismissRequest={cityMenu=false}) {
-                estimateCities.forEach { city -> DropdownMenuItem(text={Text(city)},onClick={save();selectedCity=city;cityMenu=false}) }
+                estimateCities.forEach { city -> DropdownMenuItem(text={Text(tr(city))},onClick={save();selectedCity=city;cityMenu=false}) }
             }
         }
         OutlinedTextField(newCity,{newCity=it},label={Text(tr("افزودن شهر دیگر"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
@@ -107,7 +107,7 @@ private fun BuildingEstimatorScreen(){
         OutlinedTextField(basement,{basement=it},label={Text(tr("تعداد زیرزمین"))},modifier=Modifier.fillMaxWidth())
         OutlinedTextField(height,{height=it},label={Text(tr("ارتفاع متوسط هر طبقه (متر)"))},modifier=Modifier.fillMaxWidth())
         OutlinedTextField(waste,{waste=it},label={Text(tr("درصد پرت مصالح"))},modifier=Modifier.fillMaxWidth())
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("بتنی","فلزی").forEach{FilterChip(selected=structure==it,onClick={structure=it},label={Text(it)})}}
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("بتنی","فلزی").forEach{FilterChip(selected=structure==it,onClick={structure=it},label={Text(tr(it))})}}
         Card{Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
             Text(tr("نتیجه زیربنا"),fontWeight=FontWeight.Bold)
             Text(tr("سطح اشغال: ")+String.format(Locale.US,"%.2f",footprint)+" مترمربع")
@@ -149,11 +149,11 @@ private fun BuildingEstimatorScreen(){
             }
         },modifier=Modifier.fillMaxWidth()){Text(tr("به‌روزرسانی خودکار قیمت‌ها")) }
         lines.forEach{(item,qty,price)->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            Text(item.title,fontWeight=FontWeight.Bold);Text(item.note,style=MaterialTheme.typography.bodySmall)
+            Text(tr(item.title),fontWeight=FontWeight.Bold);Text(tr(item.note),style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(factors[item.key]?:item.factor.toString(),{factors[item.key]=it},label={Text(tr("ضریب مصرف به ازای هر مترمربع"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
             OutlinedTextField(prices[item.key]?:"0",{prices[item.key]=it;manualOverrides[item.key]=true},label={Text(tr("قیمت واحد (")+item.unit+") به تومان")},modifier=Modifier.fillMaxWidth(),singleLine=true)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(tr("قیمت‌گذاری دستی"));Switch(checked=manualOverrides[item.key]?:false,onCheckedChange={manualOverrides[item.key]=it;save()})}
-            Text(if(manualOverrides[item.key]==true) "مبنای قیمت: دستی؛ به‌روزرسانی خودکار این قلم را تغییر نمی‌دهد." else "مبنای قیمت: منبع خودکار؛ در صورت دریافت قیمت جدید جایگزین می‌شود.",style=MaterialTheme.typography.bodySmall)
+            Text(if(manualOverrides[item.key]==true) tr("مبنای قیمت: دستی؛ به‌روزرسانی خودکار این قلم را تغییر نمی‌دهد.") else tr("مبنای قیمت: منبع خودکار؛ در صورت دریافت قیمت جدید جایگزین می‌شود."),style=MaterialTheme.typography.bodySmall)
             Text(tr("مقدار برآوردی: ")+String.format(Locale.US,"%.2f",qty)+" "+item.unit)
             Text(tr("هزینه: ")+String.format(Locale.US,"%,d",(qty*price).toLong())+" تومان",fontWeight=FontWeight.SemiBold)
         }}}
@@ -163,7 +163,7 @@ private fun BuildingEstimatorScreen(){
         Text(tr("گزارش پیشرفت فیزیکی"),fontWeight=FontWeight.Bold)
         Text(tr("درصد هر مرحله را مطابق کار واقعی کارگاه تعیین کن؛ وزن مراحل مجموعاً ۱۰۰ درصد است."),style=MaterialTheme.typography.bodySmall)
         stages.forEachIndexed{i,s->Column{
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(s,fontWeight=FontWeight.Medium);Text((progress[s]?:0f).toInt().toString()+"٪")}
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(tr(s),fontWeight=FontWeight.Medium);Text((progress[s]?:0f).toInt().toString()+"٪")}
             Slider(value=progress[s]?:0f,onValueChange={progress[s]=it},valueRange=0f..100f)
             Text(tr("وزن در پیشرفت کل: ")+weights[i]+"٪",style=MaterialTheme.typography.labelSmall)
         }}
