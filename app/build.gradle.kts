@@ -65,3 +65,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+// Keep Room's exported schema under version control for reviewed, explicit migrations.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}

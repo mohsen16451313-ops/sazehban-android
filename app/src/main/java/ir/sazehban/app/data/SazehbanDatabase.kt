@@ -78,10 +78,19 @@ interface SyncOutboxDao {
     @Query("SELECT * FROM sync_outbox WHERE organizationId = :organizationId AND state = 'PENDING' ORDER BY createdAt ASC LIMIT :limit")
     suspend fun pendingForOrganization(organizationId: String, limit: Int = 100): List<SyncOutboxEntity>
 
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun enqueue(item: SyncOutboxEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun enqueue(item: SyncOutboxEntity): Long
 
-    @Query("UPDATE sync_outbox SET state = :state, attempts = attempts + :attemptDelta, lastError = :error WHERE id = :id AND organizationId = :organizationId")
+    @Query("""
+        UPDATE sync_outbox
+        SET state = :state, attempts = attempts + :attemptDelta, lastError = :error
+        WHERE id = :id AND organizationId = :organizationId AND (
+            (state = 'PENDING' AND :state IN ('SENDING', 'FAILED', 'CONFLICT')) OR
+            (state = 'SENDING' AND :state IN ('PENDING', 'SYNCED', 'FAILED', 'CONFLICT')) OR
+            (state = 'FAILED' AND :state = 'PENDING') OR
+            (state = 'CONFLICT' AND :state = 'PENDING')
+        )
+    """)
     suspend fun updateStateForOrganization(id: String, organizationId: String, state: String, attemptDelta: Int = 0, error: String? = null): Int
 
     @Query("SELECT COUNT(*) FROM sync_outbox WHERE organizationId = :organizationId AND state IN ('PENDING', 'SENDING', 'FAILED', 'CONFLICT')")
@@ -145,7 +154,7 @@ class SazehbanLocalRepository(private val database: SazehbanDatabase) {
         payloadJson: String,
         baseVersion: Long? = null,
         idempotencyKey: String = java.util.UUID.randomUUID().toString()
-    ) {
+    ): Boolean {
         require(organizationId.isNotBlank() && (projectId == null || projectId.isNotBlank())) {
             "شناسه سازمان یا پروژه نامعتبر است."
         }
@@ -160,7 +169,7 @@ class SazehbanLocalRepository(private val database: SazehbanDatabase) {
         }
         require(operation in setOf("CREATE", "UPDATE", "DELETE")) { "عملیات نامعتبر است." }
         require(idempotencyKey.isNotBlank()) { "کلید جلوگیری از ثبت تکراری الزامی است." }
-        database.outbox().enqueue(SyncOutboxEntity(
+        val insertedRowId = database.outbox().enqueue(SyncOutboxEntity(
             id = java.util.UUID.randomUUID().toString(),
             organizationId = organizationId,
             projectId = projectId,
@@ -172,6 +181,8 @@ class SazehbanLocalRepository(private val database: SazehbanDatabase) {
             idempotencyKey = idempotencyKey,
             createdAt = System.currentTimeMillis()
         ))
+        // A duplicate idempotency key is treated as an already-accepted request.
+        return insertedRowId != -1L
     }
 
     suspend fun pendingChanges(organizationId: String, limit: Int = 100): List<SyncOutboxEntity> {
