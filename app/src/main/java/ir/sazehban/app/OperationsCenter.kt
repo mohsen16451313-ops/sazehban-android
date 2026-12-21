@@ -106,7 +106,7 @@ private fun OperationsCenter(context: Context) {
         Button(onClick={context.startActivity(android.content.Intent(context, BuildingEstimatorActivity::class.java))},modifier=Modifier.fillMaxWidth()) { Text(tr("متره، برآورد مصالح و پیشرفت پروژه")) }
         Text(tr("این بخش اطلاعات را روی همین گوشی نگه می‌دارد. همگام‌سازی چند گوشی و حساب‌های کاربری نیازمند سرور امن است."),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(dueSoon.isNotEmpty()) Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFFFF0D5))){Column(Modifier.padding(12.dp)){Text(tr("هشدار: چک نزدیک سررسید"),fontWeight=FontWeight.Bold,color=Color(0xFF8A4B00));dueSoon.forEach{Text(tr("شماره ")+it.number+" | "+it.dueDate+" | "+opsFormat(it.amount)+" تومان")}}}
-        ScrollableTabRow(selectedTabIndex=tab){listOf("پروژه‌ها","کارمندان","حضور و غیاب","چک‌ها","حقوق").forEachIndexed{i,label->Tab(selected=tab==i,onClick={tab=i},text={Text(label)})}}
+        ScrollableTabRow(selectedTabIndex=tab){listOf("پروژه‌ها","کارمندان","حضور و غیاب","چک‌ها","حقوق").forEachIndexed{i,label->Tab(selected=tab==i,onClick={tab=i},text={Text(tr(label))})}}
         when(tab){
             0->{
                 Text(tr("افزودن پروژه"),fontWeight=FontWeight.Bold)
@@ -124,14 +124,14 @@ private fun OperationsCenter(context: Context) {
                 OutlinedTextField(eRole,{eRole=it},label={Text(tr("سمت / تخصص"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(eProject,{eProject=it},label={Text(tr("پروژه محل خدمت"))},modifier=Modifier.fillMaxWidth())
                 Text(tr("نوع قرارداد پرداخت"))
-                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("ماهانه","روزانه","ساعتی").forEach{FilterChip(selected=payType==it,onClick={payType=it},label={Text(it)})}}
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("ماهانه","روزانه","ساعتی").forEach{FilterChip(selected=payType==it,onClick={payType=it},label={Text(tr(it))})}}
                 OutlinedTextField(basePay,{basePay=it},label={Text(tr("مبلغ پایه قرارداد به تومان"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(expectedDays,{expectedDays=it},label={Text(tr("روز کاری ماهانه"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(dailyHours,{dailyHours=it},label={Text(tr("ساعت موظفی روزانه"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(overtimeFactor,{overtimeFactor=it},label={Text(tr("ضریب اضافه‌کاری توافق‌شده"))},modifier=Modifier.fillMaxWidth())
                 Button(onClick={val wage=opsMoney(basePay);if(eName.isBlank()||wage<=0)notice="نام و مبلغ قرارداد را وارد کن." else{employees.add(OpsEmployee(System.currentTimeMillis(),eName.trim(),ePhone.trim(),eRole.trim(),eProject.trim(),payType,wage,expectedDays.toIntOrNull()?.coerceAtLeast(1)?:26,dailyHours.toIntOrNull()?.coerceAtLeast(1)?:8,overtimeFactor.toDoubleOrNull()?.coerceAtLeast(1.0)?:1.4));saveEmployees();eName="";ePhone="";eRole="";eProject="";basePay="";notice="کارمند ذخیره شد."}},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره کارمند"))}
                 Text(tr("کارمندان: ")+employees.size,fontWeight=FontWeight.Bold)
-                employees.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(e.name,fontWeight=FontWeight.Bold);Text(e.role+" | "+e.project);Text(e.payType+": "+opsFormat(e.basePay)+" تومان");Text(tr("تماس: ")+e.phone);TextButton(onClick={employees.remove(e);saveEmployees();notice="کارمند حذف شد."}){Text(tr("حذف کارمند"))}}}}
+                employees.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(e.name,fontWeight=FontWeight.Bold);Text(e.role+" | "+e.project);Text(tr(e.payType)+": "+opsFormat(e.basePay)+" تومان");Text(tr("تماس: ")+e.phone);TextButton(onClick={employees.remove(e);saveEmployees();notice="کارمند حذف شد."}){Text(tr("حذف کارمند"))}}}}
             }
             2->{
                 Text(tr("ثبت ساعت ورود و خروج"),fontWeight=FontWeight.Bold)
@@ -155,7 +155,7 @@ private fun OperationsCenter(context: Context) {
                 OutlinedTextField(cParty,{cParty=it},label={Text(tr("طرف حساب / در وجه"))},modifier=Modifier.fillMaxWidth())
                 Button(onClick={val valid=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).apply{isLenient=false}.parse(cDate);true}.getOrDefault(false);if(cNumber.isBlank()||opsMoney(cAmount)<=0||!valid)notice="شماره، مبلغ و تاریخ معتبر لازم است." else{checks.add(OpsCheck(System.currentTimeMillis(),cNumber.trim(),cBank.trim(),opsMoney(cAmount),cDate.trim(),cKind,cParty.trim(),false));saveChecks();cNumber="";cBank="";cAmount="";cDate="";cParty="";notice="چک ذخیره شد."}},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره چک"))}
                 Text(tr("چک‌های ثبت‌شده: ")+checks.size,fontWeight=FontWeight.Bold)
-                checks.sortedBy{it.dueDate}.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(c.kind+" | شماره "+c.number,fontWeight=FontWeight.Bold);Text(c.bank+" | "+c.party);Text(opsFormat(c.amount)+" تومان | سررسید "+c.dueDate);Text(if(c.settled)"تسویه شده" else "در انتظار تسویه",color=if(c.settled)Color(0xFF16834A) else Color(0xFFB36A00));Row{TextButton(onClick={val i=checks.indexOf(c);if(i>=0){checks[i]=c.copy(settled=!c.settled);saveChecks()}}){Text(if(c.settled)"بازگردانی" else "ثبت تسویه")};TextButton(onClick={checks.remove(c);saveChecks();notice="چک حذف شد."}){Text(tr("حذف"))}}}}}
+                checks.sortedBy{it.dueDate}.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(tr(c.kind)+" | "+tr("شماره ")+c.number,fontWeight=FontWeight.Bold);Text(c.bank+" | "+c.party);Text(opsFormat(c.amount)+" تومان | سررسید "+c.dueDate);Text(if(c.settled)tr("تسویه شده") else tr("در انتظار تسویه"),color=if(c.settled)Color(0xFF16834A) else Color(0xFFB36A00));Row{TextButton(onClick={val i=checks.indexOf(c);if(i>=0){checks[i]=c.copy(settled=!c.settled);saveChecks()}}){Text(if(c.settled)tr("بازگردانی") else tr("ثبت تسویه"))};TextButton(onClick={checks.remove(c);saveChecks();notice="چک حذف شد."}){Text(tr("حذف"))}}}}}
             }
             4->{
                 Text(tr("برآورد دستمزد از قرارداد و کارکرد"),fontWeight=FontWeight.Bold)
