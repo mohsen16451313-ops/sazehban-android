@@ -1,6 +1,10 @@
 name: Build Android APK
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+      - feature/project-ownership-partners-profile-v1
   push:
     branches:
       - main
@@ -9,6 +13,7 @@ on:
       - feature/security-ai-project-monitor-v1
       - feature/project-units-sales-handover-v1
       - feature/project-ownership-partners-profile-v1
+      - feature/project-receipt-ocr-review-v1
 permissions:
   contents: read
 concurrency:
