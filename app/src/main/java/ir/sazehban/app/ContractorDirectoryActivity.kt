@@ -56,6 +56,12 @@ private fun directoryDigits(value:String)=value.map{c->when(c){
     in '٠'..'٩'->('0'.code+c.code-'٠'.code).toChar()
     else->c
 }}.filter{it.isLetterOrDigit()}.joinToString("").uppercase(Locale.ROOT)
+private fun directorySearchText(value:String):String =
+    java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .replace('ي','ی').replace('ى','ی').replace('ك','ک')
+        .replace('ۀ','ه').replace('ة','ه')
+        .lowercase(Locale.ROOT).replace(Regex("[\\s\\u200c]+"), " ").trim()
 private fun directoryHash(context:Context,value:String):String {
     val normalized=directoryDigits(value)
     if(normalized.isBlank()) return ""
@@ -322,7 +328,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     }
 
     val normalizedQuery=directoryDigits(query).trim()
-    val queryText=query.trim()
+    val queryText=directorySearchText(query)
     val queryHash=remember(normalizedQuery){ if(normalizedQuery.length>=8) directoryHash(context,normalizedQuery) else "" }
     val found=remember(contractors,queryText,normalizedQuery,queryHash){
         contractors.mapNotNull{c->
@@ -330,8 +336,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             val lastFourMatch=normalizedQuery.length==4 && normalizedQuery.all(Char::isDigit) &&
                 normalizedQuery in listOf(c.ibanLast4,c.cardLast4,c.accountLast4)
             val phoneDigits=directoryDigits(c.phone)
-            val nameMatch=queryText.isNotBlank() && c.name.contains(queryText,true)
-            val tradeMatch=queryText.isNotBlank() && c.trade.contains(queryText,true)
+            val nameMatch=queryText.isNotBlank() && directorySearchText(c.name).contains(queryText)
+            val tradeMatch=queryText.isNotBlank() && directorySearchText(c.trade).contains(queryText)
             val phoneMatch=normalizedQuery.length>=4 && phoneDigits.contains(normalizedQuery)
             val matches=queryText.isBlank() || exactBankMatch || lastFourMatch || nameMatch || tradeMatch || phoneMatch
             if(!matches) null else c to when{
