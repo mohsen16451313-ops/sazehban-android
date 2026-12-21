@@ -1,0 +1,127 @@
+package ir.sazehban.app
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognizerIntent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private fun financeKey(base: String, project: String): String {
+    val encoded = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+    return "${base}_project_${encoded}"
+}
+private fun financeDigits(s: String): Long {
+    val map = mapOf('۰' to '0','۱' to '1','۲' to '2','۳' to '3','۴' to '4','۵' to '5','۶' to '6','۷' to '7','۸' to '8','۹' to '9',
+        '٠' to '0','١' to '1','٢' to '2','٣' to '3','٤' to '4','٥' to '5','٦' to '6','٧' to '7','٨' to '8','٩' to '9')
+    return s.map { map[it] ?: it }.filter { it.isDigit() }.joinToString("").toLongOrNull() ?: 0L
+}
+private fun financeMoney(n: Long) = String.format(Locale.US, "%,d", n)
+private fun financeDate() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+
+private data class FinContract(val id: Long, val name: String, val trade: String, val total: Long)
+private data class FinPayment(val id: Long, val contractorId: Long, val name: String, val amount: Long, val note: String, val date: String)
+private data class FinExpense(val id: Long, val title: String, val amount: Long, val employee: String, val note: String, val status: String, val accountant: String, val manager: String, val date: String)
+
+class FinanceActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { MaterialTheme { FinanceScreen(this) } } }
+}
+
+@Composable
+private fun FinanceScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
+    val project = remember { prefs.getString("project_name", "پروژه نمونه")?.takeIf { it.isNotBlank() } ?: "پروژه نمونه" }
+    val contracts = remember { mutableStateListOf<FinContract>().apply {
+        runCatching { val a=JSONArray(prefs.getString(financeKey("fin_contracts",project),"[]")); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(FinContract(o.optLong("id"),o.optString("name"),o.optString("trade"),o.optLong("total"))) } }
+    } }
+    val payments = remember { mutableStateListOf<FinPayment>().apply {
+        runCatching { val a=JSONArray(prefs.getString(financeKey("fin_payments",project),"[]")); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(FinPayment(o.optLong("id"),o.optLong("contractorId"),o.optString("name"),o.optLong("amount"),o.optString("note"),o.optString("date"))) } }
+    } }
+    val expenses = remember { mutableStateListOf<FinExpense>().apply {
+        runCatching { val a=JSONArray(prefs.getString(financeKey("fin_expenses",project),"[]")); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(FinExpense(o.optLong("id"),o.optString("title"),o.optLong("amount"),o.optString("employee"),o.optString("note"),o.optString("status","در انتظار حسابدار"),o.optString("accountant"),o.optString("manager"),o.optString("date"))) } }
+    } }
+    fun saveContracts(){val a=JSONArray();contracts.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("trade",it.trade).put("total",it.total))};prefs.edit().putString(financeKey("fin_contracts",project),a.toString()).apply()}
+    fun savePayments(){val a=JSONArray();payments.forEach{a.put(JSONObject().put("id",it.id).put("contractorId",it.contractorId).put("name",it.name).put("amount",it.amount).put("note",it.note).put("date",it.date))};prefs.edit().putString(financeKey("fin_payments",project),a.toString()).apply()}
+    fun saveExpenses(){val a=JSONArray();expenses.forEach{a.put(JSONObject().put("id",it.id).put("title",it.title).put("amount",it.amount).put("employee",it.employee).put("note",it.note).put("status",it.status).put("accountant",it.accountant).put("manager",it.manager).put("date",it.date))};prefs.edit().putString(financeKey("fin_expenses",project),a.toString()).apply()}
+
+    var tab by remember { mutableIntStateOf(0) }
+    var role by remember { mutableStateOf("کارمند") }
+    var contractorName by remember { mutableStateOf("") }; var trade by remember { mutableStateOf("") }; var contractTotal by remember { mutableStateOf("") }
+    var selectedContract by remember { mutableStateOf<Long?>(null) }; var payAmount by remember { mutableStateOf("") }; var payNote by remember { mutableStateOf("") }
+    var search by remember { mutableStateOf("") }
+    var expenseTitle by remember { mutableStateOf("") }; var expenseAmount by remember { mutableStateOf("") }; var employeeName by remember { mutableStateOf("") }; var expenseNote by remember { mutableStateOf("") }
+    var voiceTarget by remember { mutableStateOf("title") }; var notice by remember { mutableStateOf("") }
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if(result.resultCode==Activity.RESULT_OK){ val spoken=result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            when(voiceTarget){"title"->expenseTitle=spoken;"amount"->expenseAmount=spoken;"employee"->employeeName=spoken;"note"->expenseNote=spoken;"contractor"->contractorName=spoken;"pay"->payAmount=spoken;"paynote"->payNote=spoken}
+        }
+    }
+    fun speak(target:String){voiceTarget=target; val i=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply{putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);putExtra(RecognizerIntent.EXTRA_LANGUAGE,"fa-IR");putExtra(RecognizerIntent.EXTRA_PROMPT,"اطلاعات را بیان کنید")};runCatching{voiceLauncher.launch(i)}.onFailure{notice="سرویس تشخیص گفتار روی این گوشی در دسترس نیست."} }
+    val filteredContracts=contracts.filter{search.isBlank()||it.name.contains(search,true)}
+    val filteredPayments=payments.filter{search.isBlank()||it.name.contains(search,true)}
+    val totalPaid=payments.sumOf{it.amount}
+    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Text("حسابداری و پرداخت‌های پروژه",style=MaterialTheme.typography.headlineSmall)
+        Text("پروژه فعال: $project")
+        Text("نقش نمایشی این دستگاه")
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("کارمند","حسابدار","مدیر").forEach{FilterChip(selected=role==it,onClick={role=it},label={Text(it)})}}
+        ScrollableTabRow(selectedTabIndex=tab){listOf("استادکاران و پرداخت","ثبت هزینه","تأیید هزینه‌ها").forEachIndexed{i,s->Tab(selected=tab==i,onClick={tab=i},text={Text(s)})}}
+        if(notice.isNotBlank()) Text(notice,color=MaterialTheme.colorScheme.primary)
+        when(tab){
+            0->{
+                Text("تعریف استادکار / پیمانکار",style=MaterialTheme.typography.titleMedium)
+                OutlinedTextField(contractorName,{contractorName=it},label={Text("نام استادکار")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={ { speak("contractor") } }){Text("🎙")}})
+                OutlinedTextField(trade,{trade=it},label={Text("تخصص / شرح کار")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(contractTotal,{contractTotal=it},label={Text("مبلغ کل قرارداد (تومان)")},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
+                Button(onClick={val n=financeDigits(contractTotal);if(contractorName.isBlank()||n<=0)notice="نام و مبلغ قرارداد را درست وارد کنید." else{contracts.add(FinContract(System.currentTimeMillis(),contractorName.trim(),trade.trim(),n));saveContracts();contractorName="";trade="";contractTotal="";notice="قرارداد استادکار ثبت شد."}},modifier=Modifier.fillMaxWidth()){Text("ثبت استادکار")}
+                Divider()
+                Text("ثبت هر مرحله پرداخت",style=MaterialTheme.typography.titleMedium)
+                contracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);Text("قرارداد: "+financeMoney(c.total)+" تومان | پرداخت‌شده: "+financeMoney(payments.filter{it.contractorId==c.id}.sumOf{it.amount})+" | مانده: "+financeMoney((c.total-payments.filter{it.contractorId==c.id}.sumOf{it.amount}).coerceAtLeast(0))+" تومان")
+                    Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)"انتخاب شد" else "ثبت پرداخت")};TextButton(onClick={contracts.remove(c);payments.removeAll{it.contractorId==c.id};saveContracts();savePayments();notice="پرونده و پرداخت‌های وابسته حذف شد."){Text("حذف پرونده")}}
+                }}
+                }
+                if(selectedContract!=null){OutlinedTextField(payAmount,{payAmount=it},label={Text("مبلغ این مرحله (تومان)")},modifier=Modifier.fillMaxWidth());OutlinedTextField(payNote,{payNote=it},label={Text("شرح / شماره رسید")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("paynote")}){Text("🎙")}});Button(onClick={val c=contracts.firstOrNull{it.id==selectedContract};val n=financeDigits(payAmount);if(c==null||n<=0)notice="مبلغ پرداخت معتبر نیست." else{payments.add(FinPayment(System.currentTimeMillis(),c.id,c.name,n,payNote,financeDate()));savePayments();payAmount="";payNote="";selectedContract=null;notice="پرداخت مرحله‌ای ثبت شد."}},modifier=Modifier.fillMaxWidth()){Text("ثبت پرداخت")}}
+                OutlinedTextField(search,{search=it},label={Text("جست‌وجوی استادکار با نام")},modifier=Modifier.fillMaxWidth())
+                Text("ریز پرداخت‌ها",style=MaterialTheme.typography.titleMedium)
+                filteredPayments.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(p.name+" | "+financeMoney(p.amount)+" تومان");Text(p.date+" — "+p.note);TextButton(onClick={payments.remove(p);savePayments();notice="پرداخت حذف شد."}){Text("حذف پرداخت")}}}}
+                Text("جمع پرداخت‌های این پروژه: "+financeMoney(totalPaid)+" تومان")
+            }
+            1->{
+                Text("ثبت هزینه توسط کارمند",style=MaterialTheme.typography.titleMedium)
+                OutlinedTextField(employeeName,{employeeName=it},label={Text("نام ثبت‌کننده")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("employee")}){Text("🎙")}})
+                OutlinedTextField(expenseTitle,{expenseTitle=it},label={Text("شرح هزینه")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("title")}){Text("🎙")}})
+                OutlinedTextField(expenseAmount,{expenseAmount=it},label={Text("مبلغ به تومان")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("amount")}){Text("🎙")}})
+                OutlinedTextField(expenseNote,{expenseNote=it},label={Text("فروشنده، فاکتور یا توضیح")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("note")}){Text("🎙")}})
+                Text("گفتار به متن تبدیل می‌شود؛ مبلغ و شرح را بازبینی کنید. هزینه تا تأیید نهایی قطعی نیست.",style=MaterialTheme.typography.bodySmall)
+                Button(onClick={val n=financeDigits(expenseAmount);if(employeeName.isBlank()||expenseTitle.isBlank()||n<=0)notice="نام، شرح و مبلغ معتبر لازم است." else{expenses.add(FinExpense(System.currentTimeMillis(),expenseTitle,n,employeeName,expenseNote,"در انتظار حسابدار","","",financeDate()));saveExpenses();expenseTitle="";expenseAmount="";expenseNote="";notice="هزینه برای بررسی حسابدار ارسال شد."}},modifier=Modifier.fillMaxWidth()){Text("ارسال برای تأیید")}
+            }
+            else->{
+                Text("گردش تأیید هزینه‌ها",style=MaterialTheme.typography.titleMedium)
+                Text("حسابدار ابتدا بررسی می‌کند؛ سپس مدیر تأیید نهایی می‌دهد.")
+                expenses.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text(e.title+" — "+financeMoney(e.amount)+" تومان",style=MaterialTheme.typography.titleSmall)
+                    Text("ثبت‌کننده: "+e.employee+" | "+e.date);Text("شرح: "+e.note);Text("وضعیت: "+e.status)
+                    if(role=="حسابدار"&&e.status=="در انتظار حسابدار"){Row{Button(onClick={val i=expenses.indexOf(e);if(i>=0)expenses[i]=e.copy(status="در انتظار مدیر",accountant="حسابدار");saveExpenses()}){Text("تأیید حسابدار")};TextButton(onClick={val i=expenses.indexOf(e);if(i>=0)expenses[i]=e.copy(status="رد شده توسط حسابدار",accountant="حسابدار");saveExpenses()}){Text("رد")}}}
+                    if(role=="مدیر"&&e.status=="در انتظار مدیر"){Row{Button(onClick={val i=expenses.indexOf(e);if(i>=0)expenses[i]=e.copy(status="تأیید نهایی",manager="مدیر");saveExpenses()}){Text("تأیید نهایی مدیر")};TextButton(onClick={val i=expenses.indexOf(e);if(i>=0)expenses[i]=e.copy(status="رد شده توسط مدیر",manager="مدیر");saveExpenses()}){Text("رد")}}}
+                    if(role=="مدیر"||role=="حسابدار"){TextButton(onClick={expenses.remove(e);saveExpenses();notice="درخواست هزینه حذف شد."}){Text("حذف درخواست")}}
+                }}}
+                Text("جمع هزینه‌های تأیید نهایی: "+financeMoney(expenses.filter{it.status=="تأیید نهایی"}.sumOf{it.amount})+" تومان")
+            }
+        }
+    }
+}
