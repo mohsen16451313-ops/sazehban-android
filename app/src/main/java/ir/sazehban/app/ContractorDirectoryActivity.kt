@@ -105,6 +105,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var card by remember{mutableStateOf("")};var account by remember{mutableStateOf("")}
     var query by remember{mutableStateOf("")};var message by remember{mutableStateOf("")}
     var selected by remember{mutableStateOf<DirectoryContractor?>(null)}
+    var pendingSelection by remember{mutableStateOf<DirectoryContractor?>(null)}
     var duplicate by remember{mutableStateOf<DirectoryContractor?>(null)}
     var pending by remember{mutableStateOf<DirectoryContractor?>(null)}
     var category by remember{mutableStateOf("دستمزد")};var amount by remember{mutableStateOf("")}
@@ -182,8 +183,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                         if(c.accountLast4.isNotBlank())"حساب •••• "+c.accountLast4 else "").filter{it.isNotBlank()}
                     if(ids.isNotEmpty())Text(ids.joinToString(" | "),style=MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        Button(onClick={selected=c;amount="";note="";filePath="";fileName=""}){Text("ثبت فیش")}
-                        OutlinedButton(onClick={selected=c}){Text("فیش‌های این استادکار")}
+                        Button(onClick={pendingSelection=c}){Text("ثبت فیش")}
+                        OutlinedButton(onClick={pendingSelection=c}){Text("فیش‌های این استادکار")}
                     }
                 }}
             }
@@ -248,4 +249,18 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             }){Text("انتخاب پرونده موجود")}}
         )
     }
+    if(pendingSelection!=null){
+        AlertDialog(
+            onDismissRequest={pendingSelection=null},
+            title={Text("تأیید نتیجه جست‌وجو")},
+            text={Text("آیا استادکار «"+pendingSelection!!.name+"» را تأیید می‌کنید؟ فیش یا سوابق فقط پس از تأیید شما به همین پرونده متصل می‌شوند.")},
+            confirmButton={TextButton(onClick={
+                selected=pendingSelection
+                amount="";note="";filePath="";fileName=""
+                pendingSelection=null
+            }){Text("تأیید استادکار")}},
+            dismissButton={TextButton(onClick={pendingSelection=null}){Text("بازگشت")}}
+        )
+    }
+
 }
