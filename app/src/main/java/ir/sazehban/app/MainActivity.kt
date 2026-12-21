@@ -227,7 +227,7 @@ private fun SazehbanApp() {
             onSurface = Ink
         )
     ) {
-        CompositionLocalProvider(LocalLayoutDirection provides if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        CompositionLocalProvider(LocalSazehbanLanguage provides language, LocalLayoutDirection provides if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             Scaffold(
                 containerColor = Canvas,
                 bottomBar = {
@@ -235,37 +235,37 @@ private fun SazehbanApp() {
                         NavigationBarItem(
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
-                            icon = { Text("⌂", style = MaterialTheme.typography.titleLarge) },
+                            icon = { Text(tr("⌂"), style = MaterialTheme.typography.titleLarge) },
                             label = { Text(language.text("خانه", "الرئيسية", "Home")) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 1,
                             onClick = { selectedTab = 1 },
-                            icon = { Text("▦", style = MaterialTheme.typography.titleLarge) },
+                            icon = { Text(tr("▦"), style = MaterialTheme.typography.titleLarge) },
                             label = { Text(language.text("پروژه", "المشاريع", "Projects")) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 2,
                             onClick = { selectedTab = 2 },
-                            icon = { Text("▤", style = MaterialTheme.typography.titleLarge) },
+                            icon = { Text(tr("▤"), style = MaterialTheme.typography.titleLarge) },
                             label = { Text(language.text("هزینه‌ها", "المصروفات", "Expenses")) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 3,
                             onClick = { selectedTab = 3 },
-                            icon = { Text("📄", style = MaterialTheme.typography.titleLarge) },
+                            icon = { Text(tr("📄"), style = MaterialTheme.typography.titleLarge) },
                             label = { Text(language.text("قراردادها", "العقود", "Contracts")) }
                         )
                         NavigationBarItem(
                             selected = false,
                             onClick = { context.startActivity(Intent(context, FinanceActivity::class.java)) },
-                            icon = { Text("💰", style = MaterialTheme.typography.titleLarge) },
+                            icon = { Text(tr("💰"), style = MaterialTheme.typography.titleLarge) },
                             label = { Text(language.text("مالی", "المالية", "Finance")) }
                         )
                         NavigationBarItem(
                             selected = false,
                             onClick = { context.startActivity(Intent(context, OperationsActivity::class.java)) },
-                            icon = { Text("⚙️", style = MaterialTheme.typography.titleLarge) },
+                            icon = { Text(tr("⚙️"), style = MaterialTheme.typography.titleLarge) },
                             label = { Text(language.text("عملیات", "العمليات", "Operations")) }
                         )
                     }
@@ -286,13 +286,13 @@ private fun SazehbanApp() {
                                 Column(Modifier.weight(1f)) {
                                     Text(language.text("سازه‌بان", "سازه‌بان", "Sazehban"), color = Gold, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
                                     Text(language.text("مدیریت هوشمند ساخت‌وساز", "الإدارة الذكية للبناء", "Smart Construction Management"), color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
-                                    Text("بسم الله الرحمن الرحیم", color = Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
-                            Text("نسخه ۲۵  |  گروه فنی و مهندسی رایکا با کمک ChatGPT", color = Gold, style = MaterialTheme.typography.labelSmall)
+                                    Text(tr("بسم الله الرحمن الرحیم"), color = Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(tr("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵"), color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+                            Text(tr("نسخه ۲۵  |  گروه فنی و مهندسی رایکا با کمک ChatGPT"), color = Gold, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     TextButton(onClick = { language = language.next(); SazehbanLanguage.save(context, language) }) { Text(language.nativeName, color = Gold, fontWeight = FontWeight.Bold) }
-                                    Text("🏗️", style = MaterialTheme.typography.displaySmall)
+                                    Text(tr("🏗️"), style = MaterialTheme.typography.displaySmall)
                                 }
                             }
                             Spacer(Modifier.height(18.dp))
@@ -321,8 +321,8 @@ private fun SazehbanApp() {
                                     project = it
                                     prefs.edit().putString("project_name", it).apply()
                                 },
-                                label = { Text("نام پروژه فعال") },
-                                leadingIcon = { Text("🏢") },
+                                label = { Text(tr("نام پروژه فعال")) },
+                                leadingIcon = { Text(tr("🏢")) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 shape = RoundedCornerShape(16.dp)
@@ -346,14 +346,14 @@ private fun SazehbanApp() {
                                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                             ) {
                                 Column(Modifier.padding(18.dp)) {
-                                    Text("دسترسی سریع", fontWeight = FontWeight.Bold, color = Ink)
+                                    Text(tr("دسترسی سریع"), fontWeight = FontWeight.Bold, color = Ink)
                                     Spacer(Modifier.height(12.dp))
                                     Button(
                                         onClick = { selectedTab = 2 },
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(14.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Teal)
-                                    ) { Text("＋ ثبت هزینه جدید") }
+                                    ) { Text(tr("＋ ثبت هزینه جدید")) }
                                 }
                             }
                         }
@@ -362,10 +362,10 @@ private fun SazehbanApp() {
                         item {
                             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text("مدیریت و انتخاب پروژه‌ها", fontWeight = FontWeight.Bold, color = Navy, style = MaterialTheme.typography.titleLarge)
-                                    Text("پروژه فعال: $project", color = Teal, fontWeight = FontWeight.SemiBold)
+                                    Text(tr("مدیریت و انتخاب پروژه‌ها"), fontWeight = FontWeight.Bold, color = Navy, style = MaterialTheme.typography.titleLarge)
+                                    Text(tr("پروژه فعال: $project"), color = Teal, fontWeight = FontWeight.SemiBold)
                                     OutlinedTextField(value = newProjectName, onValueChange = { newProjectName = it; projectMessage = "" },
-                                        label = { Text("نام پروژه جدید") }, placeholder = { Text("مثلاً ساختمان مسکونی آفتاب") },
+                                        label = { Text(tr("نام پروژه جدید")) }, placeholder = { Text(tr("مثلاً ساختمان مسکونی آفتاب")) },
                                         modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
                                     Button(onClick = {
                                         val name = newProjectName.trim()
@@ -381,18 +381,18 @@ private fun SazehbanApp() {
                                             }
                                         }
                                     }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Navy)) {
-                                        Text("＋ افزودن و ذخیره پروژه")
+                                        Text(tr("＋ افزودن و ذخیره پروژه"))
                                     }
                                     if (projectMessage.isNotBlank()) Text(projectMessage, color = Teal, style = MaterialTheme.typography.bodySmall)
                                     Divider()
-                                    Text("فهرست پروژه‌های ذخیره‌شده (${projects.size})", fontWeight = FontWeight.Bold, color = Ink)
+                                    Text(tr("فهرست پروژه‌های ذخیره‌شده (${projects.size})"), fontWeight = FontWeight.Bold, color = Ink)
                                     projects.forEach { savedProject ->
                                         Card(colors = CardDefaults.cardColors(containerColor = if (savedProject == project) Color(0xFFE8F5F3) else Canvas),
                                             shape = RoundedCornerShape(14.dp)) {
                                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                                     Text(savedProject, fontWeight = FontWeight.SemiBold, color = Navy)
-                                                    if (savedProject == project) Text("پروژه فعال", color = Teal, style = MaterialTheme.typography.labelSmall)
+                                                    if (savedProject == project) Text(tr("پروژه فعال"), color = Teal, style = MaterialTheme.typography.labelSmall)
                                                 }
                                                 TextButton(onClick = {
                                                     project = savedProject
@@ -414,7 +414,7 @@ private fun SazehbanApp() {
                                             }
                                         }
                                     }
-                                    Text("توجه: این تغییر، فهرست پروژه‌ها و انتخاب پروژه را ذخیره می‌کند؛ اتصال کامل تمام اسناد و ماژول‌ها به شناسه مستقل هر پروژه مرحله بعدی است.",
+                                    Text(tr("توجه: این تغییر، فهرست پروژه‌ها و انتخاب پروژه را ذخیره می‌کند؛ اتصال کامل تمام اسناد و ماژول‌ها به شناسه مستقل هر پروژه مرحله بعدی است."),
                                         color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -428,11 +428,11 @@ private fun SazehbanApp() {
                                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                             ) {
                                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("ثبت هزینه جدید", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
+                                    Text(tr("ثبت هزینه جدید"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
                                     OutlinedTextField(
                                         value = title,
                                         onValueChange = { title = it; error = "" },
-                                        label = { Text("شرح هزینه") },
+                                        label = { Text(tr("شرح هزینه")) },
                                         modifier = Modifier.fillMaxWidth(),
                                         singleLine = true,
                                         shape = RoundedCornerShape(14.dp)
@@ -440,7 +440,7 @@ private fun SazehbanApp() {
                                     OutlinedTextField(
                                         value = amount,
                                         onValueChange = { amount = formatGroupedAmount(it); error = "" },
-                                        label = { Text("مبلغ به تومان") },
+                                        label = { Text(tr("مبلغ به تومان")) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.fillMaxWidth(),
                                         singleLine = true,
@@ -463,7 +463,7 @@ private fun SazehbanApp() {
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(14.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Navy)
-                                    ) { Text("ذخیره هزینه") }
+                                    ) { Text(tr("ذخیره هزینه")) }
                                 }
                             }
                         }
@@ -473,11 +473,11 @@ private fun SazehbanApp() {
                         item {
                             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("تنظیم قرارداد پیمانکار", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Navy)
-                                    Text("فرم عمومی قرارداد پیمانکاری؛ موارد ستاره‌دار برای ثبت اولیه ضروری‌اند.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text(tr("تنظیم قرارداد پیمانکار"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Navy)
+                                    Text(tr("فرم عمومی قرارداد پیمانکاری؛ موارد ستاره‌دار برای ثبت اولیه ضروری‌اند."), color = Muted, style = MaterialTheme.typography.bodySmall)
                                     ContractInput("شماره قرارداد", contractDraft.number) { contractDraft = contractDraft.copy(number = it) }
                                     ContractInput("تاریخ تنظیم", contractDraft.date) { contractDraft = contractDraft.copy(date = it) }
-                                    Text("۱. مشخصات طرفین", fontWeight = FontWeight.Bold, color = Teal)
+                                    Text(tr("۱. مشخصات طرفین"), fontWeight = FontWeight.Bold, color = Teal)
                                     ContractInput("نام و مشخصات کارفرما *", contractDraft.employer) { contractDraft = contractDraft.copy(employer = it) }
                                     ContractInput("کد ملی / شناسه ملی کارفرما", contractDraft.employerId) { contractDraft = contractDraft.copy(employerId = it) }
                                     ContractInput("تلفن کارفرما", contractDraft.employerPhone) { contractDraft = contractDraft.copy(employerPhone = it) }
@@ -485,7 +485,7 @@ private fun SazehbanApp() {
                                     ContractInput("کد ملی / شناسه ملی پیمانکار", contractDraft.contractorId) { contractDraft = contractDraft.copy(contractorId = it) }
                                     ContractInput("تلفن پیمانکار", contractDraft.contractorPhone) { contractDraft = contractDraft.copy(contractorPhone = it) }
                                     Divider()
-                                    Text("۲. موضوع و مبلغ قرارداد", fontWeight = FontWeight.Bold, color = Teal)
+                                    Text(tr("۲. موضوع و مبلغ قرارداد"), fontWeight = FontWeight.Bold, color = Teal)
                                     ContractInput("موضوع قرارداد *", contractDraft.subject) { contractDraft = contractDraft.copy(subject = it) }
                                     ContractInput("نشانی و محل اجرای کار", contractDraft.projectAddress) { contractDraft = contractDraft.copy(projectAddress = it) }
                                     ContractInput("مبلغ کل قرارداد (تومان) *", contractDraft.amount) { contractDraft = contractDraft.copy(amount = it) }
@@ -493,7 +493,7 @@ private fun SazehbanApp() {
                                     ContractInput("تاریخ شروع", contractDraft.startDate) { contractDraft = contractDraft.copy(startDate = it) }
                                     ContractInput("تاریخ پایان / مدت اجرا", contractDraft.endDate) { contractDraft = contractDraft.copy(endDate = it) }
                                     Divider()
-                                    Text("۳. شرح فنی و تعهدات", fontWeight = FontWeight.Bold, color = Teal)
+                                    Text(tr("۳. شرح فنی و تعهدات"), fontWeight = FontWeight.Bold, color = Teal)
                                     ContractInput("شرح دقیق عملیات، مقدار و کیفیت کار", contractDraft.workDescription, true) { contractDraft = contractDraft.copy(workDescription = it) }
                                     ContractInput("وضعیت تأمین مصالح و ابزار", contractDraft.materials, true) { contractDraft = contractDraft.copy(materials = it) }
                                     ContractInput("مراحل پرداخت و صورت‌وضعیت‌ها", contractDraft.paymentSchedule, true) { contractDraft = contractDraft.copy(paymentSchedule = it) }
@@ -520,25 +520,25 @@ private fun SazehbanApp() {
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                         colors = ButtonDefaults.buttonColors(containerColor = Navy)
-                                    ) { Text("ذخیره قرارداد") }
+                                    ) { Text(tr("ذخیره قرارداد")) }
                                 }
                             }
                         }
                         item {
                             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("قراردادهای ذخیره‌شده (" + contracts.size + ")", fontWeight = FontWeight.Bold, color = Ink)
+                                    Text(tr("قراردادهای ذخیره‌شده (") + contracts.size + ")", fontWeight = FontWeight.Bold, color = Ink)
                                     if (contracts.isEmpty()) {
-                                        Text("هنوز قراردادی ثبت نشده است.", color = Muted)
+                                        Text(tr("هنوز قراردادی ثبت نشده است."), color = Muted)
                                     } else {
                                         contracts.forEach { contract ->
                                             Card(colors = CardDefaults.cardColors(containerColor = Canvas)) {
                                                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                                     Text(contract.subject, fontWeight = FontWeight.Bold, color = Navy)
-                                                    Text("شماره: " + contract.number + "  |  پیمانکار: " + contract.contractor, color = Muted, style = MaterialTheme.typography.bodySmall)
-                                                    Text("مبلغ: " + contract.amount + " تومان", color = Teal, fontWeight = FontWeight.SemiBold)
+                                                    Text(tr("شماره: ") + contract.number + "  |  پیمانکار: " + contract.contractor, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                                    Text(tr("مبلغ: ") + contract.amount + " تومان", color = Teal, fontWeight = FontWeight.SemiBold)
                                                     OutlinedButton(onClick = { printContract(context, contract) }, modifier = Modifier.fillMaxWidth()) {
-                                                        Text("چاپ قرارداد / ذخیره PDF")
+                                                        Text(tr("چاپ قرارداد / ذخیره PDF"))
                                                     }
                                                 }
                                             }
@@ -550,11 +550,11 @@ private fun SazehbanApp() {
                         item {
                             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text("درباره سازه‌بان", fontWeight = FontWeight.Bold, color = Navy)
-                                    Text("تیم سازنده: گروه فنی و مهندسی رایکا", color = Ink)
-                                    Text("با کمک هوش مصنوعی ChatGPT", color = Ink)
-                                    Text("نسخه ۲۵ | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران", color = Muted, style = MaterialTheme.typography.bodySmall)
-                                    Text("این فرم نمونه است و جایگزین بررسی و تنظیم حقوقی قرارداد متناسب با پروژه، قوانین کار، بیمه و مالیات نیست.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text(tr("درباره سازه‌بان"), fontWeight = FontWeight.Bold, color = Navy)
+                                    Text(tr("تیم سازنده: گروه فنی و مهندسی رایکا"), color = Ink)
+                                    Text(tr("با کمک هوش مصنوعی ChatGPT"), color = Ink)
+                                    Text(tr("نسخه ۲۵ | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران"), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text(tr("این فرم نمونه است و جایگزین بررسی و تنظیم حقوقی قرارداد متناسب با پروژه، قوانین کار، بیمه و مالیات نیست."), color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
@@ -564,18 +564,18 @@ private fun SazehbanApp() {
                     item {
                         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("گزارش‌گیری و پشتیبان‌گیری", fontWeight = FontWeight.Bold, color = Ink)
+                                Text(tr("گزارش‌گیری و پشتیبان‌گیری"), fontWeight = FontWeight.Bold, color = Ink)
                                 OutlinedButton(onClick = { pdfLauncher.launch("gozaresh-sazehban.pdf") }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("دریافت گزارش PDF و چاپ")
+                                    Text(tr("دریافت گزارش PDF و چاپ"))
                                 }
                                 OutlinedButton(onClick = { csvLauncher.launch("hazinehaye-sazehban.csv") }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("خروجی اکسل (CSV)")
+                                    Text(tr("خروجی اکسل (CSV)"))
                                 }
                                 OutlinedButton(onClick = { backupLauncher.launch("backup-sazehban.json") }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("تهیه نسخه پشتیبان")
+                                    Text(tr("تهیه نسخه پشتیبان"))
                                 }
                                 OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/json", "text/json")) }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("بازیابی نسخه پشتیبان")
+                                    Text(tr("بازیابی نسخه پشتیبان"))
                                 }
                             }
                         }
@@ -593,7 +593,7 @@ private fun SazehbanApp() {
                     if (expenses.isEmpty()) {
                         item {
                             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                Text("هنوز هزینه‌ای ثبت نشده است.", modifier = Modifier.fillMaxWidth().padding(18.dp), color = Muted)
+                                Text(tr("هنوز هزینه‌ای ثبت نشده است."), modifier = Modifier.fillMaxWidth().padding(18.dp), color = Muted)
                             }
                         }
                     } else {
@@ -603,7 +603,7 @@ private fun SazehbanApp() {
                                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("🧾", style = MaterialTheme.typography.titleLarge)
+                                    Text(tr("🧾"), style = MaterialTheme.typography.titleLarge)
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(expense.title, fontWeight = FontWeight.SemiBold, color = Ink)
@@ -793,16 +793,16 @@ private fun writePdf(context: Context, uri: Uri, project: String, expenses: List
     val canvas = page.canvas
     paint.textSize = 22f
     paint.isFakeBoldText = true
-    canvas.drawText("SAZEHBAN - Project Expense Report", 40f, 55f, paint)
+    canvas.drawText(tr("SAZEHBAN - Project Expense Report"), 40f, 55f, paint)
     paint.textSize = 14f
     paint.isFakeBoldText = false
-    canvas.drawText("Project: $project", 40f, 90f, paint)
-    canvas.drawText("Generated: " + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()), 40f, 115f, paint)
+    canvas.drawText(tr("Project: $project"), 40f, 90f, paint)
+    canvas.drawText(tr("Generated: ") + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()), 40f, 115f, paint)
     canvas.drawLine(40f, 135f, 555f, 135f, paint)
     var y = 165f
-    canvas.drawText("No.", 40f, y, paint)
-    canvas.drawText("Description", 85f, y, paint)
-    canvas.drawText("Amount (Toman)", 390f, y, paint)
+    canvas.drawText(tr("No."), 40f, y, paint)
+    canvas.drawText(tr("Description"), 85f, y, paint)
+    canvas.drawText(tr("Amount (Toman)"), 390f, y, paint)
     y += 28f
     expenses.forEachIndexed { index, e ->
         if (y > 790f) return@forEachIndexed
@@ -813,7 +813,7 @@ private fun writePdf(context: Context, uri: Uri, project: String, expenses: List
     }
     canvas.drawLine(40f, y + 8f, 555f, y + 8f, paint)
     paint.isFakeBoldText = true
-    canvas.drawText("Total expenses: " + expenses.sumOf { it.amount } + " Toman", 40f, y + 35f, paint)
+    canvas.drawText(tr("Total expenses: ") + expenses.sumOf { it.amount } + " Toman", 40f, y + 35f, paint)
     pdf.finishPage(page)
     context.contentResolver.openOutputStream(uri)?.use { pdf.writeTo(it) }
     pdf.close()
