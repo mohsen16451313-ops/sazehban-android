@@ -26,6 +26,51 @@ data class FinanceContractorEntity(
     val archived: Boolean = false
 )
 
+/** Bank identifiers are stored as keyed digests plus masked suffixes, never as full account numbers. */
+@Entity(tableName = "finance_contractor_bank_accounts", indices = [
+    Index(value = ["organizationId", "projectId", "contractorId"]),
+    Index(value = ["organizationId", "projectId", "identifierType", "identifierDigest"])
+])
+data class FinanceContractorBankAccountEntity(
+    @PrimaryKey val id: String,
+    val organizationId: String,
+    val projectId: String,
+    val contractorId: String,
+    /** IBAN, CARD, or ACCOUNT */
+    val identifierType: String,
+    val identifierDigest: String,
+    val last4: String,
+    val bankName: String?,
+    val accountHolder: String?,
+    val verifiedByUser: Boolean = false,
+    val createdAt: Long
+)
+
+/** Receipt documents are project/contractor scoped; review does not itself execute a bank transfer. */
+@Entity(tableName = "finance_contractor_receipts", indices = [
+    Index(value = ["organizationId", "projectId", "contractorId", "createdAt"]),
+    Index(value = ["organizationId", "projectId", "contractId"]),
+    Index(value = ["organizationId", "projectId", "reviewState"])
+])
+data class FinanceContractorReceiptEntity(
+    @PrimaryKey val id: String,
+    val organizationId: String,
+    val projectId: String,
+    val contractorId: String,
+    val contractId: String?,
+    val paymentId: String?,
+    val category: String,
+    val amountRial: Long,
+    val receiptDate: Long,
+    val description: String,
+    /** App-private relative path only. */
+    val attachmentPath: String,
+    val attachmentName: String,
+    /** DRAFT_REVIEW, REVIEWED, REJECTED, LINKED */
+    val reviewState: String = "DRAFT_REVIEW",
+    val createdAt: Long
+)
+
 @Entity(tableName = "finance_contracts", indices = [
     Index(value = ["organizationId", "projectId"]),
     Index(value = ["organizationId", "contractorId"]),
@@ -138,6 +183,24 @@ interface FinanceDao {
 
     @Query("SELECT * FROM finance_contracts WHERE organizationId = :org AND projectId = :project ORDER BY updatedAt DESC")
     suspend fun contracts(org: String, project: String): List<FinanceContractEntity>
+
+    @Query("SELECT * FROM finance_contracts WHERE organizationId = :org AND projectId = :project AND contractorId = :contractor ORDER BY updatedAt DESC")
+    suspend fun contractsForContractor(org: String, project: String, contractor: String): List<FinanceContractEntity>
+
+    @Query("SELECT * FROM finance_contractor_bank_accounts WHERE organizationId = :org AND projectId = :project AND identifierType = :type AND identifierDigest = :digest")
+    suspend fun findBankIdentifier(org: String, project: String, type: String, digest: String): List<FinanceContractorBankAccountEntity>
+
+    @Query("SELECT * FROM finance_contractor_bank_accounts WHERE organizationId = :org AND projectId = :project AND contractorId = :contractor ORDER BY createdAt DESC")
+    suspend fun bankAccountsForContractor(org: String, project: String, contractor: String): List<FinanceContractorBankAccountEntity>
+
+    @Query("SELECT * FROM finance_contractor_receipts WHERE organizationId = :org AND projectId = :project AND contractorId = :contractor ORDER BY receiptDate DESC, createdAt DESC")
+    suspend fun receiptsForContractor(org: String, project: String, contractor: String): List<FinanceContractorReceiptEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertBankAccount(item: FinanceContractorBankAccountEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertReceipt(item: FinanceContractorReceiptEntity)
 
     @Query("SELECT * FROM finance_payments WHERE organizationId = :org AND projectId = :project AND contractorId = :contractor ORDER BY createdAt DESC")
     suspend fun paymentsForContractor(org: String, project: String, contractor: String): List<FinancePaymentEntity>
