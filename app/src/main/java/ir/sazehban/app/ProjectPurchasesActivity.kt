@@ -100,13 +100,6 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var attachmentName by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var invoices by remember { mutableStateOf<List<PurchaseInvoiceEntity>>(emptyList()) }
-    var sectionTotals by remember { mutableStateOf<List<Pair<String, Long>>>(emptyList()) }
-    var irrTotal by remember { mutableStateOf(0L) }
-    var irrPaid by remember { mutableStateOf(0L) }
-    var irrDue by remember { mutableStateOf(0L) }
-    var usdTotal by remember { mutableStateOf(0L) }
-    var usdPaid by remember { mutableStateOf(0L) }
-    var usdDue by remember { mutableStateOf(0L) }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<PurchaseInvoiceEntity?>(null) }
     var schedules by remember { mutableStateOf<List<PurchasePaymentScheduleEntity>>(emptyList()) }
@@ -134,19 +127,11 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     fun refresh() {
         scope.launch {
             invoices = runCatching { dao.invoices(PURCHASE_ORG, projectId) }.getOrDefault(emptyList())
-            irrTotal = runCatching { dao.projectPurchases(PURCHASE_ORG, projectId, AccountingCurrency.IRR) }.getOrDefault(0L)
-            irrPaid = runCatching { dao.projectPaid(PURCHASE_ORG, projectId, AccountingCurrency.IRR) }.getOrDefault(0L)
-            irrDue = runCatching { dao.projectPayable(PURCHASE_ORG, projectId, AccountingCurrency.IRR) }.getOrDefault(0L)
-            usdTotal = runCatching { dao.projectPurchases(PURCHASE_ORG, projectId, AccountingCurrency.USD) }.getOrDefault(0L)
-            usdPaid = runCatching { dao.projectPaid(PURCHASE_ORG, projectId, AccountingCurrency.USD) }.getOrDefault(0L)
-            usdDue = runCatching { dao.projectPayable(PURCHASE_ORG, projectId, AccountingCurrency.USD) }.getOrDefault(0L)
-            sectionTotals = runCatching {
-                dao.sections(PURCHASE_ORG, projectId).map { it.name to dao.sectionPurchases(PURCHASE_ORG, projectId, it.id, currency) }
-            }.getOrDefault(emptyList())
             selected?.let { schedules = runCatching { dao.paymentSchedule(PURCHASE_ORG, projectId, it.id) }.getOrDefault(emptyList()) }
         }
     }
     LaunchedEffect(projectId) { refresh() }
+    LaunchedEffect(currency) { refresh() }
 
     val qtyMilli = runCatching { quantity.toBigDecimal().movePointRight(3).longValueExact() }.getOrDefault(0L)
     val unitMinor = purchaseMinor(unitPrice, currency) ?: 0L
@@ -154,6 +139,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     val discountMinor = purchaseMinor(discount, currency) ?: 0L
     val taxMinor = purchaseMinor(tax, currency) ?: 0L
     val total = (subtotal - discountMinor + taxMinor).coerceAtLeast(0L)
+    val vendorGroups = remember(invoices) { invoices.groupBy { it.vendorNameSnapshot to it.currency } }
 
     Scaffold(topBar = {
         TopAppBar(
@@ -170,19 +156,6 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(currency == AccountingCurrency.IRR, { currency = AccountingCurrency.IRR }, label = { Text("ریال IRR") })
                             FilterChip(currency == AccountingCurrency.USD, { currency = AccountingCurrency.USD }, label = { Text("دلار USD") })
-                        }
-                        Divider()
-                        Text(tr("حساب کل پروژه", "الحساب الإجمالي للمشروع", "Project master account"), style = MaterialTheme.typography.titleMedium)
-                        Text(tr("جمع هزینه ریالی: ", "إجمالي المصروفات بالريال: ", "Total IRR purchases: ") + purchaseMoney(irrTotal, AccountingCurrency.IRR))
-                        Text(tr("پرداخت‌شده ریالی: ", "المدفوع بالريال: ", "Paid IRR: ") + purchaseMoney(irrPaid, AccountingCurrency.IRR))
-                        Text(tr("بدهی ریالی: ", "المستحق بالريال: ", "Payable IRR: ") + purchaseMoney(irrDue, AccountingCurrency.IRR))
-                        Text(tr("جمع خرید دلاری: ", "إجمالي المشتريات بالدولار: ", "Total USD purchases: ") + purchaseMoney(usdTotal, AccountingCurrency.USD))
-                        Text(tr("پرداخت‌شده دلاری: ", "المدفوع بالدولار: ", "Paid USD: ") + purchaseMoney(usdPaid, AccountingCurrency.USD))
-                        Text(tr("بدهی دلاری: ", "المستحق بالدولار: ", "Payable USD: ") + purchaseMoney(usdDue, AccountingCurrency.USD))
-                        if (sectionTotals.isNotEmpty()) {
-                            Divider()
-                            Text(tr("جمع خرید به تفکیک بخش", "المشتريات حسب القسم", "Purchases by section"), style = MaterialTheme.typography.titleSmall)
-                            sectionTotals.forEach { Text(it.first + ": " + purchaseMoney(it.second, currency)) }
                         }
                     }
                 }
@@ -275,6 +248,18 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 Divider()
                 Text(tr("فاکتورهای پروژه", "فواتير المشروع", "Project invoices"), style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(query, { query = it }, label = { Text(tr("جستجوی فروشگاه یا شماره فاکتور", "ابحث عن متجر أو رقم فاتورة", "Search supplier or invoice number")) }, modifier = Modifier.fillMaxWidth())
+                if (vendorGroups.isNotEmpty()) {
+                    Text(tr("حساب تجمیعی فروشگاه‌ها", "الحساب المجمع للمتاجر", "Supplier account summaries"), style = MaterialTheme.typography.titleSmall)
+                    vendorGroups.forEach { (key, records) ->
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                Text(key.first, style = MaterialTheme.typography.titleMedium)
+                                Text(tr("تعداد فاکتور: ", "عدد الفواتير: ", "Invoices: ") + records.size)
+                                Text(tr("جمع خرید: ", "إجمالي الشراء: ", "Purchases: ") + purchaseMoney(records.sumOf { it.totalMinor }, key.second))
+                            }
+                        }
+                    }
+                }
             }
             items(invoices.filter { it.vendorNameSnapshot.contains(query, true) || it.invoiceNumber.contains(query, true) }) { inv ->
                 Card {
@@ -288,11 +273,15 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                 scope.launch { schedules = dao.paymentSchedule(PURCHASE_ORG, projectId, inv.id) }
                             }) { Text(tr("جزئیات / پرداخت", "التفاصيل / الدفع", "Details / payment")) }
                             TextButton(onClick = {
-                                val text = "Project: " + projectName + "\nSupplier: " + inv.vendorNameSnapshot + "\nInvoice: " + inv.invoiceNumber + "\nTotal: " + purchaseMoney(inv.totalMinor, inv.currency)
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Invoice", text))
-                                message = tr("خلاصه فاکتور کپی شد.", "تم نسخ ملخص الفاتورة.", "Invoice summary copied.")
-                            }) { Text(tr("کپی خلاصه", "نسخ الملخص", "Copy summary")) }
+                                scope.launch {
+                                    val lines = dao.invoiceLines(PURCHASE_ORG, projectId, inv.id)
+                                    val lineText = lines.joinToString("\\n") { it.description + " | " + it.quantityMilli / 1000.0 + " " + it.unit + " × " + purchaseMoney(it.unitPriceMinor, inv.currency) + " = " + purchaseMoney(it.lineTotalMinor, inv.currency) }
+                                    val text = "Project: " + projectName + "\\nSupplier: " + inv.vendorNameSnapshot + "\\nInvoice: " + inv.invoiceNumber + "\\nItems:\\n" + lineText + "\\nDiscount: " + purchaseMoney(inv.discountMinor, inv.currency) + "\\nTax: " + purchaseMoney(inv.taxMinor, inv.currency) + "\\nTotal: " + purchaseMoney(inv.totalMinor, inv.currency) + "\\nTerms: " + inv.paymentTerms
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Invoice", text))
+                                    message = tr("جزئیات فاکتور کپی شد.", "تم نسخ تفاصيل الفاتورة.", "Invoice details copied.")
+                                }
+                            }) { Text(tr("کپی جزئیات فاکتور", "نسخ تفاصيل الفاتورة", "Copy invoice details")) }
                         }
                         if (inv.attachmentPath != null) Text(tr("پیوست خصوصی: ", "مرفق خاص: ", "Private attachment: ") + inv.attachmentPath.substringAfterLast('/'), style = MaterialTheme.typography.bodySmall)
                     }
