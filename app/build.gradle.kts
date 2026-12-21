@@ -15,8 +15,8 @@ android {
         applicationId = "ir.sazehban.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 122
-        versionName = "1.22.0"
+        versionCode = 123
+        versionName = "1.23.0"
     }
 
     // امضای ثابت انتشار از متغیرهای محیطی CI خوانده می‌شود.
