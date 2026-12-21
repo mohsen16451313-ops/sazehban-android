@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -278,7 +279,7 @@ private fun SazehbanApp() {
                     item {
                         Column(
                             modifier = Modifier.fillMaxWidth()
-                                .background(Navy, RoundedCornerShape(24.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFF08243F), Color(0xFF14556A), Color(0xFF0C827C))), RoundedCornerShape(26.dp))
                                 .padding(20.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
