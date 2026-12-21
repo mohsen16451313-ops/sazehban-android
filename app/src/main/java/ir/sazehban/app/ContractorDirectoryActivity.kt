@@ -13,6 +13,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import ir.sazehban.app.data.AccountingCurrency
+import ir.sazehban.app.data.AccountingNumber
 import ir.sazehban.app.data.FinanceContractorEntity
 import ir.sazehban.app.data.FinanceContractorBankAccountEntity
 import ir.sazehban.app.data.FinanceContractorReceiptEntity
@@ -99,9 +104,9 @@ private fun validCardNumber(value:String):Boolean{
     }
     return sum%10==0
 }
-private fun directoryMoney(value:String):Long?=runCatching{
-    directoryDigits(value).filter(Char::isDigit).toLong().takeIf{it>0L}
-}.getOrNull()
+private fun directoryMoney(value:String):Long? =
+    AccountingNumber.parseMoneyMinor(value.replace("ریال", "").replace("RIAL", "", ignoreCase = true), AccountingCurrency.IRR)
+        ?.takeIf { it > 0L }
 private fun directoryMoneyText(value:Long)=String.format(Locale.US,"%,d ریال",value)
 
 class ContractorDirectoryActivity:ComponentActivity(){
@@ -306,7 +311,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             val result=runCatching{
                 val dir=File(context.filesDir,"contractor-receipts/"+key).apply{mkdirs()}
                 val mime=context.contentResolver.getType(uri).orEmpty()
-                val ext=if(mime.contains("pdf"))".pdf" else if(mime.contains("png"))".png" else ".jpg"
+                val ext=when { mime.contains("pdf") -> ".pdf"; mime.contains("png") -> ".png"; mime.contains("webp") -> ".webp"; mime.contains("jpeg") || mime.contains("jpg") -> ".jpg"; else -> throw IllegalArgumentException("فرمت فایل پشتیبانی نمی‌شود.") }
                 val target=File(dir,"receipt-"+UUID.randomUUID()+ext)
                 context.contentResolver.openInputStream(uri)!!.use{input->target.outputStream().use{output->input.copyTo(output)}}
                 target.relativeTo(context.filesDir).invariantSeparatorsPath to target.name
@@ -352,10 +357,10 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 Text("تعریف استادکار",style=MaterialTheme.typography.titleMedium)
                 OutlinedTextField(name,{name=it},label={Text("نام استادکار / شرکت")},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(trade,{trade=it},label={Text("تخصص / نوع کار")},modifier=Modifier.fillMaxWidth())
-                OutlinedTextField(phone,{phone=it},label={Text("شماره تماس اختیاری")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(phone,{phone=it},label={Text("شماره تماس اختیاری")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(iban,{iban=it},label={Text("شماره شبا")},modifier=Modifier.fillMaxWidth())
-                OutlinedTextField(card,{card=it},label={Text("شماره کارت")},modifier=Modifier.fillMaxWidth())
-                OutlinedTextField(account,{account=it},label={Text("شماره حساب")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(card,{card=it},label={Text("شماره کارت")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(account,{account=it},label={Text("شماره حساب")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
                 Button(onClick={
                     val item=DirectoryContractor(UUID.randomUUID().toString(),name.trim(),trade.trim(),phone.trim(),
                         directoryHash(context,iban),directoryHash(context,card),directoryHash(context,account),
@@ -379,7 +384,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             }
             item{
                 Divider();Text("جست‌وجوی استادکار",style=MaterialTheme.typography.titleMedium)
-                OutlinedTextField(query,{query=it},label={Text("نام، تخصص، تماس، شبا، کارت یا حساب")},modifier=Modifier.fillMaxWidth(),enabled=!isLoading)
+                OutlinedTextField(query,{query=it},label={Text("نام، تخصص، تماس، شبا، کارت یا حساب")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Text,autoCorrectEnabled=false,imeAction=ImeAction.Search),modifier=Modifier.fillMaxWidth(),enabled=!isLoading)
                 Text("تعداد نتایج: "+found.size)
             }
             items(found,key={it.id}){c->
@@ -427,7 +432,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                                 FilterChip(selected=receiptContractId==contract.id,onClick={receiptContractId=contract.id},label={Text(contract.title.take(18))})
                             }
                         }
-                        OutlinedTextField(amount,{amount=it},label={Text("مبلغ به ریال")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(amount,{amount=it},label={Text("مبلغ به ریال")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(date,{date=it},label={Text("تاریخ YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(note,{note=it},label={Text("شرح یا شماره پیگیری")},modifier=Modifier.fillMaxWidth())
                         OutlinedButton(onClick={picker.launch(arrayOf("image/*","application/pdf"))},modifier=Modifier.fillMaxWidth()){
