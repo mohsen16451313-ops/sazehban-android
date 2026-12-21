@@ -32,6 +32,7 @@ import java.util.UUID
 
 private const val PURCHASE_ORG = "local-default-organization"
 private data class PurchaseLineDraft(val description: String = "", val quantity: String = "1", val unit: String = "عدد", val unitPrice: String = "")
+private data class PurchaseInstallmentDraft(val amount: String = "", val dueDate: String = "")
 private fun purchaseProjectId(name: String): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(name.trim().lowercase(Locale.ROOT).toByteArray())
     return bytes.take(16).joinToString("") { "%02x".format(it) }
@@ -110,7 +111,9 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var schedules by remember { mutableStateOf<List<PurchasePaymentScheduleEntity>>(emptyList()) }
     var paymentHistory by remember { mutableStateOf<List<PurchasePaymentEntity>>(emptyList()) }
     var nextPayment by remember { mutableStateOf("") }
+    var nextPaymentMethod by remember { mutableStateOf("TRANSFER") }
     var reference by remember { mutableStateOf("") }
+    var installmentDrafts by remember { mutableStateOf(listOf(PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(30).toString()))) }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -155,7 +158,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
         Triple(line, qty, price)
     }
     val subtotal = parsedLines.sumOf { (_, qty, price) ->
-        runCatching { java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000)).longValueExact() }.getOrDefault(0L)
+        runCatching { java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact() }.getOrDefault(0L)
     }
     val discountMinor = purchaseMinor(discount, currency) ?: 0L
     val taxMinor = purchaseMinor(tax, currency) ?: 0L
@@ -179,13 +182,14 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                             FilterChip(currency == AccountingCurrency.USD, { currency = AccountingCurrency.USD }, label = { Text("دلار USD") })
                         }
                         Divider()
-                        Text(tr("حساب کل پروژه", "الحساب الإجمالي للمشروع", "Project master account"), style = MaterialTheme.typography.titleMedium)
-                        Text(tr("جمع هزینه ریالی: ", "إجمالي المصروفات بالريال: ", "Total IRR purchases: ") + purchaseMoney(irrTotal, AccountingCurrency.IRR))
+                        Text(tr("خلاصه حساب خرید پروژه", "ملخص مشتريات المشروع", "Project purchase summary"), style = MaterialTheme.typography.titleMedium)
+                        Text(tr("این ارقام فقط فاکتورهای خرید ثبت‌شده در این بخش را پوشش می‌دهند؛ هزینه‌های سایر بخش‌های مالی هنوز در این جمع ادغام نشده‌اند.", "تشمل هذه الأرقام فواتير الشراء المسجلة هنا فقط؛ ولم تُدمج مصروفات الوحدات المالية الأخرى بعد.", "These figures cover purchase invoices recorded here only; other finance-module expenses are not yet consolidated."), style = MaterialTheme.typography.bodySmall)
+                        Text(tr("جمع خرید فاکتوری ریالی: ", "إجمالي فواتير الشراء بالريال: ", "Invoiced IRR purchases: ") + purchaseMoney(irrTotal, AccountingCurrency.IRR))
                         Text(tr("پرداخت‌شده ریالی: ", "المدفوع بالريال: ", "Paid IRR: ") + purchaseMoney(irrPaid, AccountingCurrency.IRR))
-                        Text(tr("بدهی ریالی: ", "المستحق بالريال: ", "Payable IRR: ") + purchaseMoney(irrDue, AccountingCurrency.IRR))
-                        Text(tr("جمع خرید دلاری: ", "إجمالي المشتريات بالدولار: ", "Total USD purchases: ") + purchaseMoney(usdTotal, AccountingCurrency.USD))
+                        Text(tr("مانده فاکتورهای ریالی: ", "رصيد فواتير الريال: ", "Outstanding IRR invoices: ") + purchaseMoney(irrDue, AccountingCurrency.IRR))
+                        Text(tr("جمع خرید فاکتوری دلاری: ", "إجمالي فواتير الشراء بالدولار: ", "Invoiced USD purchases: ") + purchaseMoney(usdTotal, AccountingCurrency.USD))
                         Text(tr("پرداخت‌شده دلاری: ", "المدفوع بالدولار: ", "Paid USD: ") + purchaseMoney(usdPaid, AccountingCurrency.USD))
-                        Text(tr("بدهی دلاری: ", "المستحق بالدولار: ", "Payable USD: ") + purchaseMoney(usdDue, AccountingCurrency.USD))
+                        Text(tr("مانده فاکتورهای دلاری: ", "رصيد فواتير الدولار: ", "Outstanding USD invoices: ") + purchaseMoney(usdDue, AccountingCurrency.USD))
                         if (sectionTotals.isNotEmpty()) {
                             Divider()
                             Text(tr("جمع خرید به تفکیک بخش", "المشتريات حسب القسم", "Purchases by section"), style = MaterialTheme.typography.titleSmall)
@@ -224,7 +228,19 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     OutlinedTextField(tax, { tax = it }, label = { Text(tr("مالیات", "الضريبة", "Tax")) }, modifier = Modifier.weight(1f))
                 }
                 Text(tr("جمع فاکتور: ", "إجمالي الفاتورة: ", "Invoice total: ") + purchaseMoney(total, currency), style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(terms, { terms = it }, label = { Text(tr("شرایط پرداخت و اقساط", "شروط الدفع والأقساط", "Payment terms / installments")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(terms, { terms = it }, label = { Text(tr("شرایط پرداخت", "شروط الدفع", "Payment terms")) }, modifier = Modifier.fillMaxWidth())
+                Text(tr("برنامه اقساط و سررسیدها", "جدول الأقساط ومواعيد الاستحقاق", "Installment schedule"), style = MaterialTheme.typography.titleSmall)
+                installmentDrafts.forEachIndexed { index, installment ->
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(tr("قسط ", "القسط ", "Installment ") + (index + 1))
+                            OutlinedTextField(installment.amount, { value -> installmentDrafts = installmentDrafts.toMutableList().also { it[index] = installment.copy(amount = value) } }, label = { Text(tr("مبلغ قسط", "مبلغ القسط", "Installment amount")) }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(installment.dueDate, { value -> installmentDrafts = installmentDrafts.toMutableList().also { it[index] = installment.copy(dueDate = value) } }, label = { Text(tr("سررسید YYYY-MM-DD", "تاريخ الاستحقاق YYYY-MM-DD", "Due date YYYY-MM-DD")) }, modifier = Modifier.fillMaxWidth())
+                            if (installmentDrafts.size > 1) TextButton(onClick = { installmentDrafts = installmentDrafts.filterIndexed { i, _ -> i != index } }) { Text(tr("حذف قسط", "حذف القسط", "Remove installment")) }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { installmentDrafts = installmentDrafts + PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(60L * (installmentDrafts.size + 1)).toString()) }, modifier = Modifier.fillMaxWidth()) { Text(tr("＋ افزودن قسط", "＋ إضافة قسط", "＋ Add installment")) }
                 OutlinedTextField(notes, { notes = it }, label = { Text(tr("توضیحات", "ملاحظات", "Notes")) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                 OutlinedTextField(initialPaid, { initialPaid = it }, label = { Text(tr("پرداخت انجام‌شده تا این لحظه", "المدفوع حتى الآن", "Paid so far")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ پرداخت", "تاريخ الدفع", "Payment date")) }, modifier = Modifier.fillMaxWidth())
@@ -245,8 +261,11 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     val due = if (dueDate.isBlank()) null else purchaseDate(dueDate)
                     val paid = purchaseMinor(initialPaid, currency)
                     val paidAt = if ((paid ?: 0L) > 0L) purchaseDate(paidDate) else null
+                    val installmentAmounts = installmentDrafts.map { purchaseMinor(it.amount, currency) }
+                    val installmentDates = installmentDrafts.map { purchaseDate(it.dueDate) }
+                    val installmentTotal = installmentAmounts.filterNotNull().sum()
                     if (vendor.isBlank() || invoiceNo.isBlank() || lineDrafts.isEmpty() || parsedLines.any { it.first.description.isBlank() || it.second <= 0L || it.third <= 0L } || issue == null ||
-                        (dueDate.isNotBlank() && due == null) ||
+                        (dueDate.isNotBlank() && due == null) || installmentDrafts.isEmpty() || installmentAmounts.any { it == null || it <= 0L } || installmentDates.any { it == null } || installmentTotal != total ||
                         discountMinor > subtotal + taxMinor || paid == null || paid > total || (paid > 0L && paidAt == null)
                     ) {
                         message = tr("فیلدهای ضروری، مبلغ یا تاریخ را بررسی کن.", "تحقق من الحقول المطلوبة والمبلغ والتاريخ.", "Check required fields, amount and dates.")
@@ -254,11 +273,14 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         val now = System.currentTimeMillis()
                         val vendorId = UUID.randomUUID().toString()
                         val invoiceId = UUID.randomUUID().toString()
-                        val scheduleId = UUID.randomUUID().toString()
+                        val scheduleIds = installmentDrafts.map { UUID.randomUUID().toString() }
                         val sectionId = if (section.isBlank()) null else purchaseProjectId(projectId + ":section:" + section.trim().lowercase())
                         scope.launch {
                             val saved = runCatching {
                                 db.withTransaction {
+                                    if (dao.duplicateInvoiceCount(PURCHASE_ORG, projectId, vendor.trim(), invoiceNo.trim()) > 0) {
+                                        throw IllegalStateException("این شماره فاکتور قبلاً برای همین فروشگاه در این پروژه ثبت شده است.")
+                                    }
                                     dao.insertVendor(PurchaseVendorEntity(vendorId, PURCHASE_ORG, projectId, vendor.trim(), vendor.trim().lowercase(), null, null, null, "", false, now, now))
                                     if (sectionId != null && dao.sections(PURCHASE_ORG, projectId).none { it.id == sectionId }) {
                                         dao.insertSection(ProjectSectionEntity(sectionId, PURCHASE_ORG, projectId, section.trim(), section.trim().lowercase().replace(" ", "-"), 0, false, now, now))
@@ -271,26 +293,35 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                         "local-user", now, now
                                     ))
                                     dao.insertInvoiceLines(parsedLines.map { (line, qty, price) ->
-                                        val lineTotal = java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000)).longValueExact()
+                                        val lineTotal = java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact()
                                         PurchaseInvoiceLineEntity(UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, line.description.trim(), null, qty, line.unit.trim(), price, lineTotal, now)
                                     })
-                                    dao.insertPaymentSchedule(listOf(PurchasePaymentScheduleEntity(
-                                        scheduleId, PURCHASE_ORG, projectId, invoiceId, total, paid, currency,
-                                        method, terms.trim(), due, paidAt, null, null,
-                                        if (paid == total && total > 0L) "PAID" else if (paid > 0L) "PARTIALLY_PAID" else "PLANNED",
-                                        now, now
-                                    )))
+                                    var remainingInitialPaid = paid
+                                    val scheduleRows = installmentDrafts.mapIndexed { index, draft ->
+                                        val amount = installmentAmounts[index]!!
+                                        val allocated = minOf(remainingInitialPaid, amount)
+                                        remainingInitialPaid -= allocated
+                                        PurchasePaymentScheduleEntity(
+                                            scheduleIds[index], PURCHASE_ORG, projectId, invoiceId, amount, allocated, currency,
+                                            method, terms.trim(), installmentDates[index], if (allocated > 0L) paidAt else null, null, null,
+                                            if (allocated == amount) "PAID" else if (allocated > 0L) "PARTIALLY_PAID" else "PLANNED",
+                                            now, now
+                                        )
+                                    }
+                                    dao.insertPaymentSchedule(scheduleRows)
                                     if (paid > 0L && paidAt != null) {
-                                        dao.insertPayment(PurchasePaymentEntity(
-                                            UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, scheduleId,
-                                            paid, currency, method, paidAt, null, null, "پرداخت اولیه هنگام ثبت فاکتور", now
-                                        ))
+                                        scheduleRows.filter { it.paidMinor > 0L }.forEach { row ->
+                                            dao.insertPayment(PurchasePaymentEntity(
+                                                UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, row.id,
+                                                row.paidMinor, currency, method, paidAt, null, null, "پرداخت اولیه هنگام ثبت فاکتور", now
+                                            ))
+                                        }
                                     }
                                 }
                             }
                             if (saved.isSuccess) {
                                 message = tr("فاکتور و حساب پرداخت ثبت شد.", "تم تسجيل الفاتورة وحساب الدفع.", "Invoice and payable schedule saved.")
-                                vendor = ""; invoiceNo = ""; lineDrafts = listOf(PurchaseLineDraft()); discount = "0"; tax = "0"; terms = ""; notes = ""; initialPaid = "0"; attachment = null; attachmentName = ""
+                                vendor = ""; invoiceNo = ""; lineDrafts = listOf(PurchaseLineDraft()); discount = "0"; tax = "0"; terms = ""; notes = ""; initialPaid = "0"; attachment = null; attachmentName = ""; installmentDrafts = listOf(PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(30).toString()))
                                 refresh()
                             } else message = tr("ثبت ناموفق: ", "فشل التسجيل: ", "Save failed: ") + (saved.exceptionOrNull()?.message ?: "")
                         }
@@ -356,31 +387,46 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     }
                     OutlinedTextField(nextPayment, { nextPayment = it }, label = { Text(tr("مبلغ پرداخت جدید", "مبلغ الدفعة الجديدة", "New payment amount")) }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ واقعی پرداخت", "تاريخ الدفع الفعلي", "Actual payment date")) }, modifier = Modifier.fillMaxWidth())
+                    var paymentMethodExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(expanded = paymentMethodExpanded, onExpandedChange = { paymentMethodExpanded = it }) {
+                        OutlinedTextField(nextPaymentMethod, {}, readOnly = true, label = { Text(tr("روش این پرداخت", "طريقة هذه الدفعة", "Method for this payment")) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                        ExposedDropdownMenu(expanded = paymentMethodExpanded, onDismissRequest = { paymentMethodExpanded = false }) {
+                            listOf("CASH", "CARD", "TRANSFER", "CHEQUE", "CREDIT", "OTHER").forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = { nextPaymentMethod = option; paymentMethodExpanded = false })
+                            }
+                        }
+                    }
                     OutlinedTextField(reference, { reference = it }, label = { Text(tr("شماره پیگیری / چک", "رقم التحويل / الشيك", "Transfer / cheque reference")) }, modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
                         val amount = purchaseMinor(nextPayment, inv.currency)
                         val date = purchaseDate(paidDate)
-                        val schedule = schedules.firstOrNull { it.status != "PAID" && it.status != "CANCELLED" }
-                        if (amount == null || amount <= 0L || date == null || schedule == null || amount > schedule.amountMinor - schedule.paidMinor) {
+                        val outstanding = schedules.sumOf { (it.amountMinor - it.paidMinor).coerceAtLeast(0L) }
+                        if (amount == null || amount <= 0L || date == null || schedules.isEmpty() || amount > outstanding) {
                             message = tr("مبلغ، تاریخ یا مانده قابل پرداخت معتبر نیست.", "المبلغ أو التاريخ أو الرصيد غير صالح.", "Invalid amount, date or remaining balance.")
                         } else scope.launch {
-                            val accumulated = schedule.paidMinor + amount
-                            val state = if (accumulated == schedule.amountMinor) "PAID" else "PARTIALLY_PAID"
                             val changed = db.withTransaction {
-                                val updated = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, schedule.paymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, System.currentTimeMillis())
-                                if (updated == 1) {
+                                val allocations = allocatePaymentAcrossInstallments(schedules, amount)
+                                var updatedCount = 0
+                                allocations.forEach { allocation ->
+                                    val schedule = schedules.first { it.id == allocation.scheduleId }
+                                    val accumulated = schedule.paidMinor + allocation.amountMinor
+                                    val state = if (accumulated == schedule.amountMinor) "PAID" else "PARTIALLY_PAID"
+                                    val now = System.currentTimeMillis()
+                                    val updated = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, nextPaymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, now)
+                                    if (updated != 1) throw IllegalStateException("به‌روزرسانی قسط ناموفق بود.")
                                     dao.insertPayment(PurchasePaymentEntity(
                                         UUID.randomUUID().toString(), PURCHASE_ORG, projectId, inv.id, schedule.id,
-                                        amount, inv.currency, schedule.paymentMethod, date, reference.ifBlank { null },
-                                        null, "ثبت پرداخت جدید", System.currentTimeMillis()
+                                        allocation.amountMinor, inv.currency, nextPaymentMethod, date, reference.ifBlank { null },
+                                        null, "ثبت پرداخت جدید", now
                                     ))
-                                    val remaining = schedules.sumOf { it.amountMinor - it.paidMinor } - amount
-                                    dao.updateInvoiceStatus(inv.id, PURCHASE_ORG, projectId, if (remaining <= 0L) "PAID" else "PARTIALLY_PAID", System.currentTimeMillis())
+                                    updatedCount++
                                 }
-                                updated
+                                val remaining = outstanding - amount
+                                dao.updateInvoiceStatus(inv.id, PURCHASE_ORG, projectId, if (remaining <= 0L) "PAID" else "PARTIALLY_PAID", System.currentTimeMillis())
+                                updatedCount
                             }
-                            if (changed == 1) {
-                                nextPayment = ""; reference = ""; message = tr("پرداخت ثبت شد.", "تم تسجيل الدفعة.", "Payment recorded.")
+                            if (changed > 0) {
+                                nextPayment = ""; reference = ""; nextPaymentMethod = "TRANSFER"; message = tr("پرداخت بین اقساط دارای مانده تخصیص و ثبت شد.", "تم توزيع الدفعة على الأقساط المستحقة وتسجيلها.", "Payment allocated across outstanding installments.")
                                 refresh()
                             }
                         }

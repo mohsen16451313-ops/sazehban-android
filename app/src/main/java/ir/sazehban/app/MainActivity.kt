@@ -231,48 +231,30 @@ private fun SazehbanApp() {
             Scaffold(
                 containerColor = Canvas,
                 bottomBar = {
-                    NavigationBar(containerColor = Color.White) {
+                    NavigationBar(containerColor = Color.White, tonalElevation = 8.dp) {
                         NavigationBarItem(
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
-                            icon = { Text(tr("⌂"), style = MaterialTheme.typography.titleLarge) },
+                            icon = { Text("⌂", style = MaterialTheme.typography.titleLarge) },
                             label = { Text(language.text("خانه", "الرئيسية", "Home")) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 1,
                             onClick = { selectedTab = 1 },
-                            icon = { Text(tr("▦"), style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("پروژه", "المشاريع", "Projects")) }
+                            icon = { Text("▦", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("پروژه‌ها", "المشاريع", "Projects")) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 2,
                             onClick = { selectedTab = 2 },
-                            icon = { Text(tr("▤"), style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("هزینه‌ها", "المصروفات", "Expenses")) }
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 3,
-                            onClick = { selectedTab = 3 },
-                            icon = { Text(tr("📄"), style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("قراردادها", "العقود", "Contracts")) }
+                            icon = { Text("▤", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("هزینه‌ها", "المصروفات", "Costs")) }
                         )
                         NavigationBarItem(
                             selected = false,
-                            onClick = { context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", project)) },
-                            icon = { Text("📁", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("اسناد", "المستندات", "Documents")) }
-                        )
-                        NavigationBarItem(
-                            selected = false,
-                            onClick = { context.startActivity(Intent(context, FinanceActivity::class.java)) },
-                            icon = { Text(tr("💰"), style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("مالی", "المالية", "Finance")) }
-                        )
-                        NavigationBarItem(
-                            selected = false,
-                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java)) },
-                            icon = { Text(tr("⚙️"), style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("عملیات", "العمليات", "Operations")) }
+                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java).putExtra("project_name", project)) },
+                            icon = { Text("⚙", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("کارگاه", "الموقع", "Site")) }
                         )
                     }
                 }
@@ -294,7 +276,7 @@ private fun SazehbanApp() {
                                     Text(language.text("مدیریت هوشمند ساخت‌وساز", "الإدارة الذكية للبناء", "Smart Construction Management"), color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
                                     Text(tr("بسم الله الرحمن الرحیم"), color = Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text(tr("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵"), color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
-                            Text(tr("نسخه ۲۵  |  گروه فنی و مهندسی رایکا با کمک ChatGPT"), color = Gold, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("نسخه ۰.۷.۰ | مدیریت یکپارچه پروژه"), color = Gold, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     TextButton(onClick = { language = language.next(); SazehbanLanguage.save(context, language) }) { Text(language.nativeName, color = Gold, fontWeight = FontWeight.Bold) }
@@ -354,12 +336,39 @@ private fun SazehbanApp() {
                                 Column(Modifier.padding(18.dp)) {
                                     Text(tr("دسترسی سریع"), fontWeight = FontWeight.Bold, color = Ink)
                                     Spacer(Modifier.height(12.dp))
-                                    Button(
-                                        onClick = { selectedTab = 2 },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = Teal)
-                                    ) { Text(tr("＋ ثبت هزینه جدید")) }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = { selectedTab = 2 },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Teal)
+                                        ) { Text(tr("＋ هزینه جدید")) }
+                                        OutlinedButton(
+                                            onClick = { context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", project)) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(14.dp)
+                                        ) { Text(tr("🧾 خرید و فاکتور")) }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { context.startActivity(Intent(context, FinanceActivity::class.java).putExtra("project_name", project)) },
+                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                                        ) { Text(tr("💰 حسابداری")) }
+                                        OutlinedButton(
+                                            onClick = { context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", project)) },
+                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                                        ) { Text(tr("📁 اسناد پروژه")) }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java).putExtra("project_name", project)) },
+                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                                        ) { Text(tr("⚙️ عملیات کارگاه")) }
+                                        OutlinedButton(
+                                            onClick = { context.startActivity(Intent(context, BuildingEstimatorActivity::class.java).putExtra("project_name", project)) },
+                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                                        ) { Text(tr("📐 متره و برآورد")) }
+                                    }
                                 }
                             }
                         }
@@ -559,7 +568,7 @@ private fun SazehbanApp() {
                                     Text(tr("درباره سازه‌بان"), fontWeight = FontWeight.Bold, color = Navy)
                                     Text(tr("تیم سازنده: گروه فنی و مهندسی رایکا"), color = Ink)
                                     Text(tr("با کمک هوش مصنوعی ChatGPT"), color = Ink)
-                                    Text(tr("نسخه ۲۵ | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران"), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text(tr("نسخه ۰.۷.۰ | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران"), color = Muted, style = MaterialTheme.typography.bodySmall)
                                     Text(tr("این فرم نمونه است و جایگزین بررسی و تنظیم حقوقی قرارداد متناسب با پروژه، قوانین کار، بیمه و مالیات نیست."), color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -622,7 +631,7 @@ private fun SazehbanApp() {
                     }
                     item {
                         Text(
-                            "نسخه ۲۵ آزمایشی: اطلاعات این نسخه روی همین گوشی ذخیره می‌شود. امکانات حسابداری پیشرفته هنوز در حال توسعه است.",
+                            "نسخه ۰.۷.۰ آزمایشی: اطلاعات این نسخه روی همین گوشی ذخیره می‌شود؛ همگام‌سازی ابری و چندسازمانی هنوز فعال نیست.",
                             color = Muted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -718,7 +727,7 @@ private fun printContract(context: Context, c: ContractorContract) {
         "h1{font-size:20pt;color:#071d35;text-align:center}h2{font-size:14pt;color:#0e756f;border-bottom:1px solid #bbb;padding-bottom:4px}" +
         "section{break-inside:avoid;margin:12px 0}.meta{text-align:center;color:#555}.sign{display:flex;gap:24px;margin-top:30px}.sign div{width:50%;border:1px solid #aaa;padding:12px;min-height:90px}" +
         ".footer{margin-top:24px;text-align:center;font-size:9pt;color:#777}</style></head><body>" +
-        "<h1>قرارداد پیمانکاری</h1><div class='meta'>سازه‌بان | نسخه ۲۵</div>" + body.toString() +
+        "<h1>قرارداد پیمانکاری</h1><div class='meta'>سازه‌بان | نسخه ۰.۷.۰</div>" + body.toString() +
         "<div class='footer'>فرم نمونه گروه فنی و مهندسی رایکا با کمک ChatGPT</div></body></html>"
     val webView = WebView(context)
     webView.settings.javaScriptEnabled = false
