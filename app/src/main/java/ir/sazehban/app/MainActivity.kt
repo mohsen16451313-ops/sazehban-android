@@ -251,10 +251,10 @@ private fun SazehbanApp() {
                             label = { Text(language.text("هزینه‌ها", "المصروفات", "Costs")) }
                         )
                         NavigationBarItem(
-                            selected = selectedTab == 4,
-                            onClick = { selectedTab = 4 },
-                            icon = { Text("☷", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("بیشتر", "المزيد", "More")) }
+                            selected = false,
+                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java).putExtra("project_name", project)) },
+                            icon = { Text("⚙", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("کارگاه", "الموقع", "Site")) }
                         )
                     }
                 }
