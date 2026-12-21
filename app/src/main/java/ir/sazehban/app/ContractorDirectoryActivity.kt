@@ -220,7 +220,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             (0 until a.length()).map{val o=a.getJSONObject(it);DirectoryContractor(
                 o.optString("id"),o.optString("name"),o.optString("trade"),o.optString("phone"),
                 o.optString("ibanHash"),o.optString("cardHash"),o.optString("accountHash"),
-                o.optString("ibanLast4"),o.optString("cardLast4"),o.optString("accountLast4"),o.optLong("createdAt")
+                o.optString("ibanLast4"),o.optString("cardLast4"),o.optString("accountLast4"),o.optLong("createdAt"),o.optString("personnelType","CRAFTSMAN")
             )}
         }.getOrDefault(emptyList())
         receipts=runCatching{
@@ -236,7 +236,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
         val a=JSONArray();items.forEach{c->a.put(JSONObject().put("id",c.id).put("name",c.name)
             .put("trade",c.trade).put("phone",c.phone).put("ibanHash",c.ibanHash).put("cardHash",c.cardHash)
             .put("accountHash",c.accountHash).put("ibanLast4",c.ibanLast4).put("cardLast4",c.cardLast4)
-            .put("accountLast4",c.accountLast4).put("createdAt",c.createdAt))}
+            .put("accountLast4",c.accountLast4).put("createdAt",c.createdAt).put("personnelType",c.personnelType))}
         prefs.edit().putString(contractorsKey,a.toString()).apply();contractors=items
         items.forEach{item->scope.launch{runCatching{persistContractor(item)}.onFailure{message="ثبت در پایگاه حسابداری انجام نشد: ${it.message}"}}}
     }
@@ -726,8 +726,8 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                 fun csv(v:String)="\"" + v.replace("\"","\"\"").replace("\r"," ").replace("\n"," ") + "\""
                                 fun row(vararg v:String)=v.joinToString(","){csv(it)}
                                 val rows=mutableListOf<String>()
-                                rows+=row("نوع رکورد","نام استادکار","تخصص","تماس","نوع شناسه بانکی","چهار رقم آخر","عنوان قرارداد","مبلغ ریال","تاریخ","وضعیت","شرح / پیگیری")
-                                rows+=row("مشخصات",chosen.name,chosen.trade,chosen.phone,"","","","","","","پروژه: "+project)
+                                rows+=row("نوع رکورد","نام همکار","نوع همکار","تخصص","تماس","نوع شناسه بانکی","چهار رقم آخر","عنوان قرارداد","مبلغ ریال","تاریخ","وضعیت","شرح / پیگیری")
+                                rows+=row("مشخصات",chosen.name,when(chosen.personnelType){"WORKER"->"کارگر";"COMPANY"->"شرکت";"SUPPLIER"->"تأمین‌کننده";"OTHER"->"سایر";else->"استادکار"},chosen.trade,chosen.phone,"","","","","","","پروژه: "+project)
                                 linkedBankAccounts.forEach{bank->rows+=row("شناسه بانکی",chosen.name,chosen.trade,chosen.phone,bank.identifierType,bank.last4,"","","",if(bank.verifiedByUser)"تأیید کاربر" else "تأییدنشده",bank.bankName.orEmpty())}
                                 linkedContracts.forEach{contract->rows+=row("قرارداد",chosen.name,chosen.trade,chosen.phone,"","",contract.title,contract.totalAmount.toString(),"",contract.status,contract.currency)}
                                 linkedPayments.forEach{payment->
