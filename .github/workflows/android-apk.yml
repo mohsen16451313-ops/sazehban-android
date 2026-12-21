@@ -12,6 +12,7 @@ on:
       - feature/offline-creative-engine-core-v1
       - feature/creative-engine-build-fix-v1
       - feature/creative-wav-stream-export-v1
+      - feature/real-ai-assistant-integration-v1
 permissions:
   contents: read
 concurrency:
