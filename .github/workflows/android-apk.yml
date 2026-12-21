@@ -14,6 +14,7 @@ on:
       - feature/creative-wav-stream-export-v1
       - feature/real-ai-assistant-integration-v1
       - feature/on-device-ai-core-v1
+# Every capability commit on this branch is built before release review.
 permissions:
   contents: read
 concurrency:
