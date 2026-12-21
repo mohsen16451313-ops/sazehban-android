@@ -56,7 +56,7 @@ data class OnDeviceAiProfile(
             }
             val warnings = buildList {
                 if (!is64Bit) add("دستگاه ABI شصت‌وچهاربیتی گزارش نکرده است.")
-                if (availableRamBytes < 1L * GIB) add("حافظه آزاد فعلی کمتر از ۱ گیگابایت است.")
+                if (memory.availMem < 1L * GIB) add("حافظه آزاد فعلی کمتر از ۱ گیگابایت است.")
                 if (freeStorage < 2L * GIB) add("فضای آزاد داخلی برای دریافت مدل‌های حجیم محدود است.")
                 if (!hasVulkan) add("قابلیت Vulkan گزارش نشده؛ شتاب‌دهی GPU تضمین نیست.")
                 add("وجود NPU و پشتیبانی مدل باید با backend واقعی جداگانه بررسی شود.")
