@@ -101,8 +101,8 @@ interface SyncOutboxDao {
 }
 
 @Database(
-    entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class],
-    version = 4,
+    entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class],
+    version = 5,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -173,6 +173,18 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS finance_contractor_bank_accounts (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, contractorId TEXT NOT NULL, identifierType TEXT NOT NULL, identifierDigest TEXT NOT NULL, last4 TEXT NOT NULL, bankName TEXT, accountHolder TEXT, verifiedByUser INTEGER NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_contractor_bank_accounts_organizationId_projectId_contractorId ON finance_contractor_bank_accounts(organizationId, projectId, contractorId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_contractor_bank_accounts_organizationId_projectId_identifierType_identifierDigest ON finance_contractor_bank_accounts(organizationId, projectId, identifierType, identifierDigest)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS finance_contractor_receipts (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, contractorId TEXT NOT NULL, contractId TEXT, paymentId TEXT, category TEXT NOT NULL, amountRial INTEGER NOT NULL, receiptDate INTEGER NOT NULL, description TEXT NOT NULL, attachmentPath TEXT NOT NULL, attachmentName TEXT NOT NULL, reviewState TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_contractor_receipts_organizationId_projectId_contractorId_createdAt ON finance_contractor_receipts(organizationId, projectId, contractorId, createdAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_contractor_receipts_organizationId_projectId_contractId ON finance_contractor_receipts(organizationId, projectId, contractId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_contractor_receipts_organizationId_projectId_reviewState ON finance_contractor_receipts(organizationId, projectId, reviewState)")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -181,7 +193,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { INSTANCE = it }
             }
     }
 }
