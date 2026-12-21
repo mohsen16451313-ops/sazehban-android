@@ -39,12 +39,16 @@ gradle assembleDebug
 - دفترکل دوطرفه کامل، OCR کامل، AI مستندمحور و موتور واقعی DWG/DXF و IFC/BIM تحویل‌شده محسوب نمی‌شوند.
 - CI جایگزین آزمون نصب به‌روزرسانی، حفظ داده و بازیابی روی دستگاه واقعی نیست.
 
-## اسناد الزام‌آور
+## اسناد جاری و الزام‌آور
 - `docs/PRODUCT_CHARTER_V2.md`: اساسنامه محصول و معیار Done
 - `docs/LOCAL_FIRST_ARCHITECTURE_V1.md`: معماری مستقل سه‌دستگاهی بدون سرور مرکزی اجباری
+- `docs/GOVERNANCE_SECURITY_MODEL_V2.md`: امنیت، هویت دستگاه، pairing و تأییدهای امضاشده
 - `docs/COMPETITIVE_BENCHMARK_V1.md`: بنچمارک و انتقال نقاط قوت محصولات مرجع
+- `docs/IMPLEMENTATION_BACKLOG_V3.md`: برنامه اجرایی اولویت‌بندی‌شده
 - `docs/RELEASE_QUALITY_GATES_V1.md`: دروازه‌های تست، انتشار و جلوگیری از دوباره‌کاری
 - `docs/AI_CAD_BIM_ESTIMATION_ROADMAP.md`: دامنه هوش مصنوعی، CAD/BIM و متره
 - `docs/PURCHASE_INSTALLMENT_ACCEPTANCE_TESTS.md`: آزمون‌های دفتر خرید و اقساط
+
+اسناد V1 و backlog V2 در صورت وجود، فقط آرشیوی هستند و نباید تصمیم‌های سرورمحور آن‌ها مبنای توسعه جدید قرار گیرد.
 
 هر انتشار باید به commit مشخص، نتیجه CI، artifact دقیق، SHA-256، تست نصب و فهرست محدودیت‌ها متصل باشد.
