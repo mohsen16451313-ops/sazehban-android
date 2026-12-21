@@ -258,6 +258,12 @@ private fun SazehbanApp() {
                         )
                         NavigationBarItem(
                             selected = false,
+                            onClick = { context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", project)) },
+                            icon = { Text("📁", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("اسناد", "المستندات", "Documents")) }
+                        )
+                        NavigationBarItem(
+                            selected = false,
                             onClick = { context.startActivity(Intent(context, FinanceActivity::class.java)) },
                             icon = { Text(tr("💰"), style = MaterialTheme.typography.titleLarge) },
                             label = { Text(language.text("مالی", "المالية", "Finance")) }
