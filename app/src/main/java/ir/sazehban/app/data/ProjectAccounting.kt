@@ -46,6 +46,19 @@ object AccountingNumber {
             }
         }.joinToString("")
 
+    fun parseMoneyMinor(input: String, currency: String): Long? = runCatching {
+        AccountingCurrency.validate(currency)
+        val normalized = normalize(input)
+        val pattern = if (currency == AccountingCurrency.USD)
+            Regex("(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,2})?")
+        else Regex("(?:0|[1-9][0-9]*)")
+        require(normalized.matches(pattern)) { "مبلغ نامعتبر است." }
+        val value = java.math.BigDecimal(normalized)
+        require(value.signum() >= 0)
+        if (currency == AccountingCurrency.USD) value.movePointRight(2).longValueExact()
+        else value.longValueExact()
+    }.getOrNull()
+
     fun parseQuantityMilli(input: String): Long? = runCatching {
         val normalized = normalize(input)
         require(normalized.matches(Regex("(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,3})?")))
