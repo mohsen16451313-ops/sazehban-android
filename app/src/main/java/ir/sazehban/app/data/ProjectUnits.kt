@@ -173,7 +173,12 @@ interface ProjectUnitsDao {
           SUM(CASE WHEN status = 'RESERVED' THEN 1 ELSE 0 END) AS reservedUnits,
           SUM(CASE WHEN status = 'SOLD' THEN 1 ELSE 0 END) AS soldUnits,
           SUM(CASE WHEN status = 'DELIVERED' THEN 1 ELSE 0 END) AS deliveredUnits,
-          COALESCE(SUM(CASE WHEN status IN ('SOLD', 'DELIVERED') THEN salePriceRial ELSE 0 END), 0) AS totalSalePriceRial
+          COALESCE(SUM(CASE WHEN status IN ('SOLD', 'DELIVERED') THEN salePriceRial ELSE 0 END), 0) AS totalSalePriceRial,
+          COALESCE((SELECT SUM(amountRial) FROM project_unit_sale_payments p
+            WHERE p.organizationId = :org AND p.projectId = :project AND p.status = 'RECEIVED'), 0) AS receivedRial,
+          MAX(0, COALESCE(SUM(CASE WHEN status IN ('SOLD', 'DELIVERED') THEN salePriceRial ELSE 0 END), 0) -
+            COALESCE((SELECT SUM(amountRial) FROM project_unit_sale_payments p
+              WHERE p.organizationId = :org AND p.projectId = :project AND p.status = 'RECEIVED'), 0)) AS outstandingRial
         FROM project_units
         WHERE organizationId = :org AND projectId = :project AND archived = 0
     """)
@@ -209,7 +214,7 @@ object ProjectUnitRules {
             require(!unit.buyerNameSnapshot.isNullOrBlank()) { "نام خریدار برای واحد فروخته‌شده الزامی است." }
             require(unit.salePriceRial != null && unit.salePriceRial >= 0) { "مبلغ معامله باید ثبت شود." }
             require(unit.saleDate != null) { "تاریخ فروش الزامی است." }
-            require(unit.transactionMethod in allowedTransactionMethods) { "روش معامله باید مشخص شود." }
+            require(unit.transactionMethod != null && unit.transactionMethod in allowedTransactionMethods) { "روش معامله باید مشخص شود." }
         }
         if (unit.status == "DELIVERED") {
             require(unit.actualHandoverDate != null) { "تاریخ واقعی تحویل الزامی است." }
