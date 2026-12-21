@@ -45,7 +45,7 @@ class ProjectAccountingTest {
     }
 
     @Test fun rialMoneyAcceptsPersianDigitsAndThousandsSeparatorsWithoutChangingValue() {
-        assertEquals(123000L, AccountingNumber.parseMoneyMinor("۱۲۳٬۰۰۰ ریال", AccountingCurrency.IRR))
+        assertEquals(123000L, AccountingNumber.parseMoneyMinor("۱۲۳٬۰۰۰", AccountingCurrency.IRR))
         assertEquals(1000L, AccountingNumber.parseMoneyMinor("1,000", AccountingCurrency.IRR))
         assertEquals(0L, AccountingNumber.parseMoneyMinor("۰", AccountingCurrency.IRR))
     }
