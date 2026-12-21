@@ -108,6 +108,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<PurchaseInvoiceEntity?>(null) }
     var schedules by remember { mutableStateOf<List<PurchasePaymentScheduleEntity>>(emptyList()) }
+    var paymentHistory by remember { mutableStateOf<List<PurchasePaymentEntity>>(emptyList()) }
     var nextPayment by remember { mutableStateOf("") }
     var reference by remember { mutableStateOf("") }
 
@@ -139,11 +140,13 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
             usdPaid = runCatching { dao.projectPaid(PURCHASE_ORG, projectId, AccountingCurrency.USD) }.getOrDefault(0L)
             usdDue = runCatching { dao.projectPayable(PURCHASE_ORG, projectId, AccountingCurrency.USD) }.getOrDefault(0L)
             sectionTotals = runCatching { dao.sections(PURCHASE_ORG, projectId).map { it.name to dao.sectionPurchases(PURCHASE_ORG, projectId, it.id, currency) } }.getOrDefault(emptyList())
-            selected?.let { schedules = runCatching { dao.paymentSchedule(PURCHASE_ORG, projectId, it.id) }.getOrDefault(emptyList()) }
+            selected?.let {
+                schedules = runCatching { dao.paymentSchedule(PURCHASE_ORG, projectId, it.id) }.getOrDefault(emptyList())
+                paymentHistory = runCatching { dao.paymentHistory(PURCHASE_ORG, projectId, it.id) }.getOrDefault(emptyList())
+            }
         }
     }
     LaunchedEffect(projectId) { refresh() }
-    LaunchedEffect(currency) { refresh() }
     LaunchedEffect(currency) { refresh() }
 
     val parsedLines = lineDrafts.map { line ->
@@ -251,6 +254,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         val now = System.currentTimeMillis()
                         val vendorId = UUID.randomUUID().toString()
                         val invoiceId = UUID.randomUUID().toString()
+                        val scheduleId = UUID.randomUUID().toString()
                         val sectionId = if (section.isBlank()) null else purchaseProjectId(projectId + ":section:" + section.trim().lowercase())
                         scope.launch {
                             val saved = runCatching {
@@ -271,11 +275,17 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                         PurchaseInvoiceLineEntity(UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, line.description.trim(), null, qty, line.unit.trim(), price, lineTotal, now)
                                     })
                                     dao.insertPaymentSchedule(listOf(PurchasePaymentScheduleEntity(
-                                        UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, total, paid, currency,
+                                        scheduleId, PURCHASE_ORG, projectId, invoiceId, total, paid, currency,
                                         method, terms.trim(), due, paidAt, null, null,
                                         if (paid == total && total > 0L) "PAID" else if (paid > 0L) "PARTIALLY_PAID" else "PLANNED",
                                         now, now
                                     )))
+                                    if (paid > 0L && paidAt != null) {
+                                        dao.insertPayment(PurchasePaymentEntity(
+                                            UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, scheduleId,
+                                            paid, currency, method, paidAt, null, null, "پرداخت اولیه هنگام ثبت فاکتور", now
+                                        ))
+                                    }
                                 }
                             }
                             if (saved.isSuccess) {
@@ -313,7 +323,10 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         Row {
                             TextButton(onClick = {
                                 selected = inv
-                                scope.launch { schedules = dao.paymentSchedule(PURCHASE_ORG, projectId, inv.id) }
+                                scope.launch {
+                                    schedules = dao.paymentSchedule(PURCHASE_ORG, projectId, inv.id)
+                                    paymentHistory = dao.paymentHistory(PURCHASE_ORG, projectId, inv.id)
+                                }
                             }) { Text(tr("جزئیات / پرداخت", "التفاصيل / الدفع", "Details / payment")) }
                             TextButton(onClick = {
                                 scope.launch {
@@ -337,6 +350,10 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     schedules.forEach { s ->
                         Text(s.paymentMethod + " • " + s.status + " • " + purchaseMoney(s.paidMinor, s.currency) + " / " + purchaseMoney(s.amountMinor, s.currency))
                     }
+                    Text(tr("تاریخچه پرداخت‌ها", "سجل الدفعات", "Payment history"), style = MaterialTheme.typography.titleSmall)
+                    paymentHistory.forEach { p ->
+                        Text(purchaseMoney(p.amountMinor, p.currency) + " • " + java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(p.paidAt)) + " • " + p.paymentMethod + (p.referenceNumber?.let { " • " + it } ?: ""))
+                    }
                     OutlinedTextField(nextPayment, { nextPayment = it }, label = { Text(tr("مبلغ پرداخت جدید", "مبلغ الدفعة الجديدة", "New payment amount")) }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ واقعی پرداخت", "تاريخ الدفع الفعلي", "Actual payment date")) }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(reference, { reference = it }, label = { Text(tr("شماره پیگیری / چک", "رقم التحويل / الشيك", "Transfer / cheque reference")) }, modifier = Modifier.fillMaxWidth())
@@ -349,10 +366,20 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         } else scope.launch {
                             val accumulated = schedule.paidMinor + amount
                             val state = if (accumulated == schedule.amountMinor) "PAID" else "PARTIALLY_PAID"
-                            val changed = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, schedule.paymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, System.currentTimeMillis())
+                            val changed = db.withTransaction {
+                                val updated = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, schedule.paymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, System.currentTimeMillis())
+                                if (updated == 1) {
+                                    dao.insertPayment(PurchasePaymentEntity(
+                                        UUID.randomUUID().toString(), PURCHASE_ORG, projectId, inv.id, schedule.id,
+                                        amount, inv.currency, schedule.paymentMethod, date, reference.ifBlank { null },
+                                        null, "ثبت پرداخت جدید", System.currentTimeMillis()
+                                    ))
+                                    val remaining = schedules.sumOf { it.amountMinor - it.paidMinor } - amount
+                                    dao.updateInvoiceStatus(inv.id, PURCHASE_ORG, projectId, if (remaining <= 0L) "PAID" else "PARTIALLY_PAID", System.currentTimeMillis())
+                                }
+                                updated
+                            }
                             if (changed == 1) {
-                                val remaining = schedules.sumOf { it.amountMinor - it.paidMinor } - amount
-                                dao.updateInvoiceStatus(inv.id, PURCHASE_ORG, projectId, if (remaining <= 0L) "PAID" else "PARTIALLY_PAID", System.currentTimeMillis())
                                 nextPayment = ""; reference = ""; message = tr("پرداخت ثبت شد.", "تم تسجيل الدفعة.", "Payment recorded.")
                                 refresh()
                             }

@@ -101,8 +101,8 @@ interface SyncOutboxDao {
 }
 
 @Database(
-    entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class],
-    version = 3,
+    entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class],
+    version = 4,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -163,6 +163,16 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+
+        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS purchase_payments (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, invoiceId TEXT NOT NULL, scheduleId TEXT NOT NULL, amountMinor INTEGER NOT NULL, currency TEXT NOT NULL, paymentMethod TEXT NOT NULL, paidAt INTEGER NOT NULL, referenceNumber TEXT, receiptPath TEXT, notes TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_payments_organizationId_projectId_invoiceId ON purchase_payments(organizationId, projectId, invoiceId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_payments_organizationId_projectId_scheduleId ON purchase_payments(organizationId, projectId, scheduleId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_payments_organizationId_projectId_paidAt ON purchase_payments(organizationId, projectId, paidAt)")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -171,7 +181,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { INSTANCE = it }
             }
     }
 }

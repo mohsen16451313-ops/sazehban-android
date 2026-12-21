@@ -148,6 +148,30 @@ data class PurchasePaymentScheduleEntity(
     val updatedAt: Long
 )
 
+@Entity(
+    tableName = "purchase_payments",
+    indices = [
+        Index(value = ["organizationId", "projectId", "invoiceId"]),
+        Index(value = ["organizationId", "projectId", "scheduleId"]),
+        Index(value = ["organizationId", "projectId", "paidAt"])
+    ]
+)
+data class PurchasePaymentEntity(
+    @PrimaryKey val id: String,
+    val organizationId: String,
+    val projectId: String,
+    val invoiceId: String,
+    val scheduleId: String,
+    val amountMinor: Long,
+    val currency: String,
+    val paymentMethod: String,
+    val paidAt: Long,
+    val referenceNumber: String?,
+    val receiptPath: String?,
+    val notes: String,
+    val createdAt: Long
+)
+
 @Dao
 interface ProjectAccountingDao {
     @Query("SELECT * FROM project_sections WHERE organizationId = :org AND projectId = :project AND archived = 0 ORDER BY sortOrder, name")
@@ -170,6 +194,12 @@ interface ProjectAccountingDao {
 
     @Query("SELECT * FROM purchase_payment_schedules WHERE organizationId = :org AND projectId = :project AND invoiceId = :invoice ORDER BY CASE WHEN dueDate IS NULL THEN 1 ELSE 0 END, dueDate")
     suspend fun paymentSchedule(org: String, project: String, invoice: String): List<PurchasePaymentScheduleEntity>
+
+    @Query("SELECT * FROM purchase_payments WHERE organizationId = :org AND projectId = :project AND invoiceId = :invoice ORDER BY paidAt DESC, createdAt DESC")
+    suspend fun paymentHistory(org: String, project: String, invoice: String): List<PurchasePaymentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPayment(item: PurchasePaymentEntity)
 
     @Query("SELECT COALESCE(SUM(totalMinor), 0) FROM purchase_invoices WHERE organizationId = :org AND projectId = :project AND currency = :currency AND status != 'VOID'")
     suspend fun projectPurchases(org: String, project: String, currency: String): Long
