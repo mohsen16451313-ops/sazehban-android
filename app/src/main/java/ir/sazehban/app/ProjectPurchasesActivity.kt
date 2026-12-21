@@ -466,10 +466,35 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                     val result = runCatching {
                                         db.withTransaction {
                                             val history = dao.paymentHistory(PURCHASE_ORG, projectId, invoiceToVoid.id)
-                                            if (history.isNotEmpty()) throw IllegalStateException("برای این فاکتور پرداخت ثبت شده است؛ لغو مستقیم مجاز نیست.")
-                                            val changed = dao.voidInvoice(invoiceToVoid.id, PURCHASE_ORG, projectId, voidReason.trim(), System.currentTimeMillis())
+                                            if (!canVoidPurchaseInvoice(invoiceToVoid.status, history.isNotEmpty(), voidReason)) {
+                                                throw IllegalStateException("فقط فاکتور پیش‌نویس یا تأییدنشده بدون پرداخت ثبت‌شده و با دلیل معتبر قابل لغو است.")
+                                            }
+                                            val now = System.currentTimeMillis()
+                                            val changed = dao.voidInvoice(invoiceToVoid.id, PURCHASE_ORG, projectId, voidReason.trim(), now)
                                             if (changed != 1) throw IllegalStateException("فاکتور تغییر نکرد؛ دوباره تلاش کنید.")
-                                            dao.cancelSchedulesForInvoice(invoiceToVoid.id, PURCHASE_ORG, projectId, System.currentTimeMillis())
+                                            dao.cancelSchedulesForInvoice(invoiceToVoid.id, PURCHASE_ORG, projectId, now)
+                                            // Local audit only: no authenticated user identity or server-side tamper protection exists yet.
+                                            db.finance().appendAudit(AuditLogEntity(
+                                                id = UUID.randomUUID().toString(),
+                                                organizationId = PURCHASE_ORG,
+                                                projectId = projectId,
+                                                actorId = "local-device-unverified",
+                                                actorRole = "LOCAL_ONLY",
+                                                action = "VOID",
+                                                entityType = "PURCHASE_INVOICE",
+                                                entityId = invoiceToVoid.id,
+                                                beforeJson = org.json.JSONObject()
+                                                    .put("status", invoiceToVoid.status)
+                                                    .put("totalMinor", invoiceToVoid.totalMinor)
+                                                    .put("currency", invoiceToVoid.currency)
+                                                    .toString(),
+                                                afterJson = org.json.JSONObject()
+                                                    .put("status", "VOID")
+                                                    .put("reason", voidReason.trim())
+                                                    .toString(),
+                                                reason = voidReason.trim(),
+                                                createdAt = now
+                                            ))
                                         }
                                     }
                                     message = if (result.isSuccess) tr(
