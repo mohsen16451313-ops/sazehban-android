@@ -93,6 +93,26 @@ private fun SazehbanApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
     var project by remember { mutableStateOf(prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه") }
+    var newProjectName by remember { mutableStateOf("") }
+    var projectMessage by remember { mutableStateOf("") }
+    val projects = remember {
+        mutableStateListOf<String>().apply {
+            try {
+                val saved = JSONArray(prefs.getString("projects_list", "[]") ?: "[]")
+                for (i in 0 until saved.length()) {
+                    val name = saved.optString(i).trim()
+                    if (name.isNotBlank() && !contains(name)) add(name)
+                }
+            } catch (_: Exception) { clear() }
+            val legacy = prefs.getString("project_name", "پروژه نمونه")?.trim().orEmpty()
+            if (legacy.isNotBlank() && !contains(legacy)) add(legacy)
+            if (isEmpty()) add("پروژه نمونه")
+        }
+    }
+    fun persistProjects() {
+        prefs.edit().putString("projects_list", JSONArray(projects).toString())
+            .putString("project_name", project).apply()
+    }
     var title by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
@@ -315,10 +335,49 @@ private fun SazehbanApp() {
                     if (selectedTab == 1) {
                         item {
                             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("پروژه جاری", fontWeight = FontWeight.Bold, color = Ink)
-                                    Text(project.ifBlank { "نام پروژه تعیین نشده" }, style = MaterialTheme.typography.titleMedium, color = Navy)
-                                    Text("در این نسخه، ثبت نام پروژه و نگهداری اطلاعات هزینه‌ها فعال است.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text("مدیریت و انتخاب پروژه‌ها", fontWeight = FontWeight.Bold, color = Navy, style = MaterialTheme.typography.titleLarge)
+                                    Text("پروژه فعال: $project", color = Teal, fontWeight = FontWeight.SemiBold)
+                                    OutlinedTextField(value = newProjectName, onValueChange = { newProjectName = it; projectMessage = "" },
+                                        label = { Text("نام پروژه جدید") }, placeholder = { Text("مثلاً ساختمان مسکونی آفتاب") },
+                                        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
+                                    Button(onClick = {
+                                        val name = newProjectName.trim()
+                                        when {
+                                            name.isBlank() -> projectMessage = "ابتدا نام پروژه را وارد کنید."
+                                            projects.any { it.equals(name, ignoreCase = true) } -> projectMessage = "این پروژه قبلاً ثبت شده است."
+                                            else -> {
+                                                projects.add(name)
+                                                project = name
+                                                persistProjects()
+                                                newProjectName = ""
+                                                projectMessage = "پروژه «$name» ذخیره و فعال شد."
+                                            }
+                                        }
+                                    }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Navy)) {
+                                        Text("＋ افزودن و ذخیره پروژه")
+                                    }
+                                    if (projectMessage.isNotBlank()) Text(projectMessage, color = Teal, style = MaterialTheme.typography.bodySmall)
+                                    Divider()
+                                    Text("فهرست پروژه‌های ذخیره‌شده (${projects.size})", fontWeight = FontWeight.Bold, color = Ink)
+                                    projects.forEach { savedProject ->
+                                        Card(colors = CardDefaults.cardColors(containerColor = if (savedProject == project) Color(0xFFE8F5F3) else Canvas),
+                                            shape = RoundedCornerShape(14.dp)) {
+                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Text(savedProject, fontWeight = FontWeight.SemiBold, color = Navy)
+                                                    if (savedProject == project) Text("پروژه فعال", color = Teal, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                                TextButton(onClick = {
+                                                    project = savedProject
+                                                    prefs.edit().putString("project_name", savedProject).apply()
+                                                    projectMessage = "پروژه «$savedProject» انتخاب شد."
+                                                }) { Text(if (savedProject == project) "فعال" else "انتخاب") }
+                                            }
+                                        }
+                                    }
+                                    Text("توجه: این تغییر، فهرست پروژه‌ها و انتخاب پروژه را ذخیره می‌کند؛ اتصال کامل تمام اسناد و ماژول‌ها به شناسه مستقل هر پروژه مرحله بعدی است.",
+                                        color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
