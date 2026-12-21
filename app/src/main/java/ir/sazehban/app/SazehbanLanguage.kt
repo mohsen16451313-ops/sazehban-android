@@ -162,7 +162,7 @@ private val translations: Map<String, Pair<String, String>> = mapOf(
     "مدیریت پروژه" to ("إدارة المشاريع" to "Project Management"),
     "ثبت و پیگیری هزینه‌ها" to ("تسجيل المصروفات ومتابعتها" to "Expense Tracking"),
     "قراردادهای پیمانکاران" to ("عقود المقاولين" to "Contractor Contracts"),
-    "نمای کلی" to ("نظرة عامة" to "Overview")
+    "نمای کلی" to ("نظرة عامة" to "Overview"),
     "توجه: این تغییر، فهرست پروژه‌ها و انتخاب پروژه را ذخیره می‌کند؛ اتصال کامل تمام اسناد و ماژول‌ها به شناسه مستقل هر پروژه مرحله بعدی است." to ("ملاحظة: يحفظ هذا التغيير قائمة المشاريع والاختيار؛ وسيتم ربط جميع المستندات والوحدات بمعرّف مستقل لكل مشروع في مرحلة لاحقة." to "Note: This saves the project list and selection; linking all documents and modules to unique project IDs is a later step."),
     "قراردادهای ذخیره‌شده (" to ("العقود المحفوظة (" to "Saved contracts ("),
     "شماره: " to ("الرقم: " to "Number: "),
@@ -212,7 +212,7 @@ private val translations: Map<String, Pair<String, String>> = mapOf(
     "Project: $project" to ("المشروع: $project" to "Project: $project"),
     "No." to ("رقم" to "No."),
     "Description" to ("الوصف" to "Description"),
-    "Amount (Toman)" to ("المبلغ (تومان)" to "Amount (Toman)")
+    "Amount (Toman)" to ("المبلغ (تومان)" to "Amount (Toman)"),
     "پروژه فعال: $project" to ("المشروع النشط: $project" to "Active project: $project"),
     "پروژه فعال: $activeProject" to ("المشروع النشط: $activeProject" to "Active project: $activeProject"),
     "فهرست پروژه‌های ذخیره‌شده (${projects.size})" to ("قائمة المشاريع المحفوظة (${projects.size})" to "Saved projects (${projects.size})"),
@@ -226,7 +226,7 @@ private val translations: Map<String, Pair<String, String>> = mapOf(
     "مبنای قیمت: دستی؛ به‌روزرسانی خودکار این قلم را تغییر نمی‌دهد." to ("مصدر السعر: يدوي؛ لن يغيّر التحديث التلقائي هذا البند." to "Price source: manual; automatic updates will not change this item."),
     "مبنای قیمت: منبع خودکار؛ در صورت دریافت قیمت جدید جایگزین می‌شود." to ("مصدر السعر: تلقائي؛ سيتم استبداله عند استلام سعر جديد." to "Price source: automatic; replaced when a new price is received."),
     "این نسخه هنوز متره دقیق تیرچه و فوم، لیستوفر میلگرد، آجر بر اساس سطح واقعی دیوار، سنگ نما و پنجره بر اساس ابعاد نقشه، و ریزمتره برق و مکانیک را انجام نمی‌دهد. برای آن‌ها نقشه معماری، سازه و تأسیسات لازم است. قیمت زنده نیز به شهر و منبع معتبر قیمت نیاز دارد." to ("لا تنفذ هذه النسخة بعد حصرًا دقيقًا للأعصاب والبلوكات وقائمة قص الحديد والطوب وفق المساحة الفعلية للجدران والحجر والواجهات والنوافذ وفق المخططات، ولا تفصيلاً دقيقاً للكهرباء والميكانيكا. تتطلب هذه الأعمال المخططات المعمارية والإنشائية ومخططات الخدمات. كما تتطلب الأسعار الحية مدينة ومصدراً موثوقاً." to "This version does not yet provide detailed joist and block takeoffs, rebar schedules, brick quantities from actual wall areas, facade stone and window quantities from drawings, or detailed electrical and mechanical takeoffs. These require architectural, structural and MEP drawings. Live prices also require a city and a reliable pricing source."),
-    "وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵" to ("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا | البقرة، ٢٧٥" to "God has permitted trade and forbidden usury | Al-Baqarah 2:275")
+    "وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵" to ("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا | البقرة، ٢٧٥" to "God has permitted trade and forbidden usury | Al-Baqarah 2:275"),
     "پروژه‌ها" to ("المشاريع" to "Projects"),
     "کارمندان" to ("الموظفون" to "Employees"),
     "حضور و غیاب" to ("الحضور والانصراف" to "Attendance"),
@@ -291,7 +291,7 @@ private val translations: Map<String, Pair<String, String>> = mapOf(
     "شاخص تجمیعی، نیازمند نقشه مکانیک." to ("مؤشر إجمالي يتطلب مخططات ميكانيكية." to "Aggregate indicator; mechanical drawings required."),
     "ضخامت و نوع کف‌سازی باید مشخص شود." to ("يجب تحديد سماكة ونوع الأرضيات." to "Flooring thickness and type must be specified."),
     "تقریب مساحت بام؛ جزئیات اجرایی لازم است." to ("تقدير لمساحة السطح؛ التفاصيل التنفيذية مطلوبة." to "Approximate roof area; execution details required."),
-    "تعداد واقعی از پلان معماری استخراج شود." to ("يُستخرج العدد الفعلي من المخطط المعماري." to "Actual count must be taken from architectural plans.")
+    "تعداد واقعی از پلان معماری استخراج شود." to ("يُستخرج العدد الفعلي من المخطط المعماري." to "Actual count must be taken from architectural plans."),
     "استادکاران و پرداخت" to ("العمال والمدفوعات" to "Tradespeople & payments"),
     "ثبت هزینه" to ("تسجيل مصروف" to "Record expense"),
     "تأیید هزینه‌ها" to ("اعتماد المصروفات" to "Expense approvals"),
