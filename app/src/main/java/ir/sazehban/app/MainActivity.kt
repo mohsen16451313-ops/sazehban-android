@@ -438,7 +438,7 @@ private fun SazehbanApp() {
                                                 error = "شرح و مبلغ معتبر را وارد کنید."
                                             } else {
                                                 expenses.add(0, Expense(title.trim(), value, project.trim().ifBlank { "بدون نام" }))
-                                                saveExpenses(prefs, expenses)
+                                                saveExpenses(prefs, expenses, project)
                                                 title = ""
                                                 amount = ""
                                                 error = ""
