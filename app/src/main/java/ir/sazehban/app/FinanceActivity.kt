@@ -39,24 +39,9 @@ private fun financeKey(base: String, project: String): String {
         android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
     return "${base}_project_${encoded}"
 }
-private fun financeDigits(s: String): Long {
-    val map = mapOf('۰' to '0','۱' to '1','۲' to '2','۳' to '3','۴' to '4','۵' to '5','۶' to '6','۷' to '7','۸' to '8','۹' to '9',
-        '٠' to '0','١' to '1','٢' to '2','٣' to '3','٤' to '4','٥' to '5','٦' to '6','٧' to '7','٨' to '8','٩' to '9')
-    return s.map { map[it] ?: it }.filter { it.isDigit() }.joinToString("").toLongOrNull() ?: 0L
-}
-private fun financeMoney(n: Long) = String.format(Locale.US, "%,d", n)
-private fun financeFormatInput(input: String): String {
-    val normalized = input.map { ch ->
-        when (ch) {
-            in '۰'..'۹' -> ('0'.code + ch.code - '۰'.code).toChar()
-            in '٠'..'٩' -> ('0'.code + ch.code - '٠'.code).toChar()
-            else -> ch
-        }
-    }.filter(Char::isDigit).take(15).joinToString("")
-    // Never insert grouping separators while the user is typing: that moves the cursor
-    // and can reorder trailing zeros on some Persian/Arabic keyboards.
-    return normalized
-}
+private fun financeDigits(s: String): Long = SazehbanNumber.parseRial(s) ?: 0L
+private fun financeMoney(n: Long) = SazehbanNumber.formatGrouped(n)
+private fun financeFormatInput(input: String): String = SazehbanNumber.normalizeForEntry(input, 15)
 private fun financeDate() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
 private fun financeProjectId(project: String): String = MessageDigest.getInstance("SHA-256")
     .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))

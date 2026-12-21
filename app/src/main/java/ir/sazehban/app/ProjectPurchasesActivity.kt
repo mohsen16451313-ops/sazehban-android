@@ -43,9 +43,7 @@ private fun purchaseProjectId(name: String): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(name.trim().lowercase(Locale.ROOT).toByteArray())
     return bytes.take(16).joinToString("") { "%02x".format(it) }
 }
-private fun purchaseDate(s: String): Long? = runCatching {
-    LocalDate.parse(s.trim(), DateTimeFormatter.ISO_LOCAL_DATE).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-}.getOrNull()
+private fun purchaseDate(s: String): Long? = SazehbanDate.toEpochMillis(s)
 private fun purchaseMinor(s: String, currency: String): Long? =
     AccountingNumber.parseMoneyMinor(s, currency)
 private fun purchaseMoney(n: Long, currency: String) =
@@ -141,7 +139,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var vendor by remember { mutableStateOf("") }
     var section by remember { mutableStateOf("") }
     var invoiceNo by remember { mutableStateOf("") }
-    var invoiceDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var invoiceDate by remember { mutableStateOf(SazehbanDate.today()) }
     var dueDate by remember { mutableStateOf("") }
     var lineDrafts by remember { mutableStateOf(listOf(PurchaseLineDraft())) }
     var discount by remember { mutableStateOf("0") }
@@ -151,7 +149,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var notes by remember { mutableStateOf("") }
     var method by remember { mutableStateOf("TRANSFER") }
     var initialPaid by remember { mutableStateOf("0") }
-    var paidDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var paidDate by remember { mutableStateOf(SazehbanDate.today()) }
     var attachment by remember { mutableStateOf<String?>(null) }
     var attachmentName by remember { mutableStateOf("") }
     var receiptAttachment by remember { mutableStateOf<String?>(null) }
@@ -176,7 +174,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var nextPayment by remember { mutableStateOf("") }
     var nextPaymentMethod by remember { mutableStateOf("TRANSFER") }
     var reference by remember { mutableStateOf("") }
-    var installmentDrafts by remember { mutableStateOf(listOf(PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(30).toString()))) }
+    var installmentDrafts by remember { mutableStateOf(listOf(PurchaseInstallmentDraft(dueDate = SazehbanDate.fromGregorian(LocalDate.now().plusDays(30)).toString()))) }
 
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
@@ -356,8 +354,8 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 OutlinedTextField(vendor, { vendor = it }, label = { Text(tr("نام فروشگاه / تأمین‌کننده", "اسم المتجر / المورد", "Store / supplier")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(section, { section = it }, label = { Text(tr("بخش پروژه", "قسم المشروع", "Project section")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(invoiceNo, { invoiceNo = it }, label = { Text(tr("شماره فاکتور", "رقم الفاتورة", "Invoice number")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(invoiceDate, { invoiceDate = it }, label = { Text(tr("تاریخ فاکتور YYYY-MM-DD", "تاريخ الفاتورة YYYY-MM-DD", "Invoice date YYYY-MM-DD")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(dueDate, { dueDate = it }, label = { Text(tr("تاریخ سررسید", "تاريخ الاستحقاق", "Due date")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(invoiceDate, { invoiceDate = it }, label = { Text(tr("تاریخ فاکتور شمسی (۱۴۰۵/۰۱/۰۱)", "تاريخ الفاتورة (هجري شمسي)", "Invoice date (YYYY-MM-DD or Jalali)")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(dueDate, { dueDate = it }, label = { Text(tr("تاریخ سررسید شمسی", "تاريخ الاستحقاق الشمسي", "Due date (Jalali or Gregorian)")) }, modifier = Modifier.fillMaxWidth())
                 Text(tr("ریز اقلام فاکتور", "تفاصيل بنود الفاتورة", "Invoice line items"), style = MaterialTheme.typography.titleSmall)
                 lineDrafts.forEachIndexed { index, line ->
                     Card {
@@ -388,15 +386,15 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(tr("قسط ", "القسط ", "Installment ") + (index + 1))
                             OutlinedTextField(installment.amount, { value -> installmentDrafts = installmentDrafts.toMutableList().also { it[index] = installment.copy(amount = value) } }, label = { Text(tr("مبلغ قسط", "مبلغ القسط", "Installment amount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(installment.dueDate, { value -> installmentDrafts = installmentDrafts.toMutableList().also { it[index] = installment.copy(dueDate = value) } }, label = { Text(tr("سررسید YYYY-MM-DD", "تاريخ الاستحقاق YYYY-MM-DD", "Due date YYYY-MM-DD")) }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(installment.dueDate, { value -> installmentDrafts = installmentDrafts.toMutableList().also { it[index] = installment.copy(dueDate = value) } }, label = { Text(tr("سررسید شمسی", "تاريخ الاستحقاق الشمسي", "Due date (Jalali or Gregorian)")) }, modifier = Modifier.fillMaxWidth())
                             if (installmentDrafts.size > 1) TextButton(onClick = { installmentDrafts = installmentDrafts.filterIndexed { i, _ -> i != index } }) { Text(tr("حذف قسط", "حذف القسط", "Remove installment")) }
                         }
                     }
                 }
-                OutlinedButton(onClick = { installmentDrafts = installmentDrafts + PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(60L * (installmentDrafts.size + 1)).toString()) }, modifier = Modifier.fillMaxWidth()) { Text(tr("＋ افزودن قسط", "＋ إضافة قسط", "＋ Add installment")) }
+                OutlinedButton(onClick = { installmentDrafts = installmentDrafts + PurchaseInstallmentDraft(dueDate = SazehbanDate.fromGregorian(LocalDate.now().plusDays(60L * (installmentDrafts.size + 1))).toString()) }, modifier = Modifier.fillMaxWidth()) { Text(tr("＋ افزودن قسط", "＋ إضافة قسط", "＋ Add installment")) }
                 OutlinedTextField(notes, { notes = it }, label = { Text(tr("توضیحات", "ملاحظات", "Notes")) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                 OutlinedTextField(initialPaid, { initialPaid = it }, label = { Text(tr("پرداخت انجام‌شده تا این لحظه", "المدفوع حتى الآن", "Paid so far")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ پرداخت", "تاريخ الدفع", "Payment date")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ پرداخت", "تاريخ الدفع", "Payment date (Jalali or Gregorian)")) }, modifier = Modifier.fillMaxWidth())
                 var expanded by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(method, {}, readOnly = true, label = { Text(tr("روش پرداخت", "طريقة الدفع", "Payment method")) }, modifier = Modifier.menuAnchor().fillMaxWidth())
@@ -471,7 +469,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                 message = tr("خرید ثبت اولیه شد و برای بررسی حسابدار/مدیر در همین دستگاه نگهداری می‌شود؛ هنوز هزینه قطعی یا پرداخت تأییدشده نیست.",
                                     "تم تسجيل الشراء مبدئياً وحفظه على هذا الجهاز لمراجعة المحاسب/المدير؛ لم يصبح مصروفاً نهائياً أو دفعة معتمدة.",
                                     "Purchase submitted locally for accountant/manager review; it is not yet a final expense or approved payment.")
-                                vendor = ""; invoiceNo = ""; lineDrafts = listOf(PurchaseLineDraft()); discount = "0"; tax = "0"; terms = ""; notes = ""; initialPaid = "0"; attachment = null; attachmentName = ""; receiptAttachment = null; receiptAttachmentName = ""; voiceTranscript = ""; installmentDrafts = listOf(PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(30).toString()))
+                                vendor = ""; invoiceNo = ""; lineDrafts = listOf(PurchaseLineDraft()); discount = "0"; tax = "0"; terms = ""; notes = ""; initialPaid = "0"; attachment = null; attachmentName = ""; receiptAttachment = null; receiptAttachmentName = ""; voiceTranscript = ""; installmentDrafts = listOf(PurchaseInstallmentDraft(dueDate = SazehbanDate.fromGregorian(LocalDate.now().plusDays(30)).toString()))
                                 refresh()
                             } else message = tr("ثبت ناموفق: ", "فشل التسجيل: ", "Save failed: ") + (saved.exceptionOrNull()?.message ?: "")
                         }
@@ -545,10 +543,10 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     }
                     Text(tr("تاریخچه پرداخت‌ها", "سجل الدفعات", "Payment history"), style = MaterialTheme.typography.titleSmall)
                     paymentHistory.forEach { p ->
-                        Text(purchaseMoney(p.amountMinor, p.currency) + " • " + java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(p.paidAt)) + " • " + p.paymentMethod + (p.referenceNumber?.let { " • " + it } ?: ""))
+                        Text(purchaseMoney(p.amountMinor, p.currency) + " • " + SazehbanDate.fromEpochMillis(p.paidAt) + " • " + p.paymentMethod + (p.referenceNumber?.let { " • " + it } ?: ""))
                     }
                     OutlinedTextField(nextPayment, { nextPayment = it }, label = { Text(tr("مبلغ پرداخت جدید", "مبلغ الدفعة الجديدة", "New payment amount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ واقعی پرداخت", "تاريخ الدفع الفعلي", "Actual payment date")) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ واقعی پرداخت (شمسی)", "تاريخ الدفع الفعلي", "Actual payment date")) }, modifier = Modifier.fillMaxWidth())
                     var paymentMethodExpanded by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(expanded = paymentMethodExpanded, onExpandedChange = { paymentMethodExpanded = it }) {
                         OutlinedTextField(nextPaymentMethod, {}, readOnly = true, label = { Text(tr("روش این پرداخت", "طريقة هذه الدفعة", "Method for this payment")) }, modifier = Modifier.menuAnchor().fillMaxWidth())
