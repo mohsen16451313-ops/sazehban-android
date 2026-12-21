@@ -53,6 +53,12 @@ class FinanceActivity : ComponentActivity() {
 @Composable
 private fun FinanceScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
+    val appLanguage = remember { SazehbanLanguage.load(context) }
+    val speechLocale = when (appLanguage) {
+        SazehbanLanguage.PERSIAN -> "fa-IR"
+        SazehbanLanguage.ARABIC -> "ar-SA"
+        SazehbanLanguage.ENGLISH -> "en-US"
+    }
     val project = remember { prefs.getString("project_name", "پروژه نمونه")?.takeIf { it.isNotBlank() } ?: "پروژه نمونه" }
     val contracts = remember { mutableStateListOf<FinContract>().apply {
         runCatching { val a=JSONArray(prefs.getString(financeKey("fin_contracts",project),"[]")); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(FinContract(o.optLong("id"),o.optString("name"),o.optString("trade"),o.optLong("total"))) } }
@@ -78,7 +84,9 @@ private fun FinanceScreen(context: Context) {
     var isListening by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     val speechRecognizer = remember(context) {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+        runCatching {
+            if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+        }.getOrNull()
     }
     fun applyVoiceText(spoken: String) {
         when (voiceTarget) {
@@ -97,22 +105,24 @@ private fun FinanceScreen(context: Context) {
             notice = "سرویس تشخیص گفتار روی این گوشی در دسترس نیست."
             return
         }
+        if (isListening) runCatching { recognizer.cancel() }
         voiceTarget = target
         voicePreview = ""
         isListening = true
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLocale)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, speechLocale)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            // Do not force offline mode: many devices do not have an installed offline model for this language.
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         }
         runCatching { recognizer.startListening(intent) }
             .onFailure {
                 isListening = false
-                notice = "شروع تشخیص گفتار ناموفق بود؛ مجوز میکروفون و سرویس گفتار گوشی را بررسی کنید."
+                voicePreview = ""
+                notice = "شروع تشخیص گفتار ناموفق بود؛ مجوز میکروفون، اینترنت و سرویس گفتار گوشی را بررسی کنید."
             }
     }
     val microphonePermissionLauncher = rememberLauncherForActivityResult(
@@ -154,6 +164,8 @@ private fun FinanceScreen(context: Context) {
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "سرویس گفتار به شبکه دسترسی ندارد؛ امکان آفلاین به سرویس گوشی وابسته است."
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "گفتاری تشخیص داده نشد؛ نزدیک‌تر و واضح‌تر صحبت کنید."
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "موتور گفتار مشغول است؛ چند لحظه بعد دوباره تلاش کنید."
+                    SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> "ارتباط با موتور تشخیص گفتار قطع شد؛ اتصال و سرویس گفتار گوشی را بررسی کنید."
+                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "زبان انتخاب‌شده توسط سرویس گفتار پشتیبانی نمی‌شود؛ زبان گفتار گوشی را بررسی کنید."
                     else -> "تشخیص گفتار ناموفق بود؛ دوباره تلاش کنید."
                 }
             }
@@ -212,7 +224,7 @@ private fun FinanceScreen(context: Context) {
                     Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)tr("انتخاب شد") else tr("ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
                 }}
                 }
-                if(selectedContract!=null){OutlinedTextField(payAmount,{payAmount=it},label={Text(tr("مبلغ این مرحله (تومان)"))},modifier=Modifier.fillMaxWidth());OutlinedTextField(payNote,{payNote=it},label={Text(tr("شرح / شماره رسید"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("paynote")}){Text(tr("🎙"))}});Button(onClick={notice="اجرای پرداخت از این نسخه محلی مجاز نیست؛ ابتدا باید درخواست پرداخت به سرور ارسال و دو تأیید مستقل ثبت شود."},modifier=Modifier.fillMaxWidth(),enabled=false){Text(tr("ثبت پرداخت — قفل امنیتی فعال"))}}
+                if(selectedContract!=null){OutlinedTextField(payAmount,{payAmount=it},label={Text(tr("مبلغ این مرحله (تومان)"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("pay")}){Text(if (isListening && voiceTarget == "pay") "■" else tr("🎙"))}});OutlinedTextField(payNote,{payNote=it},label={Text(tr("شرح / شماره رسید"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("paynote")}){Text(tr("🎙"))}});Button(onClick={notice="اجرای پرداخت از این نسخه محلی مجاز نیست؛ ابتدا باید درخواست پرداخت به سرور ارسال و دو تأیید مستقل ثبت شود."},modifier=Modifier.fillMaxWidth(),enabled=false){Text(tr("ثبت پرداخت — قفل امنیتی فعال"))}}
                 OutlinedTextField(search,{search=it},label={Text(tr("جست‌وجوی استادکار با نام"))},modifier=Modifier.fillMaxWidth())
                 Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium)
                 filteredPayments.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(p.name+" | "+financeMoney(p.amount)+" تومان");Text(p.date+" — "+p.note);TextButton(onClick={notice="حذف سابقه پرداخت فقط از مسیر سند اصلاحی و با تأیید مجاز انجام می‌شود."},enabled=false){Text(tr("حذف قفل است"))}}}}
@@ -220,10 +232,10 @@ private fun FinanceScreen(context: Context) {
             }
             1->{
                 Text(tr("ثبت هزینه توسط کارمند"),style=MaterialTheme.typography.titleMedium)
-                OutlinedTextField(employeeName,{employeeName=it},label={Text(tr("نام ثبت‌کننده"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("employee")}){Text(tr("🎙"))}})
-                OutlinedTextField(expenseTitle,{expenseTitle=it},label={Text(tr("شرح هزینه"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("title")}){Text(tr("🎙"))}})
-                OutlinedTextField(expenseAmount,{expenseAmount=it},label={Text(tr("مبلغ به تومان"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("amount")}){Text(tr("🎙"))}})
-                OutlinedTextField(expenseNote,{expenseNote=it},label={Text(tr("فروشنده، فاکتور یا توضیح"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("note")}){Text(tr("🎙"))}})
+                OutlinedTextField(employeeName,{employeeName=it},label={Text(tr("نام ثبت‌کننده"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("employee")}){Text(tr("🎙"))}})
+                OutlinedTextField(expenseTitle,{expenseTitle=it},label={Text(tr("شرح هزینه"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("title")}){Text(tr("🎙"))}})
+                OutlinedTextField(expenseAmount,{expenseAmount=it},label={Text(tr("مبلغ به تومان"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("amount")}){Text(tr("🎙"))}})
+                OutlinedTextField(expenseNote,{expenseNote=it},label={Text(tr("فروشنده، فاکتور یا توضیح"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("note")}){Text(tr("🎙"))}})
                 Text(tr("گفتار به متن تبدیل می‌شود؛ مبلغ و شرح را بازبینی کنید. هزینه تا تأیید نهایی قطعی نیست."),style=MaterialTheme.typography.bodySmall)
                 Button(onClick={val n=financeDigits(expenseAmount);if(employeeName.isBlank()||expenseTitle.isBlank()||n<=0)notice="نام، شرح و مبلغ معتبر لازم است." else{expenses.add(FinExpense(System.currentTimeMillis(),expenseTitle,n,employeeName,expenseNote,"در انتظار حسابدار","","",financeDate()));saveExpenses();expenseTitle="";expenseAmount="";expenseNote="";notice="هزینه برای بررسی حسابدار ارسال شد."}},modifier=Modifier.fillMaxWidth()){Text(tr("ارسال برای تأیید"))}
             }
