@@ -25,6 +25,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
+import ir.sazehban.app.data.FinanceContractorEntity
+import ir.sazehban.app.data.FinanceContractEntity
+import ir.sazehban.app.data.FinancePaymentEntity
+import ir.sazehban.app.data.SazehbanDatabase
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,6 +56,9 @@ private fun financeFormatInput(input: String): String {
     return normalized.toLongOrNull()?.let { String.format(Locale.US, "%,d", it) } ?: normalized
 }
 private fun financeDate() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+private fun financeProjectId(project: String): String = MessageDigest.getInstance("SHA-256")
+    .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+    .take(12).joinToString("") { "%02x".format(it) }
 
 private data class FinContract(val id: Long, val name: String, val trade: String, val total: Long)
 private data class FinPayment(val id: Long, val contractorId: Long, val name: String, val amount: Long, val note: String, val date: String)
@@ -63,6 +71,9 @@ class FinanceActivity : ComponentActivity() {
 @Composable
 private fun FinanceScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
+    val database = remember { SazehbanDatabase.get(context) }
+    val organizationId = "local-default-organization"
+    val roomProjectId = remember { financeProjectId(prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه") }
     val appLanguage = remember { SazehbanLanguage.load(context) }
     val speechLocale = when (appLanguage) {
         SazehbanLanguage.PERSIAN -> "fa-IR"
@@ -99,6 +110,55 @@ private fun FinanceScreen(context: Context) {
             expenses.clear(); expenses.addAll(converted.third)
             saveContracts(); savePayments(); saveExpenses()
             prefs.edit().putBoolean(rialMigrationKey, true).apply()
+        }
+    }
+
+    LaunchedEffect(roomProjectId, contracts.size, payments.size) {
+        val dao = database.finance()
+        contracts.forEach { legacy ->
+            val normalized = legacy.name.trim().lowercase(Locale.ROOT)
+            if (normalized.isNotBlank()) {
+                val matches = dao.contractorsByNormalizedName(organizationId, roomProjectId, normalized)
+                val contractor = matches.singleOrNull() ?: if (matches.isEmpty()) {
+                    FinanceContractorEntity(
+                        id = "legacy-contractor-${legacy.id}", organizationId = organizationId,
+                        projectId = roomProjectId, name = legacy.name.trim(), normalizedName = normalized,
+                        trade = legacy.trade, phone = null, createdAt = legacy.id,
+                        updatedAt = System.currentTimeMillis()
+                    ).also { runCatching { dao.insertContractor(it) } }
+                } else null
+                if (contractor != null) {
+                    dao.insertContractIfAbsent(FinanceContractEntity(
+                        id = "legacy-contract-${legacy.id}", organizationId = organizationId,
+                        projectId = roomProjectId, contractorId = contractor.id,
+                        title = legacy.trade.ifBlank { "قرارداد استادکار" }, totalAmount = legacy.total,
+                        currency = "IRR", status = "LEGACY_LOCAL", startDate = null, endDate = null,
+                        createdAt = legacy.id, updatedAt = System.currentTimeMillis()
+                    ))
+                }
+            }
+        }
+        payments.forEach { legacyPayment ->
+            val legacyContract = contracts.firstOrNull { it.id == legacyPayment.contractorId }
+            if (legacyContract != null) {
+                val matches = dao.contractorsByNormalizedName(
+                    organizationId, roomProjectId, legacyContract.name.trim().lowercase(Locale.ROOT)
+                )
+                val contractor = matches.singleOrNull()
+                if (contractor != null) {
+                    val contractId = "legacy-contract-${legacyContract.id}"
+                    val paidAt = runCatching {
+                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse(legacyPayment.date)?.time
+                    }.getOrNull() ?: legacyPayment.id
+                    dao.insertPaymentIfAbsent(FinancePaymentEntity(
+                        id = "legacy-payment-${legacyPayment.id}", organizationId = organizationId,
+                        projectId = roomProjectId, contractId = contractId, contractorId = contractor.id,
+                        amount = legacyPayment.amount, currency = "IRR", note = legacyPayment.note,
+                        receiptUri = null, approvalState = "LEGACY_LOCAL_UNVERIFIED",
+                        createdBy = "local-legacy-import", createdAt = paidAt, updatedAt = paidAt
+                    ))
+                }
+            }
         }
     }
 
