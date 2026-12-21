@@ -178,6 +178,14 @@ interface FinanceDao {
     @Query("SELECT * FROM finance_contractors WHERE organizationId = :org AND projectId = :project AND archived = 0 ORDER BY normalizedName")
     suspend fun contractors(org: String, project: String): List<FinanceContractorEntity>
 
+    /** Organization-wide local directory search; no bank/network lookup is performed. */
+    @Query("SELECT * FROM finance_contractors WHERE organizationId = :org AND archived = 0 ORDER BY normalizedName")
+    suspend fun allContractorsInOrganization(org: String): List<FinanceContractorEntity>
+
+    @Query("SELECT * FROM finance_contractor_bank_accounts WHERE organizationId = :org AND identifierType = :type AND identifierDigest = :digest")
+    suspend fun findBankIdentifierInOrganization(org: String, type: String, digest: String): List<FinanceContractorBankAccountEntity>
+
+
     @Query("SELECT * FROM finance_contractors WHERE organizationId = :org AND projectId = :project AND normalizedName LIKE '%' || :query || '%' AND archived = 0 ORDER BY normalizedName")
     suspend fun searchContractors(org: String, project: String, query: String): List<FinanceContractorEntity>
 
