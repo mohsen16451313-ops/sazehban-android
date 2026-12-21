@@ -66,8 +66,11 @@ interface LocalProjectDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(project: LocalProjectEntity)
 
-    @Query("UPDATE local_projects SET name = :name, updatedAt = :updatedAt WHERE id = :projectId")
-    suspend fun rename(projectId: String, name: String, updatedAt: Long): Int
+    @Query("SELECT * FROM local_projects WHERE id = :projectId AND organizationId = :organizationId LIMIT 1")
+    suspend fun findByIdForOrganization(projectId: String, organizationId: String): LocalProjectEntity?
+
+    @Query("UPDATE local_projects SET name = :name, updatedAt = :updatedAt WHERE id = :projectId AND organizationId = :organizationId AND archived = 0")
+    suspend fun renameForOrganization(projectId: String, organizationId: String, name: String, updatedAt: Long): Int
 }
 
 @Dao
@@ -124,6 +127,15 @@ class SazehbanLocalRepository(private val database: SazehbanDatabase) {
         database.projects().insert(LocalProjectEntity(projectId, organizationId, name.trim(), now, now))
     }
 
+    suspend fun renameProject(organizationId: String, projectId: String, newName: String): Boolean {
+        require(organizationId.isNotBlank() && projectId.isNotBlank() && newName.isNotBlank()) {
+            "شناسه سازمان، پروژه و نام جدید الزامی است."
+        }
+        return database.projects().renameForOrganization(
+            projectId, organizationId, newName.trim(), System.currentTimeMillis()
+        ) == 1
+    }
+
     suspend fun enqueueChange(
         organizationId: String,
         projectId: String?,
@@ -136,6 +148,12 @@ class SazehbanLocalRepository(private val database: SazehbanDatabase) {
     ) {
         require(organizationId.isNotBlank() && (projectId == null || projectId.isNotBlank())) {
             "شناسه سازمان یا پروژه نامعتبر است."
+        }
+        if (projectId != null) {
+            val ownedProject = database.projects().findByIdForOrganization(projectId, organizationId)
+            require(ownedProject != null && !ownedProject.archived) {
+                "پروژه وجود ندارد، بایگانی شده یا متعلق به این سازمان نیست."
+            }
         }
         require(entityType.isNotBlank() && entityId.isNotBlank() && payloadJson.isNotBlank()) {
             "اطلاعات تغییر ناقص است."
