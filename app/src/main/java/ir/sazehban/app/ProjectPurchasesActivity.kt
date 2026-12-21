@@ -405,29 +405,22 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                             message = tr("مبلغ، تاریخ یا مانده قابل پرداخت معتبر نیست.", "المبلغ أو التاريخ أو الرصيد غير صالح.", "Invalid amount, date or remaining balance.")
                         } else scope.launch {
                             val changed = db.withTransaction {
-                                var remainingToAllocate = amount
+                                val allocations = allocatePaymentAcrossInstallments(schedules, amount)
                                 var updatedCount = 0
-                                schedules.filter { it.status != "PAID" && it.status != "CANCELLED" }.forEach { schedule ->
-                                    if (remainingToAllocate > 0L) {
-                                        val balance = (schedule.amountMinor - schedule.paidMinor).coerceAtLeast(0L)
-                                        val allocation = minOf(remainingToAllocate, balance)
-                                        if (allocation > 0L) {
-                                            val accumulated = schedule.paidMinor + allocation
-                                            val state = if (accumulated == schedule.amountMinor) "PAID" else "PARTIALLY_PAID"
-                                            val now = System.currentTimeMillis()
-                                            val updated = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, nextPaymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, now)
-                                            if (updated != 1) throw IllegalStateException("به‌روزرسانی قسط ناموفق بود.")
-                                            dao.insertPayment(PurchasePaymentEntity(
-                                                UUID.randomUUID().toString(), PURCHASE_ORG, projectId, inv.id, schedule.id,
-                                                allocation, inv.currency, nextPaymentMethod, date, reference.ifBlank { null },
-                                                null, "ثبت پرداخت جدید", now
-                                            ))
-                                            remainingToAllocate -= allocation
-                                            updatedCount++
-                                        }
-                                    }
+                                allocations.forEach { allocation ->
+                                    val schedule = schedules.first { it.id == allocation.scheduleId }
+                                    val accumulated = schedule.paidMinor + allocation.amountMinor
+                                    val state = if (accumulated == schedule.amountMinor) "PAID" else "PARTIALLY_PAID"
+                                    val now = System.currentTimeMillis()
+                                    val updated = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, nextPaymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, now)
+                                    if (updated != 1) throw IllegalStateException("به‌روزرسانی قسط ناموفق بود.")
+                                    dao.insertPayment(PurchasePaymentEntity(
+                                        UUID.randomUUID().toString(), PURCHASE_ORG, projectId, inv.id, schedule.id,
+                                        allocation.amountMinor, inv.currency, nextPaymentMethod, date, reference.ifBlank { null },
+                                        null, "ثبت پرداخت جدید", now
+                                    ))
+                                    updatedCount++
                                 }
-                                if (remainingToAllocate != 0L) throw IllegalStateException("تخصیص کامل مبلغ پرداخت انجام نشد.")
                                 val remaining = outstanding - amount
                                 dao.updateInvoiceStatus(inv.id, PURCHASE_ORG, projectId, if (remaining <= 0L) "PAID" else "PARTIALLY_PAID", System.currentTimeMillis())
                                 updatedCount
