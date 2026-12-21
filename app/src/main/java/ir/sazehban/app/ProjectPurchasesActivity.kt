@@ -1,6 +1,10 @@
 package ir.sazehban.app
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
 import android.net.Uri
 import android.os.Bundle
 import android.content.ClipData
@@ -48,6 +52,60 @@ private fun purchaseMoney(n: Long, currency: String) =
     if (currency == AccountingCurrency.USD) "$" + String.format(Locale.US, "%,.2f", n / 100.0)
     else String.format(Locale.US, "%,d ریال", n)
 
+private data class PurchaseVoiceDraft(
+    val vendor: String = "",
+    val invoiceNumber: String = "",
+    val itemDescription: String = "",
+    val amount: String = "",
+    val paymentMethod: String? = null
+)
+
+/** Conservative voice extraction: only explicit phrases are mapped into financial fields. */
+private fun parsePurchaseVoiceTranscript(spoken: String): PurchaseVoiceDraft {
+    val invoiceNumber = Regex("""(?:شماره\s*فاکتور|فاکتور\s*(?:شماره\s*)?)\s*([0-9۰-۹٠-٩A-Za-z/-]+)""")
+        .find(spoken)?.groupValues?.get(1).orEmpty()
+    val vendor = Regex("""از\s+(?:فروشگاه\s+)?(.+?)(?=\s+(?:به\s+مبلغ|مبلغ|فاکتور|شماره)|$)""")
+        .find(spoken)?.groupValues?.get(1)?.trim().orEmpty()
+    val item = Regex("""(?:خریداری\s+کردم|خریدم|خرید)\s+(.+?)(?=\s+(?:از|به\s+مبلغ|مبلغ|فاکتور|شماره)|$)""")
+        .find(spoken)?.groupValues?.get(1)?.trim().orEmpty()
+    val amountMatch = Regex("""(?:به\s+)?(?:مبلغ|جمع)\s*[:：]?\s*([0-9۰-۹٠-٩][0-9۰-۹٠-٩,٬٫.]*)\s*(میلیارد|میلیون|هزار)?""")
+        .find(spoken)
+    val amount = amountMatch?.let { match ->
+        val digits = AccountingNumber.normalize(match.groupValues[1]).filter(Char::isDigit)
+        val multiplier = when (match.groupValues.getOrNull(2).orEmpty()) {
+            "میلیارد" -> 1_000_000_000L
+            "میلیون" -> 1_000_000L
+            "هزار" -> 1_000L
+            else -> 1L
+        }
+        runCatching { Math.multiplyExact(digits.toLong(), multiplier).toString() }.getOrNull()
+    }.orEmpty()
+    val method = when {
+        spoken.contains("چک") -> "CHEQUE"
+        spoken.contains("نقد") -> "CASH"
+        spoken.contains("کارت به کارت") -> "CARD"
+        spoken.contains("واریز") || spoken.contains("انتقال") -> "TRANSFER"
+        else -> null
+    }
+    return PurchaseVoiceDraft(vendor, invoiceNumber, item, amount, method)
+}
+
+private fun purchaseSpeechIntent(context: Context, language: SazehbanLanguage): Intent {
+    val locale = when (language) {
+        SazehbanLanguage.PERSIAN -> "fa-IR"
+        SazehbanLanguage.ARABIC -> "ar-SA"
+        SazehbanLanguage.ENGLISH -> "en-US"
+    }
+    return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        putExtra(RecognizerIntent.EXTRA_PROMPT, "شرح خرید، فروشگاه و مبلغ را بیان کنید")
+        putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+    }
+}
+
 class ProjectPurchasesActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +132,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     val scope = rememberCoroutineScope()
     val tr: (String, String, String) -> String = { fa, ar, en -> lang.text(fa, ar, en) }
 
+    var employeeName by remember { mutableStateOf("") }
     var vendor by remember { mutableStateOf("") }
     var section by remember { mutableStateOf("") }
     var invoiceNo by remember { mutableStateOf("") }
@@ -90,6 +149,10 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var paidDate by remember { mutableStateOf(LocalDate.now().toString()) }
     var attachment by remember { mutableStateOf<String?>(null) }
     var attachmentName by remember { mutableStateOf("") }
+    var receiptAttachment by remember { mutableStateOf<String?>(null) }
+    var receiptAttachmentName by remember { mutableStateOf("") }
+    var voiceTarget by remember { mutableStateOf("purchase") }
+    var voiceTranscript by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var invoices by remember { mutableStateOf<List<PurchaseInvoiceEntity>>(emptyList()) }
     var sectionTotals by remember { mutableStateOf<List<Pair<String, Long>>>(emptyList()) }
@@ -110,6 +173,60 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var reference by remember { mutableStateOf("") }
     var installmentDrafts by remember { mutableStateOf(listOf(PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(30).toString()))) }
 
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
+        if (spoken.isBlank()) {
+            message = tr("گفتاری دریافت نشد؛ دوباره تلاش کنید.", "لم يتم التقاط كلام؛ حاول مرة أخرى.", "No speech was recognized; try again.")
+        } else {
+            voiceTranscript = spoken
+            if (voiceTarget == "employee") {
+                employeeName = spoken
+                message = tr("نام ثبت‌کننده از گفتار دریافت شد؛ بازبینی کنید.", "تم التقاط اسم المسجل صوتياً؛ راجعه.", "Submitter name captured; please review.")
+            } else {
+                val parsed = parsePurchaseVoiceTranscript(spoken)
+                if (parsed.vendor.isNotBlank()) vendor = parsed.vendor
+                if (parsed.invoiceNumber.isNotBlank()) invoiceNo = parsed.invoiceNumber
+                if (parsed.itemDescription.isNotBlank() || parsed.amount.isNotBlank()) {
+                    val first = lineDrafts.firstOrNull() ?: PurchaseLineDraft()
+                    lineDrafts = listOf(first.copy(
+                        description = parsed.itemDescription.ifBlank { first.description.ifBlank { "خرید ثبت‌شده با صدا" } },
+                        quantity = "1",
+                        unit = "مجموع",
+                        unitPrice = parsed.amount.ifBlank { first.unitPrice }
+                    )) + lineDrafts.drop(1)
+                }
+                parsed.paymentMethod?.let { method = it }
+                notes = listOf(notes.trim(), "گفتار ثبت خرید: $spoken").filter { it.isNotBlank() }.joinToString("\n")
+                message = if (parsed.amount.isBlank()) {
+                    tr("متن دریافت شد؛ فروشگاه و شرح احتمالی وارد شد. مبلغ را با رقم وارد و همه فیلدها را بازبینی کنید.",
+                        "تم التقاط النص؛ راجع المتجر والوصف وأدخل المبلغ بالأرقام.",
+                        "Speech captured; review supplier and description, then enter the amount in digits.")
+                } else {
+                    tr("اطلاعات قابل تشخیص وارد شد؛ قبل از ذخیره مبلغ و شرح را حتماً بازبینی کنید.",
+                        "تم إدخال المعلومات القابلة للتعرف؛ راجع المبلغ والوصف قبل الحفظ.",
+                        "Recognized fields were filled; verify amount and description before saving.")
+                }
+            }
+        }
+    }
+    val microphonePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            runCatching { voiceLauncher.launch(purchaseSpeechIntent(context, lang)) }
+                .onFailure { message = tr("اجرای سرویس گفتار ممکن نیست؛ سرویس گفتار گوشی را بررسی کنید.", "تعذر تشغيل خدمة الصوت؛ تحقق من خدمة الهاتف.", "Speech service could not be started; check the phone's speech service.") }
+        } else {
+            message = tr("برای ثبت صوتی اجازه میکروفون لازم است.", "يلزم إذن الميكروفون للإدخال الصوتي.", "Microphone permission is required for voice entry.")
+        }
+    }
+    fun startVoice(target: String) {
+        voiceTarget = target
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            runCatching { voiceLauncher.launch(purchaseSpeechIntent(context, lang)) }
+                .onFailure { message = tr("سرویس تشخیص گفتار در دسترس نیست.", "خدمة التعرف على الكلام غير متاحة.", "Speech recognition is unavailable.") }
+        } else {
+            microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             val path = runCatching {
@@ -125,6 +242,24 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 attachmentName = path.substringAfterLast('/')
                 message = tr("فایل فاکتور در فضای خصوصی برنامه ذخیره شد.", "تم حفظ ملف الفاتورة في مساحة التطبيق الخاصة.", "Invoice file copied to app-private storage.")
             } else message = tr("ذخیره فایل ناموفق بود.", "فشل حفظ الملف.", "Could not store invoice file.")
+        }
+    }
+
+    val receiptFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val path = runCatching {
+                val dir = File(context.filesDir, "project-documents/" + projectId + "/receipts").apply { mkdirs() }
+                val mime = context.contentResolver.getType(uri).orEmpty()
+                val ext = if (mime.contains("pdf")) ".pdf" else if (mime.contains("png")) ".png" else ".jpg"
+                val target = File(dir, "receipt-" + UUID.randomUUID() + ext)
+                context.contentResolver.openInputStream(uri)!!.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+                target.relativeTo(context.filesDir).invariantSeparatorsPath
+            }.getOrNull()
+            if (path != null) {
+                receiptAttachment = path
+                receiptAttachmentName = path.substringAfterLast('/')
+                message = tr("رسید خرید در فضای خصوصی برنامه ذخیره شد.", "تم حفظ إيصال الشراء في مساحة التطبيق الخاصة.", "Purchase receipt saved in app-private storage.")
+            } else message = tr("ذخیره رسید ناموفق بود.", "فشل حفظ الإيصال.", "Could not store purchase receipt.")
         }
     }
 
@@ -179,6 +314,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         Divider()
                         Text(tr("خلاصه حساب خرید پروژه", "ملخص مشتريات المشروع", "Project purchase summary"), style = MaterialTheme.typography.titleMedium)
                         Text(tr("این ارقام فقط فاکتورهای خرید ثبت‌شده در این بخش را پوشش می‌دهند؛ هزینه‌های سایر بخش‌های مالی هنوز در این جمع ادغام نشده‌اند.", "تشمل هذه الأرقام فواتير الشراء المسجلة هنا فقط؛ ولم تُدمج مصروفات الوحدات المالية الأخرى بعد.", "These figures cover purchase invoices recorded here only; other finance-module expenses are not yet consolidated."), style = MaterialTheme.typography.bodySmall)
+                        Text(tr("ثبت‌های در انتظار بررسی: ", "السجلات بانتظار المراجعة: ", "Entries awaiting review: ") + invoices.count { it.status == "SUBMITTED" })
                         Text(tr("جمع خرید فاکتوری ریالی: ", "إجمالي فواتير الشراء بالريال: ", "Invoiced IRR purchases: ") + purchaseMoney(irrTotal, AccountingCurrency.IRR))
                         Text(tr("پرداخت‌شده ریالی: ", "المدفوع بالريال: ", "Paid IRR: ") + purchaseMoney(irrPaid, AccountingCurrency.IRR))
                         Text(tr("مانده فاکتورهای ریالی: ", "رصيد فواتير الريال: ", "Outstanding IRR invoices: ") + purchaseMoney(irrDue, AccountingCurrency.IRR))
@@ -195,6 +331,23 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
             }
             item {
                 Text(tr("ثبت فاکتور فروشگاه", "تسجيل فاتورة متجر", "Register store invoice"), style = MaterialTheme.typography.titleLarge)
+                OutlinedButton(onClick = { startVoice("purchase") }, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("🎙 ثبت سریع خرید با گفتار", "🎙 تسجيل الشراء صوتياً", "🎙 Quick voice purchase entry"))
+                }
+                Text(tr("مثال: «۲۰ کیسه سیمان از فروشگاه الف به مبلغ ۱۸ میلیون ریال خریدم». عدد مبلغ را واضح بگویید و نتیجه را بازبینی کنید.",
+                    "مثال: «اشتريت ٢٠ كيس إسمنت من متجر ألف بمبلغ ١٨ مليون ريال». راجع النتيجة قبل الحفظ.",
+                    "Example: “Bought 20 bags of cement from Store A for 18 million rials.” Review the result before saving."),
+                    style = MaterialTheme.typography.bodySmall)
+                if (voiceTranscript.isNotBlank()) {
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                            Text(tr("متن تشخیص‌داده‌شده", "النص المتعرف عليه", "Recognized speech"), style = MaterialTheme.typography.labelMedium)
+                            Text(voiceTranscript)
+                        }
+                    }
+                }
+                OutlinedTextField(employeeName, { employeeName = it }, label = { Text(tr("نام کارمند ثبت‌کننده", "اسم الموظف المسجل", "Employee / submitter name")) },
+                    modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { startVoice("employee") }) { Text("🎙") } })
                 OutlinedTextField(vendor, { vendor = it }, label = { Text(tr("نام فروشگاه / تأمین‌کننده", "اسم المتجر / المورد", "Store / supplier")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(section, { section = it }, label = { Text(tr("بخش پروژه", "قسم المشروع", "Project section")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(invoiceNo, { invoiceNo = it }, label = { Text(tr("شماره فاکتور", "رقم الفاتورة", "Invoice number")) }, modifier = Modifier.fillMaxWidth())
@@ -251,6 +404,9 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 OutlinedButton(onClick = { filePicker.launch(arrayOf("image/*", "application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (attachmentName.isBlank()) tr("افزودن اسکن یا PDF فاکتور", "إرفاق صورة ممسوحة أو PDF", "Attach scanned invoice / PDF") else attachmentName)
                 }
+                OutlinedButton(onClick = { receiptFilePicker.launch(arrayOf("image/*", "application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (receiptAttachmentName.isBlank()) tr("افزودن عکس یا PDF رسید خرید", "إرفاق صورة أو PDF لإيصال الشراء", "Attach purchase receipt image / PDF") else receiptAttachmentName)
+                }
                 Button(onClick = {
                     val issue = purchaseDate(invoiceDate)
                     val due = if (dueDate.isBlank()) null else purchaseDate(dueDate)
@@ -259,7 +415,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     val installmentAmounts = installmentDrafts.map { purchaseMinor(it.amount, currency) }
                     val installmentDates = installmentDrafts.map { purchaseDate(it.dueDate) }
                     val installmentTotal = installmentAmounts.filterNotNull().sum()
-                    if (vendor.isBlank() || invoiceNo.isBlank() || lineDrafts.isEmpty() || parsedLines.any { it.first.description.isBlank() || it.second <= 0L || it.third <= 0L } || issue == null ||
+                    if (employeeName.isBlank() || vendor.isBlank() || invoiceNo.isBlank() || lineDrafts.isEmpty() || parsedLines.any { it.first.description.isBlank() || it.second <= 0L || it.third <= 0L } || issue == null ||
                         (dueDate.isNotBlank() && due == null) || installmentDrafts.isEmpty() || installmentAmounts.any { it == null || it <= 0L } || installmentDates.any { it == null } || installmentTotal != total ||
                         discountMinor > subtotal + taxMinor || paid == null || paid > total || (paid > 0L && paidAt == null)
                     ) {
@@ -284,8 +440,8 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                         invoiceId, PURCHASE_ORG, projectId, sectionId, vendorId, vendor.trim(), invoiceNo.trim(),
                                         issue, due, subtotal, discountMinor, taxMinor, total, currency, terms.trim(), notes.trim(),
                                         if (attachment == null) "MANUAL" else if (attachment!!.endsWith(".pdf")) "SCAN_PDF" else "SCAN_IMAGE",
-                                        attachment, if (paid == total && total > 0L) "PAID" else if (paid > 0L) "PARTIALLY_PAID" else "APPROVED",
-                                        "local-user", now, now
+                                        attachment, "SUBMITTED",
+                                        employeeName.trim(), now, now
                                     ))
                                     dao.insertInvoiceLines(parsedLines.map { (line, qty, price) ->
                                         val lineTotal = java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact()
@@ -299,24 +455,18 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                         PurchasePaymentScheduleEntity(
                                             scheduleIds[index], PURCHASE_ORG, projectId, invoiceId, amount, allocated, currency,
                                             method, terms.trim(), installmentDates[index], if (allocated > 0L) paidAt else null, null, null,
-                                            if (allocated == amount) "PAID" else if (allocated > 0L) "PARTIALLY_PAID" else "PLANNED",
+                                            "PENDING_APPROVAL",
                                             now, now
-                                        )
+                                        ).copy(receiptPath = if (index == 0) receiptAttachment else null)
                                     }
                                     dao.insertPaymentSchedule(scheduleRows)
-                                    if (paid > 0L && paidAt != null) {
-                                        scheduleRows.filter { it.paidMinor > 0L }.forEach { row ->
-                                            dao.insertPayment(PurchasePaymentEntity(
-                                                UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, row.id,
-                                                row.paidMinor, currency, method, paidAt, null, null, "پرداخت اولیه هنگام ثبت فاکتور", now
-                                            ))
-                                        }
-                                    }
                                 }
                             }
                             if (saved.isSuccess) {
-                                message = tr("فاکتور و حساب پرداخت ثبت شد.", "تم تسجيل الفاتورة وحساب الدفع.", "Invoice and payable schedule saved.")
-                                vendor = ""; invoiceNo = ""; lineDrafts = listOf(PurchaseLineDraft()); discount = "0"; tax = "0"; terms = ""; notes = ""; initialPaid = "0"; attachment = null; attachmentName = ""; installmentDrafts = listOf(PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(30).toString()))
+                                message = tr("خرید ثبت اولیه شد و برای بررسی حسابدار/مدیر در همین دستگاه نگهداری می‌شود؛ هنوز هزینه قطعی یا پرداخت تأییدشده نیست.",
+                                    "تم تسجيل الشراء مبدئياً وحفظه على هذا الجهاز لمراجعة المحاسب/المدير؛ لم يصبح مصروفاً نهائياً أو دفعة معتمدة.",
+                                    "Purchase submitted locally for accountant/manager review; it is not yet a final expense or approved payment.")
+                                vendor = ""; invoiceNo = ""; lineDrafts = listOf(PurchaseLineDraft()); discount = "0"; tax = "0"; terms = ""; notes = ""; initialPaid = "0"; attachment = null; attachmentName = ""; receiptAttachment = null; receiptAttachmentName = ""; voiceTranscript = ""; installmentDrafts = listOf(PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(30).toString()))
                                 refresh()
                             } else message = tr("ثبت ناموفق: ", "فشل التسجيل: ", "Save failed: ") + (saved.exceptionOrNull()?.message ?: "")
                         }
@@ -340,12 +490,14 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     }
                 }
             }
-            items(invoices.filter { it.vendorNameSnapshot.contains(query, true) || it.invoiceNumber.contains(query, true) }) { inv ->
+            items(invoices.filter { it.vendorNameSnapshot.contains(query, true) || it.invoiceNumber.contains(query, true) || it.createdBy.contains(query, true) }) { inv ->
                 Card {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
                         Text(inv.vendorNameSnapshot, style = MaterialTheme.typography.titleMedium)
                         Text(tr("شماره: ", "الرقم: ", "No.: ") + inv.invoiceNumber)
                         Text(purchaseMoney(inv.totalMinor, inv.currency) + " • " + inv.status)
+                        Text(tr("ثبت‌کننده: ", "المسجل: ", "Submitted by: ") + inv.createdBy, style = MaterialTheme.typography.bodySmall)
+                        if (inv.status == "SUBMITTED") Text(tr("در انتظار بررسی؛ در جمع قطعی و پرداخت مجاز محاسبه نمی‌شود.", "بانتظار المراجعة؛ لا يدخل في الإجماليات النهائية ولا يسمح بالدفع.", "Awaiting review; excluded from finalized totals and payment actions."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                         Row {
                             TextButton(onClick = {
                                 selected = inv
@@ -368,7 +520,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                 Text(tr("لغو فاکتور", "إلغاء الفاتورة", "Void invoice"), color = MaterialTheme.colorScheme.error)
                             }
                         }
-                        if (inv.attachmentPath != null) Text(tr("پیوست خصوصی: ", "مرفق خاص: ", "Private attachment: ") + inv.attachmentPath.substringAfterLast('/'), style = MaterialTheme.typography.bodySmall)
+                        if (inv.attachmentPath != null) Text(tr("فاکتور پیوست: ", "الفاتورة المرفقة: ", "Invoice attachment: ") + inv.attachmentPath.substringAfterLast('/'), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -378,6 +530,13 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     Text(tr("ثبت پرداخت برای ", "تسجيل دفعة لـ ", "Record payment for ") + inv.invoiceNumber, style = MaterialTheme.typography.titleMedium)
                     schedules.forEach { s ->
                         Text(s.paymentMethod + " • " + s.status + " • " + purchaseMoney(s.paidMinor, s.currency) + " / " + purchaseMoney(s.amountMinor, s.currency))
+                        if (s.receiptPath != null) Text(tr("رسید پیوست: ", "الإيصال المرفق: ", "Receipt attachment: ") + s.receiptPath.substringAfterLast('/'), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (inv.status == "SUBMITTED") {
+                        Text(tr("این درخواست هنوز تأیید نشده است؛ ثبت پرداخت جدید تا بررسی مجاز نیست.",
+                            "لم تتم الموافقة على هذا الطلب بعد؛ لا يمكن تسجيل دفعة جديدة قبل المراجعة.",
+                            "This submission is not approved yet; new payments are locked until review."),
+                            color = MaterialTheme.colorScheme.tertiary)
                     }
                     Text(tr("تاریخچه پرداخت‌ها", "سجل الدفعات", "Payment history"), style = MaterialTheme.typography.titleSmall)
                     paymentHistory.forEach { p ->
@@ -395,7 +554,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         }
                     }
                     OutlinedTextField(reference, { reference = it }, label = { Text(tr("شماره پیگیری / چک", "رقم التحويل / الشيك", "Transfer / cheque reference")) }, modifier = Modifier.fillMaxWidth())
-                    Button(onClick = {
+                    Button(enabled = inv.status != "SUBMITTED", onClick = {
                         val amount = purchaseMinor(nextPayment, inv.currency)
                         val date = purchaseDate(paidDate)
                         val outstanding = schedules.sumOf { (it.amountMinor - it.paidMinor).coerceAtLeast(0L) }

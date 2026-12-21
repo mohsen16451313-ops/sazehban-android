@@ -73,7 +73,7 @@ object AccountingNumber {
  * and a non-empty reason. This is a client-side integrity guard, not server authorization.
  */
 internal fun canVoidPurchaseInvoice(currentStatus: String, hasRecordedPayments: Boolean, reason: String): Boolean =
-    currentStatus in setOf("DRAFT", "APPROVED") && !hasRecordedPayments && reason.isNotBlank()
+    currentStatus in setOf("DRAFT", "SUBMITTED", "APPROVED") && !hasRecordedPayments && reason.isNotBlank()
 
 @Entity(
     tableName = "project_sections",
@@ -252,16 +252,16 @@ interface ProjectAccountingDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPayment(item: PurchasePaymentEntity)
 
-    @Query("SELECT COALESCE(SUM(totalMinor), 0) FROM purchase_invoices WHERE organizationId = :org AND projectId = :project AND currency = :currency AND status != 'VOID'")
+    @Query("SELECT COALESCE(SUM(totalMinor), 0) FROM purchase_invoices WHERE organizationId = :org AND projectId = :project AND currency = :currency AND status IN ('APPROVED', 'PARTIALLY_PAID', 'PAID')")
     suspend fun projectPurchases(org: String, project: String, currency: String): Long
 
-    @Query("SELECT COALESCE(SUM(totalMinor), 0) FROM purchase_invoices WHERE organizationId = :org AND projectId = :project AND sectionId = :section AND currency = :currency AND status != 'VOID'")
+    @Query("SELECT COALESCE(SUM(totalMinor), 0) FROM purchase_invoices WHERE organizationId = :org AND projectId = :project AND sectionId = :section AND currency = :currency AND status IN ('APPROVED', 'PARTIALLY_PAID', 'PAID')")
     suspend fun sectionPurchases(org: String, project: String, section: String, currency: String): Long
 
-    @Query("SELECT COALESCE(SUM(paidMinor), 0) FROM purchase_payment_schedules WHERE organizationId = :org AND projectId = :project AND currency = :currency AND status != 'CANCELLED'")
+    @Query("SELECT COALESCE(SUM(paidMinor), 0) FROM purchase_payment_schedules WHERE organizationId = :org AND projectId = :project AND currency = :currency AND status IN ('PAID', 'PARTIALLY_PAID')")
     suspend fun projectPaid(org: String, project: String, currency: String): Long
 
-    @Query("SELECT COALESCE(SUM(amountMinor - paidMinor), 0) FROM purchase_payment_schedules WHERE organizationId = :org AND projectId = :project AND currency = :currency AND status != 'CANCELLED'")
+    @Query("SELECT COALESCE(SUM(amountMinor - paidMinor), 0) FROM purchase_payment_schedules WHERE organizationId = :org AND projectId = :project AND currency = :currency AND status IN ('PLANNED', 'PARTIALLY_PAID', 'OVERDUE')")
     suspend fun projectPayable(org: String, project: String, currency: String): Long
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
