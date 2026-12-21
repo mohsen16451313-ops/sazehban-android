@@ -78,7 +78,7 @@ jobs:
           fi
 
           ACTUAL_FINGERPRINT="$(awk -F': ' '/SHA256:/{print $2; exit}' "$KEYTOOL_LOG" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
-          EXPECTED_FINGERPRINT="FAEC30890E778A36AB03FD001D96C3C387AB6B087E47D7F304D087ACB891D67367"
+          EXPECTED_FINGERPRINT="FAEC30890E778A36AB03FD001D96C387AB6B087E47D7F304D087ACB891D67367"
 
           if [[ -z "$ACTUAL_FINGERPRINT" ]]; then
             echo "::error::Keystore opened, but its SHA-256 certificate fingerprint could not be read."
