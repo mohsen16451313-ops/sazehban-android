@@ -72,17 +72,17 @@ interface LocalProjectDao {
 
 @Dao
 interface SyncOutboxDao {
-    @Query("SELECT * FROM sync_outbox WHERE state = 'PENDING' ORDER BY createdAt ASC LIMIT :limit")
-    suspend fun pending(limit: Int = 100): List<SyncOutboxEntity>
+    @Query("SELECT * FROM sync_outbox WHERE organizationId = :organizationId AND state = 'PENDING' ORDER BY createdAt ASC LIMIT :limit")
+    suspend fun pendingForOrganization(organizationId: String, limit: Int = 100): List<SyncOutboxEntity>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun enqueue(item: SyncOutboxEntity)
 
-    @Query("UPDATE sync_outbox SET state = :state, attempts = attempts + :attemptDelta, lastError = :error WHERE id = :id")
-    suspend fun updateState(id: String, state: String, attemptDelta: Int = 0, error: String? = null): Int
+    @Query("UPDATE sync_outbox SET state = :state, attempts = attempts + :attemptDelta, lastError = :error WHERE id = :id AND organizationId = :organizationId")
+    suspend fun updateStateForOrganization(id: String, organizationId: String, state: String, attemptDelta: Int = 0, error: String? = null): Int
 
-    @Query("SELECT COUNT(*) FROM sync_outbox WHERE state IN ('PENDING', 'SENDING', 'FAILED', 'CONFLICT')")
-    suspend fun outstandingCount(): Int
+    @Query("SELECT COUNT(*) FROM sync_outbox WHERE organizationId = :organizationId AND state IN ('PENDING', 'SENDING', 'FAILED', 'CONFLICT')")
+    suspend fun outstandingCount(organizationId: String): Int
 }
 
 @Database(
@@ -105,5 +105,84 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     "sazehban-local.db"
                 ).build().also { INSTANCE = it }
             }
+    }
+}
+
+
+/** Organization-scoped local persistence boundary; server authorization remains mandatory. */
+class SazehbanLocalRepository(private val database: SazehbanDatabase) {
+    suspend fun activeProjects(organizationId: String): List<LocalProjectEntity> {
+        require(organizationId.isNotBlank()) { "شناسه سازمان الزامی است." }
+        return database.projects().activeProjects(organizationId)
+    }
+
+    suspend fun createProject(organizationId: String, projectId: String, name: String) {
+        require(organizationId.isNotBlank() && projectId.isNotBlank() && name.isNotBlank()) {
+            "شناسه سازمان، شناسه پروژه و نام پروژه الزامی است."
+        }
+        val now = System.currentTimeMillis()
+        database.projects().insert(LocalProjectEntity(projectId, organizationId, name.trim(), now, now))
+    }
+
+    suspend fun enqueueChange(
+        organizationId: String,
+        projectId: String?,
+        entityType: String,
+        entityId: String,
+        operation: String,
+        payloadJson: String,
+        baseVersion: Long? = null,
+        idempotencyKey: String = java.util.UUID.randomUUID().toString()
+    ) {
+        require(organizationId.isNotBlank() && (projectId == null || projectId.isNotBlank())) {
+            "شناسه سازمان یا پروژه نامعتبر است."
+        }
+        require(entityType.isNotBlank() && entityId.isNotBlank() && payloadJson.isNotBlank()) {
+            "اطلاعات تغییر ناقص است."
+        }
+        require(operation in setOf("CREATE", "UPDATE", "DELETE")) { "عملیات نامعتبر است." }
+        require(idempotencyKey.isNotBlank()) { "کلید جلوگیری از ثبت تکراری الزامی است." }
+        database.outbox().enqueue(SyncOutboxEntity(
+            id = java.util.UUID.randomUUID().toString(),
+            organizationId = organizationId,
+            projectId = projectId,
+            entityType = entityType,
+            entityId = entityId,
+            operation = operation,
+            payloadJson = payloadJson,
+            baseVersion = baseVersion,
+            idempotencyKey = idempotencyKey,
+            createdAt = System.currentTimeMillis()
+        ))
+    }
+
+    suspend fun pendingChanges(organizationId: String, limit: Int = 100): List<SyncOutboxEntity> {
+        require(organizationId.isNotBlank()) { "شناسه سازمان الزامی است." }
+        require(limit in 1..500) { "محدوده تعداد نامعتبر است." }
+        return database.outbox().pendingForOrganization(organizationId, limit)
+    }
+
+    suspend fun markChange(
+        organizationId: String,
+        changeId: String,
+        state: String,
+        attemptDelta: Int = 0,
+        error: String? = null
+    ): Boolean {
+        require(organizationId.isNotBlank() && changeId.isNotBlank()) { "شناسه‌ها الزامی است." }
+        require(state in setOf(
+            SyncOutboxEntity.STATE_PENDING, SyncOutboxEntity.STATE_SENDING,
+            SyncOutboxEntity.STATE_SYNCED, SyncOutboxEntity.STATE_CONFLICT,
+            SyncOutboxEntity.STATE_FAILED
+        )) { "وضعیت همگام‌سازی نامعتبر است." }
+        require(attemptDelta >= 0) { "تعداد تلاش نامعتبر است." }
+        return database.outbox().updateStateForOrganization(
+            changeId, organizationId, state, attemptDelta, error
+        ) == 1
+    }
+
+    suspend fun outstandingChanges(organizationId: String): Int {
+        require(organizationId.isNotBlank()) { "شناسه سازمان الزامی است." }
+        return database.outbox().outstandingCount(organizationId)
     }
 }
