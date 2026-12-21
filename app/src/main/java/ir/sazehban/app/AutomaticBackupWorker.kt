@@ -23,6 +23,23 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
             listOf("contractor_contracts", "ops_projects", "ops_employees", "ops_attendance", "ops_checks").forEach { key ->
                 payload.put(key, prefs.getString(key, "[]") ?: "[]")
             }
+
+            // Preserve project-scoped records as well. FinanceActivity stores these under
+            // keys such as fin_payments_project_<base64-project-name>; the legacy backup
+            // above did not include them, which could silently omit the newest financial data.
+            val projectScoped = JSONObject()
+            prefs.all.toSortedMap().forEach { (key, value) ->
+                val isProjectScopedBusinessData =
+                    key.contains("_project_") &&
+                    (key.startsWith("fin_") || key.startsWith("expenses") ||
+                        key.startsWith("contractor_contracts") || key.startsWith("ops_"))
+                if (isProjectScopedBusinessData && value is String) {
+                    projectScoped.put(key, value)
+                }
+            }
+            payload.put("projectScopedData", projectScoped)
+            payload.put("backupSchemaVersion", 2)
+
             val dir = File(applicationContext.filesDir, "automatic-backups")
             if (!dir.exists() && !dir.mkdirs()) return Result.retry()
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
