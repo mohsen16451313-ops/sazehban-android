@@ -18,6 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
+  # Keep push and PR checks independent so neither cancels the other's release validation.
   group: sazehban-android-build-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
