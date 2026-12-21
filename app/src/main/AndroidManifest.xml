@@ -18,6 +18,9 @@
             android:name=".FinanceActivity"
             android:exported="false" />
         <activity
+            android:name=".ContractorDirectoryActivity"
+            android:exported="false" />
+        <activity
             android:name=".ProjectPurchasesActivity"
             android:exported="false" />
         <provider
