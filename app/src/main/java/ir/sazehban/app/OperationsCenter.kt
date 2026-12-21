@@ -33,6 +33,11 @@ private data class OpsEmployee(
 private data class OpsAttendance(val employeeId: Long, val employeeName: String, val date: String, val inAt: Long, val outAt: Long)
 private data class OpsCheck(val id: Long, val number: String, val bank: String, val amount: Long, val dueDate: String, val kind: String, val party: String, val settled: Boolean)
 
+private fun opsScopedKey(base: String, project: String): String {
+    val encoded = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+    return "${base}_project_$encoded"
+}
+
 private fun opsToday(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 private fun opsMoney(s: String): Long {
     val normalized = s.map { ch ->
@@ -63,22 +68,23 @@ class OperationsActivity : ComponentActivity() {
 @Composable
 private fun OperationsCenter(context: Context) {
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
+    val activeProject = remember { prefs.getString("project_name", "پروژه نمونه")?.takeIf { it.isNotBlank() } ?: "پروژه نمونه" }
     val projects = remember { mutableStateListOf<OpsProject>().apply {
         try { val a=JSONArray(prefs.getString("ops_projects","[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsProject(o.optLong("id"),o.optString("name"),o.optString("address"),o.optLong("budget")))}} catch(_:Exception){clear()}
     } }
     val employees = remember { mutableStateListOf<OpsEmployee>().apply {
-        try { val a=JSONArray(prefs.getString("ops_employees","[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsEmployee(o.optLong("id"),o.optString("name"),o.optString("phone"),o.optString("role"),o.optString("project"),o.optString("payType","ماهانه"),o.optLong("basePay"),o.optInt("expectedDays",26),o.optInt("dailyHours",8),o.optDouble("overtimeFactor",1.4)))}} catch(_:Exception){clear()}
+        try { val a=JSONArray(prefs.getString(opsScopedKey("ops_employees", activeProject), prefs.getString("ops_employees", "[]")) ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsEmployee(o.optLong("id"),o.optString("name"),o.optString("phone"),o.optString("role"),o.optString("project"),o.optString("payType","ماهانه"),o.optLong("basePay"),o.optInt("expectedDays",26),o.optInt("dailyHours",8),o.optDouble("overtimeFactor",1.4)))}} catch(_:Exception){clear()}
     } }
     val attendance = remember { mutableStateListOf<OpsAttendance>().apply {
-        try { val a=JSONArray(prefs.getString("ops_attendance","[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsAttendance(o.optLong("employeeId"),o.optString("employeeName"),o.optString("date"),o.optLong("inAt"),o.optLong("outAt")))}} catch(_:Exception){clear()}
+        try { val a=JSONArray(prefs.getString(opsScopedKey("ops_attendance", activeProject), prefs.getString("ops_attendance", "[]")) ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsAttendance(o.optLong("employeeId"),o.optString("employeeName"),o.optString("date"),o.optLong("inAt"),o.optLong("outAt")))}} catch(_:Exception){clear()}
     } }
     val checks = remember { mutableStateListOf<OpsCheck>().apply {
-        try { val a=JSONArray(prefs.getString("ops_checks","[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsCheck(o.optLong("id"),o.optString("number"),o.optString("bank"),o.optLong("amount"),o.optString("dueDate"),o.optString("kind"),o.optString("party"),o.optBoolean("settled")))}} catch(_:Exception){clear()}
+        try { val a=JSONArray(prefs.getString(opsScopedKey("ops_checks", activeProject), prefs.getString("ops_checks", "[]")) ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsCheck(o.optLong("id"),o.optString("number"),o.optString("bank"),o.optLong("amount"),o.optString("dueDate"),o.optString("kind"),o.optString("party"),o.optBoolean("settled")))}} catch(_:Exception){clear()}
     } }
     fun saveProjects(){val a=JSONArray();projects.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("address",it.address).put("budget",it.budget))};prefs.edit().putString("ops_projects",a.toString()).apply()}
-    fun saveEmployees(){val a=JSONArray();employees.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("phone",it.phone).put("role",it.role).put("project",it.project).put("payType",it.payType).put("basePay",it.basePay).put("expectedDays",it.expectedDays).put("dailyHours",it.dailyHours).put("overtimeFactor",it.overtimeFactor))};prefs.edit().putString("ops_employees",a.toString()).apply()}
-    fun saveAttendance(){val a=JSONArray();attendance.forEach{a.put(JSONObject().put("employeeId",it.employeeId).put("employeeName",it.employeeName).put("date",it.date).put("inAt",it.inAt).put("outAt",it.outAt))};prefs.edit().putString("ops_attendance",a.toString()).apply()}
-    fun saveChecks(){val a=JSONArray();checks.forEach{a.put(JSONObject().put("id",it.id).put("number",it.number).put("bank",it.bank).put("amount",it.amount).put("dueDate",it.dueDate).put("kind",it.kind).put("party",it.party).put("settled",it.settled))};prefs.edit().putString("ops_checks",a.toString()).apply()}
+    fun saveEmployees(){val a=JSONArray();employees.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("phone",it.phone).put("role",it.role).put("project",it.project).put("payType",it.payType).put("basePay",it.basePay).put("expectedDays",it.expectedDays).put("dailyHours",it.dailyHours).put("overtimeFactor",it.overtimeFactor))};prefs.edit().putString(opsScopedKey("ops_employees", activeProject),a.toString()).apply()}
+    fun saveAttendance(){val a=JSONArray();attendance.forEach{a.put(JSONObject().put("employeeId",it.employeeId).put("employeeName",it.employeeName).put("date",it.date).put("inAt",it.inAt).put("outAt",it.outAt))};prefs.edit().putString(opsScopedKey("ops_attendance", activeProject),a.toString()).apply()}
+    fun saveChecks(){val a=JSONArray();checks.forEach{a.put(JSONObject().put("id",it.id).put("number",it.number).put("bank",it.bank).put("amount",it.amount).put("dueDate",it.dueDate).put("kind",it.kind).put("party",it.party).put("settled",it.settled))};prefs.edit().putString(opsScopedKey("ops_checks", activeProject),a.toString()).apply()}
 
     var tab by remember { mutableIntStateOf(0) }
     var pName by remember { mutableStateOf("") }; var pAddress by remember { mutableStateOf("") }; var pBudget by remember { mutableStateOf("") }
@@ -92,6 +98,7 @@ private fun OperationsCenter(context: Context) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text("مرکز عملیات سازه‌بان",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+        Text("پروژه فعال: $activeProject", fontWeight=FontWeight.SemiBold, color=MaterialTheme.colorScheme.primary)
         Button(onClick={context.startActivity(android.content.Intent(context, BuildingEstimatorActivity::class.java))},modifier=Modifier.fillMaxWidth()) { Text("متره، برآورد مصالح و پیشرفت پروژه") }
         Text("این بخش اطلاعات را روی همین گوشی نگه می‌دارد. همگام‌سازی چند گوشی و حساب‌های کاربری نیازمند سرور امن است.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(dueSoon.isNotEmpty()) Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFFFF0D5))){Column(Modifier.padding(12.dp)){Text("هشدار: چک نزدیک سررسید",fontWeight=FontWeight.Bold,color=Color(0xFF8A4B00));dueSoon.forEach{Text("شماره "+it.number+" | "+it.dueDate+" | "+opsFormat(it.amount)+" تومان")}}}
