@@ -186,6 +186,9 @@ interface ProjectAccountingDao {
     @Query("SELECT * FROM purchase_invoices WHERE organizationId = :org AND projectId = :project AND status != 'VOID' ORDER BY issueDate DESC, createdAt DESC")
     suspend fun invoices(org: String, project: String): List<PurchaseInvoiceEntity>
 
+    @Query("SELECT COUNT(*) FROM purchase_invoices WHERE organizationId = :org AND projectId = :project AND LOWER(TRIM(vendorNameSnapshot)) = LOWER(TRIM(:vendor)) AND LOWER(TRIM(invoiceNumber)) = LOWER(TRIM(:invoiceNumber)) AND status != 'VOID'")
+    suspend fun duplicateInvoiceCount(org: String, project: String, vendor: String, invoiceNumber: String): Int
+
     @Query("SELECT * FROM purchase_invoices WHERE organizationId = :org AND projectId = :project AND vendorId = :vendor ORDER BY issueDate DESC")
     suspend fun invoicesForVendor(org: String, project: String, vendor: String): List<PurchaseInvoiceEntity>
 
