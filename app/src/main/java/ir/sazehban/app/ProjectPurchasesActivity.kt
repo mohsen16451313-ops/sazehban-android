@@ -400,27 +400,40 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     Button(onClick = {
                         val amount = purchaseMinor(nextPayment, inv.currency)
                         val date = purchaseDate(paidDate)
-                        val schedule = schedules.firstOrNull { it.status != "PAID" && it.status != "CANCELLED" }
-                        if (amount == null || amount <= 0L || date == null || schedule == null || amount > schedule.amountMinor - schedule.paidMinor) {
+                        val outstanding = schedules.sumOf { (it.amountMinor - it.paidMinor).coerceAtLeast(0L) }
+                        if (amount == null || amount <= 0L || date == null || schedules.isEmpty() || amount > outstanding) {
                             message = tr("مبلغ، تاریخ یا مانده قابل پرداخت معتبر نیست.", "المبلغ أو التاريخ أو الرصيد غير صالح.", "Invalid amount, date or remaining balance.")
                         } else scope.launch {
-                            val accumulated = schedule.paidMinor + amount
-                            val state = if (accumulated == schedule.amountMinor) "PAID" else "PARTIALLY_PAID"
                             val changed = db.withTransaction {
-                                val updated = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, nextPaymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, System.currentTimeMillis())
-                                if (updated == 1) {
-                                    dao.insertPayment(PurchasePaymentEntity(
-                                        UUID.randomUUID().toString(), PURCHASE_ORG, projectId, inv.id, schedule.id,
-                                        amount, inv.currency, nextPaymentMethod, date, reference.ifBlank { null },
-                                        null, "ثبت پرداخت جدید", System.currentTimeMillis()
-                                    ))
-                                    val remaining = schedules.sumOf { it.amountMinor - it.paidMinor } - amount
-                                    dao.updateInvoiceStatus(inv.id, PURCHASE_ORG, projectId, if (remaining <= 0L) "PAID" else "PARTIALLY_PAID", System.currentTimeMillis())
+                                var remainingToAllocate = amount
+                                var updatedCount = 0
+                                schedules.filter { it.status != "PAID" && it.status != "CANCELLED" }.forEach { schedule ->
+                                    if (remainingToAllocate > 0L) {
+                                        val balance = (schedule.amountMinor - schedule.paidMinor).coerceAtLeast(0L)
+                                        val allocation = minOf(remainingToAllocate, balance)
+                                        if (allocation > 0L) {
+                                            val accumulated = schedule.paidMinor + allocation
+                                            val state = if (accumulated == schedule.amountMinor) "PAID" else "PARTIALLY_PAID"
+                                            val now = System.currentTimeMillis()
+                                            val updated = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, nextPaymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, now)
+                                            if (updated != 1) throw IllegalStateException("به‌روزرسانی قسط ناموفق بود.")
+                                            dao.insertPayment(PurchasePaymentEntity(
+                                                UUID.randomUUID().toString(), PURCHASE_ORG, projectId, inv.id, schedule.id,
+                                                allocation, inv.currency, nextPaymentMethod, date, reference.ifBlank { null },
+                                                null, "ثبت پرداخت جدید", now
+                                            ))
+                                            remainingToAllocate -= allocation
+                                            updatedCount++
+                                        }
+                                    }
                                 }
-                                updated
+                                if (remainingToAllocate != 0L) throw IllegalStateException("تخصیص کامل مبلغ پرداخت انجام نشد.")
+                                val remaining = outstanding - amount
+                                dao.updateInvoiceStatus(inv.id, PURCHASE_ORG, projectId, if (remaining <= 0L) "PAID" else "PARTIALLY_PAID", System.currentTimeMillis())
+                                updatedCount
                             }
-                            if (changed == 1) {
-                                nextPayment = ""; reference = ""; nextPaymentMethod = "TRANSFER"; message = tr("پرداخت ثبت شد.", "تم تسجيل الدفعة.", "Payment recorded.")
+                            if (changed > 0) {
+                                nextPayment = ""; reference = ""; nextPaymentMethod = "TRANSFER"; message = tr("پرداخت بین اقساط دارای مانده تخصیص و ثبت شد.", "تم توزيع الدفعة على الأقساط المستحقة وتسجيلها.", "Payment allocated across outstanding installments.")
                                 refresh()
                             }
                         }
