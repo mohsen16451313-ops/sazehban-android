@@ -1,0 +1,251 @@
+package ir.sazehban.app
+
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+private data class DirectoryContractor(
+    val id:String,val name:String,val trade:String,val phone:String,
+    val ibanHash:String,val cardHash:String,val accountHash:String,
+    val ibanLast4:String,val cardLast4:String,val accountLast4:String,val createdAt:Long
+)
+private data class ContractorReceipt(
+    val id:String,val contractorId:String,val category:String,val amountRial:Long,
+    val date:String,val note:String,val filePath:String,val fileName:String,val createdAt:Long
+)
+private fun directoryDigits(value:String)=value.map{c->when(c){
+    in '۰'..'۹'->('0'.code+c.code-'۰'.code).toChar()
+    in '٠'..'٩'->('0'.code+c.code-'٠'.code).toChar()
+    else->c
+}}.filter{it.isLetterOrDigit()}.joinToString("").uppercase(Locale.ROOT)
+private fun directoryHash(value:String):String {
+    val normalized=directoryDigits(value)
+    if(normalized.isBlank()) return ""
+    return MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray()).joinToString(""){"%02x".format(it)}
+}
+private fun directoryProjectKey(project:String)=MessageDigest.getInstance("SHA-256")
+    .digest(project.trim().lowercase(Locale.ROOT).toByteArray()).take(12).joinToString(""){"%02x".format(it)}
+private fun directoryMoney(value:String):Long?=runCatching{
+    directoryDigits(value).filter(Char::isDigit).toLong().takeIf{it>0L}
+}.getOrNull()
+private fun directoryMoneyText(value:Long)=String.format(Locale.US,"%,d ریال",value)
+
+class ContractorDirectoryActivity:ComponentActivity(){
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        val prefs=getSharedPreferences("sazehban_data",Context.MODE_PRIVATE)
+        val project=intent.getStringExtra("project_name")?.takeIf{it.isNotBlank()}
+            ?:prefs.getString("project_name","پروژه نمونه")?:"پروژه نمونه"
+        setContent{MaterialTheme{ContractorDirectoryScreen(this,project){finish()}}}
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->Unit){
+    val prefs=remember{context.getSharedPreferences("sazehban_data",Context.MODE_PRIVATE)}
+    val key=remember(project){directoryProjectKey(project)}
+    val contractorsKey="contractor_directory_v1_"+key
+    val receiptsKey="contractor_receipts_v1_"+key
+    var contractors by remember{mutableStateOf<List<DirectoryContractor>>(emptyList())}
+    var receipts by remember{mutableStateOf<List<ContractorReceipt>>(emptyList())}
+    fun load(){
+        contractors=runCatching{
+            val a=JSONArray(prefs.getString(contractorsKey,"[]"))
+            (0 until a.length()).map{val o=a.getJSONObject(it);DirectoryContractor(
+                o.optString("id"),o.optString("name"),o.optString("trade"),o.optString("phone"),
+                o.optString("ibanHash"),o.optString("cardHash"),o.optString("accountHash"),
+                o.optString("ibanLast4"),o.optString("cardLast4"),o.optString("accountLast4"),o.optLong("createdAt")
+            )}
+        }.getOrDefault(emptyList())
+        receipts=runCatching{
+            val a=JSONArray(prefs.getString(receiptsKey,"[]"))
+            (0 until a.length()).map{val o=a.getJSONObject(it);ContractorReceipt(
+                o.optString("id"),o.optString("contractorId"),o.optString("category"),o.optLong("amountRial"),
+                o.optString("date"),o.optString("note"),o.optString("filePath"),o.optString("fileName"),o.optLong("createdAt")
+            )}
+        }.getOrDefault(emptyList())
+    }
+    fun saveContractors(items:List<DirectoryContractor>){
+        val a=JSONArray();items.forEach{c->a.put(JSONObject().put("id",c.id).put("name",c.name)
+            .put("trade",c.trade).put("phone",c.phone).put("ibanHash",c.ibanHash).put("cardHash",c.cardHash)
+            .put("accountHash",c.accountHash).put("ibanLast4",c.ibanLast4).put("cardLast4",c.cardLast4)
+            .put("accountLast4",c.accountLast4).put("createdAt",c.createdAt))}
+        prefs.edit().putString(contractorsKey,a.toString()).apply();contractors=items
+    }
+    fun saveReceipts(items:List<ContractorReceipt>){
+        val a=JSONArray();items.forEach{r->a.put(JSONObject().put("id",r.id).put("contractorId",r.contractorId)
+            .put("category",r.category).put("amountRial",r.amountRial).put("date",r.date).put("note",r.note)
+            .put("filePath",r.filePath).put("fileName",r.fileName).put("createdAt",r.createdAt))}
+        prefs.edit().putString(receiptsKey,a.toString()).apply();receipts=items
+    }
+    LaunchedEffect(key){load()}
+
+    var name by remember{mutableStateOf("")};var trade by remember{mutableStateOf("")}
+    var phone by remember{mutableStateOf("")};var iban by remember{mutableStateOf("")}
+    var card by remember{mutableStateOf("")};var account by remember{mutableStateOf("")}
+    var query by remember{mutableStateOf("")};var message by remember{mutableStateOf("")}
+    var selected by remember{mutableStateOf<DirectoryContractor?>(null)}
+    var duplicate by remember{mutableStateOf<DirectoryContractor?>(null)}
+    var pending by remember{mutableStateOf<DirectoryContractor?>(null)}
+    var category by remember{mutableStateOf("دستمزد")};var amount by remember{mutableStateOf("")}
+    var date by remember{mutableStateOf(SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date()))}
+    var note by remember{mutableStateOf("")};var filePath by remember{mutableStateOf("")}
+    var fileName by remember{mutableStateOf("")};var receiptFilter by remember{mutableStateOf("همه")}
+
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri?->
+        if(uri!=null){
+            val result=runCatching{
+                val dir=File(context.filesDir,"contractor-receipts/"+key).apply{mkdirs()}
+                val mime=context.contentResolver.getType(uri).orEmpty()
+                val ext=if(mime.contains("pdf"))".pdf" else if(mime.contains("png"))".png" else ".jpg"
+                val target=File(dir,"receipt-"+UUID.randomUUID()+ext)
+                context.contentResolver.openInputStream(uri)!!.use{input->target.outputStream().use{output->input.copyTo(output)}}
+                target.relativeTo(context.filesDir).invariantSeparatorsPath to target.name
+            }
+            if(result.isSuccess){filePath=result.getOrThrow().first;fileName=result.getOrThrow().second;message="فیش در فضای خصوصی برنامه کپی شد."}
+            else message="ذخیره فایل فیش ناموفق بود."
+        }
+    }
+
+    val normalizedQuery=directoryDigits(query)
+    val queryHash=directoryHash(query)
+    val found=contractors.filter{c->
+        query.isBlank() || c.name.contains(query.trim(),true) || c.trade.contains(query.trim(),true) ||
+        c.phone.contains(normalizedQuery) ||
+        (queryHash.isNotBlank() && queryHash in listOf(c.ibanHash,c.cardHash,c.accountHash)) ||
+        (normalizedQuery.length>=4 && normalizedQuery.takeLast(4) in listOf(c.ibanLast4,c.cardLast4,c.accountLast4))
+    }
+
+    Scaffold(topBar={TopAppBar(title={Text("دفتر استادکاران پروژه")},navigationIcon={TextButton(onClick=onBack){Text("بازگشت")}})}){pad->
+        LazyColumn(Modifier.fillMaxSize().padding(pad).padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+            item{Card{Column(Modifier.fillMaxWidth().padding(12.dp)){
+                Text("پروژه: "+project,style=MaterialTheme.typography.titleLarge)
+                Text("اطلاعات استادکار، شماره‌های بانکی و فیش‌ها فقط در پرونده همین پروژه دسته‌بندی می‌شوند.")
+                Text("شماره کامل بانکی ذخیره نمی‌شود؛ برای جست‌وجوی دقیق، اثرانگشت SHA-256 و چهار رقم آخر نگهداری می‌شود.",style=MaterialTheme.typography.bodySmall)
+            }}}
+            item{
+                Text("تعریف استادکار",style=MaterialTheme.typography.titleMedium)
+                OutlinedTextField(name,{name=it},label={Text("نام استادکار / شرکت")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(trade,{trade=it},label={Text("تخصص / نوع کار")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(phone,{phone=it},label={Text("شماره تماس اختیاری")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(iban,{iban=it},label={Text("شماره شبا")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(card,{card=it},label={Text("شماره کارت")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(account,{account=it},label={Text("شماره حساب")},modifier=Modifier.fillMaxWidth())
+                Button(onClick={
+                    val item=DirectoryContractor(UUID.randomUUID().toString(),name.trim(),trade.trim(),phone.trim(),
+                        directoryHash(iban),directoryHash(card),directoryHash(account),
+                        directoryDigits(iban).takeLast(4),directoryDigits(card).takeLast(4),
+                        directoryDigits(account).takeLast(4),System.currentTimeMillis())
+                    if(item.name.isBlank()||item.trade.isBlank())message="نام و تخصص استادکار الزامی است."
+                    else{
+                        val match=contractors.firstOrNull{old->
+                            (item.ibanHash.isNotBlank()&&old.ibanHash==item.ibanHash)||
+                            (item.cardHash.isNotBlank()&&old.cardHash==item.cardHash)||
+                            (item.accountHash.isNotBlank()&&old.accountHash==item.accountHash)
+                        }
+                        if(match!=null){duplicate=match;pending=item}
+                        else{saveContractors(contractors+item);name="";trade="";phone="";iban="";card="";account="";message="استادکار در همین پروژه ثبت شد."}
+                    }
+                },modifier=Modifier.fillMaxWidth()){Text("بررسی و ثبت استادکار")}
+                Text("در صورت تطبیق شماره بانکی، قبل از ثبت، پرونده مشابه برای تأیید نمایش داده می‌شود.",style=MaterialTheme.typography.bodySmall)
+            }
+            item{
+                Divider();Text("جست‌وجوی استادکار",style=MaterialTheme.typography.titleMedium)
+                OutlinedTextField(query,{query=it},label={Text("نام، تخصص، تماس، شبا، کارت یا حساب")},modifier=Modifier.fillMaxWidth())
+                Text("تعداد نتایج: "+found.size)
+            }
+            items(found,key={it.id}){c->
+                Card{Column(Modifier.fillMaxWidth().padding(11.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text(c.name,style=MaterialTheme.typography.titleMedium);Text(c.trade+"  "+c.phone)
+                    val ids=listOf(if(c.ibanLast4.isNotBlank())"شبا •••• "+c.ibanLast4 else "",
+                        if(c.cardLast4.isNotBlank())"کارت •••• "+c.cardLast4 else "",
+                        if(c.accountLast4.isNotBlank())"حساب •••• "+c.accountLast4 else "").filter{it.isNotBlank()}
+                    if(ids.isNotEmpty())Text(ids.joinToString(" | "),style=MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        Button(onClick={selected=c;amount="";note="";filePath="";fileName=""}){Text("ثبت فیش")}
+                        OutlinedButton(onClick={selected=c}){Text("فیش‌های این استادکار")}
+                    }
+                }}
+            }
+            selected?.let{c->
+                item{
+                    Card{Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
+                        Text("ثبت فیش برای "+c.name,style=MaterialTheme.typography.titleMedium)
+                        Text("این سند، پیش‌نویس محلی برای بررسی است و به معنی انتقال وجه یا تأیید بانکی نیست.",style=MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(category,{category=it},label={Text("دسته‌بندی: دستمزد / پیش‌پرداخت / مصالح / تسویه")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(amount,{amount=it},label={Text("مبلغ به ریال")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(date,{date=it},label={Text("تاریخ YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(note,{note=it},label={Text("شرح یا شماره پیگیری")},modifier=Modifier.fillMaxWidth())
+                        OutlinedButton(onClick={picker.launch(arrayOf("image/*","application/pdf"))},modifier=Modifier.fillMaxWidth()){
+                            Text(if(fileName.isBlank())"انتخاب عکس یا PDF فیش" else "فایل: "+fileName)
+                        }
+                        Button(onClick={
+                            val n=directoryMoney(amount)
+                            if(n==null||date.isBlank()||filePath.isBlank())message="مبلغ، تاریخ و فایل فیش الزامی است."
+                            else{
+                                val r=ContractorReceipt(UUID.randomUUID().toString(),c.id,category.trim().ifBlank{"سایر"},
+                                    n,date.trim(),note.trim(),filePath,fileName,System.currentTimeMillis())
+                                saveReceipts(receipts+r);message="فیش در پرونده همین استادکار و پروژه ذخیره شد؛ پیش‌نویس در انتظار بررسی است."
+                                amount="";note="";filePath="";fileName=""
+                            }
+                        },modifier=Modifier.fillMaxWidth()){Text("ذخیره فیش در پروژه")}
+                        TextButton(onClick={selected=null}){Text("بستن")}
+                    }}
+                }
+                val own=receipts.filter{it.contractorId==c.id}
+                item{
+                    Text("سوابق فیش: "+own.size,style=MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                        listOf("همه","دستمزد","پیش‌پرداخت","مصالح","تسویه").forEach{f->
+                            FilterChip(selected=receiptFilter==f,onClick={receiptFilter=f},label={Text(f)})
+                        }
+                    }
+                }
+                items(own.filter{receiptFilter=="همه"||it.category.contains(receiptFilter)},key={it.id}){r->
+                    Card{Column(Modifier.fillMaxWidth().padding(10.dp)){
+                        Text(r.category+" — "+directoryMoneyText(r.amountRial))
+                        Text(r.date+" • "+r.fileName)
+                        if(r.note.isNotBlank())Text(r.note)
+                        Text("وضعیت: پیش‌نویس محلی / نیازمند بررسی",style=MaterialTheme.typography.bodySmall)
+                    }}
+                }
+            }
+            if(message.isNotBlank())item{Text(message,color=MaterialTheme.colorScheme.primary)}
+        }
+    }
+    if(duplicate!=null&&pending!=null){
+        AlertDialog(onDismissRequest={duplicate=null;pending=null},
+            title={Text("شماره بانکی مشابه پیدا شد")},
+            text={Text("پرونده «"+duplicate!!.name+"» با یکی از شماره‌های واردشده تطبیق دارد. پرونده موجود را انتخاب می‌کنید یا استادکار جداگانه ثبت شود؟")},
+            confirmButton={TextButton(onClick={
+                pending?.let{saveContractors(contractors+it)}
+                duplicate=null;pending=null;name="";trade="";phone="";iban="";card="";account=""
+                message="با تأیید شما، پرونده جداگانه ثبت شد."
+            }){Text("ثبت جداگانه")}},
+            dismissButton={TextButton(onClick={
+                selected=duplicate;duplicate=null;pending=null;name="";trade="";phone="";iban="";card="";account=""
+                message="پرونده موجود انتخاب شد؛ اطلاعات جدید خودکار ادغام نشد."
+            }){Text("انتخاب پرونده موجود")}}
+        )
+    }
+}
