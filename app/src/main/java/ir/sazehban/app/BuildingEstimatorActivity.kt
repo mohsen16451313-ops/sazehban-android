@@ -127,10 +127,13 @@ private fun BuildingEstimatorScreen(){
                 notice="در حال دریافت قیمت‌های روز..."
                 try {
                     val payload=withContext(Dispatchers.IO){
+                        if(!priceFeedUrl.startsWith("https://", ignoreCase=true)) throw IllegalStateException("برای امنیت، نشانی منبع باید با HTTPS شروع شود.")
                         val connection=(URL(priceFeedUrl).openConnection() as HttpURLConnection).apply{requestMethod="GET";connectTimeout=12000;readTimeout=12000;setRequestProperty("Accept","application/json")}
                         try { if(connection.responseCode !in 200..299) throw IllegalStateException("خطای سرور: ${connection.responseCode}"); connection.inputStream.bufferedReader().use{it.readText()} } finally { connection.disconnect() }
                     }
                     val root=JSONObject(payload)
+                    val currency=root.optString("currency","TOMAN").uppercase(Locale.ROOT)
+                    if(currency!="TOMAN") throw IllegalStateException("واحد منبع باید TOMAN باشد؛ تبدیل ریال به تومان خودکار انجام نمی‌شود.")
                     val feedCity=root.optString("city","")
                     if(feedCity.isNotBlank() && feedCity!=selectedCity) throw IllegalStateException("قیمت‌های دریافتی مربوط به شهر $feedCity است، نه $selectedCity.")
                     val data=root.optJSONObject("prices") ?: throw IllegalStateException("ساختار منبع فاقد بخش prices است.")
