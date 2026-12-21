@@ -181,6 +181,12 @@ interface FinanceDao {
     @Query("SELECT * FROM finance_contractors WHERE organizationId = :org AND projectId = :project AND normalizedName LIKE '%' || :query || '%' AND archived = 0 ORDER BY normalizedName")
     suspend fun searchContractors(org: String, project: String, query: String): List<FinanceContractorEntity>
 
+    @Query("SELECT * FROM finance_contractors WHERE id = :id AND organizationId = :org AND projectId = :project LIMIT 1")
+    suspend fun contractorById(org: String, project: String, id: String): FinanceContractorEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertContractor(item: FinanceContractorEntity)
+
     @Query("SELECT * FROM finance_contracts WHERE organizationId = :org AND projectId = :project ORDER BY updatedAt DESC")
     suspend fun contracts(org: String, project: String): List<FinanceContractEntity>
 
