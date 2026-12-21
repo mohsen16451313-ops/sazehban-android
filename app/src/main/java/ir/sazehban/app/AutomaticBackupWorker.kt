@@ -15,6 +15,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.util.zip.ZipFile
 
 /**
  * Creates a complete local archive of the Room database, app-private documents,
@@ -68,6 +69,15 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                 }
             }
             check(snapshot.isFile && snapshot.length() > 0L) { "تهیه نسخه سالم از پایگاه داده ناموفق بود." }
+            // Validate the copied SQLite file before treating it as a recoverable snapshot.
+            SQLiteDatabase.openDatabase(snapshot.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { snapshotDb ->
+                val integrity = snapshotDb.rawQuery("PRAGMA integrity_check", null)
+                integrity.use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getString(0).equals("ok", ignoreCase = true)) {
+                        "سلامت پایگاه داده در نسخه پشتیبان تأیید نشد."
+                    }
+                }
+            }
 
             val checksums = JSONArray()
             ZipOutputStream(FileOutputStream(temporaryArchive)).use { zip ->
@@ -104,6 +114,8 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
             }
 
             check(temporaryArchive.isFile && temporaryArchive.length() > 0L) { "فایل پشتیبان خالی است." }
+            // Verify every archived byte before publishing this as the newest backup.
+            verifyArchive(temporaryArchive, checksums.length())
             if (!temporaryArchive.renameTo(finalArchive)) {
                 temporaryArchive.copyTo(finalArchive, overwrite = true)
                 check(finalArchive.length() == temporaryArchive.length()) { "ثبت نهایی فایل پشتیبان ناموفق بود." }
@@ -122,6 +134,40 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
             Result.retry()
         } finally {
             snapshot.delete()
+        }
+    }
+
+    private fun verifyArchive(archive: File, expectedFileCount: Int) {
+        ZipFile(archive).use { zip ->
+            val manifestEntry = zip.getEntry("manifest.json") ?: error("فهرست پشتیبان وجود ندارد.")
+            val manifest = zip.getInputStream(manifestEntry).bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
+            check(manifest.optString("format") == "sazehban-full-local-backup") { "قالب پشتیبان معتبر نیست." }
+            val files = manifest.optJSONArray("files") ?: error("فهرست فایل‌های پشتیبان ناقص است.")
+            check(files.length() == expectedFileCount && manifest.optInt("fileCount", -1) == expectedFileCount) {
+                "تعداد فایل‌های پشتیبان با فهرست آن مطابقت ندارد."
+            }
+            val seen = HashSet<String>()
+            for (index in 0 until files.length()) {
+                val item = files.getJSONObject(index)
+                val path = item.getString("path")
+                check(seen.add(path)) { "مسیر تکراری در پشتیبان پیدا شد." }
+                val entry = zip.getEntry(path) ?: error("یکی از فایل‌های پشتیبان وجود ندارد: " + path)
+                val digest = MessageDigest.getInstance("SHA-256")
+                var size = 0L
+                zip.getInputStream(entry).use { input ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        size += count
+                        digest.update(buffer, 0, count)
+                    }
+                }
+                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+                check(size == item.optLong("sizeBytes", -1L) && actualHash.equals(item.optString("sha256"), ignoreCase = true)) {
+                    "صحت یکی از فایل‌های پشتیبان تأیید نشد: " + path
+                }
+            }
         }
     }
 
