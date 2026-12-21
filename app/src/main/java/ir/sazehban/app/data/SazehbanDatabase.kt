@@ -102,7 +102,7 @@ interface SyncOutboxDao {
 
 @Database(
     entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -201,6 +201,21 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE finance_payments ADD COLUMN chequeNumber TEXT")
+                db.execSQL("ALTER TABLE finance_payments ADD COLUMN chequeIssueDate INTEGER")
+                db.execSQL("ALTER TABLE finance_payments ADD COLUMN bankName TEXT")
+                db.execSQL("ALTER TABLE finance_payments ADD COLUMN accountHolder TEXT")
+                db.execSQL("ALTER TABLE finance_payments ADD COLUMN sourceIdentifierType TEXT")
+                db.execSQL("ALTER TABLE finance_payments ADD COLUMN sourceIdentifierDigest TEXT")
+                db.execSQL("ALTER TABLE finance_payments ADD COLUMN sourceIdentifierLast4 TEXT")
+                db.execSQL("ALTER TABLE finance_payments ADD COLUMN destinationIdentifierType TEXT")
+                db.execSQL("ALTER TABLE finance_payments ADD COLUMN destinationIdentifierDigest TEXT")
+                db.execSQL("ALTER TABLE finance_payments ADD COLUMN destinationIdentifierLast4 TEXT")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -209,7 +224,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { INSTANCE = it }
             }
     }
 }
