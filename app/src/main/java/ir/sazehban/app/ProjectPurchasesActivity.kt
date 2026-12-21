@@ -237,7 +237,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 }
                 OutlinedButton(onClick = { installmentDrafts = installmentDrafts + PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(60L * (installmentDrafts.size + 1)).toString()) }, modifier = Modifier.fillMaxWidth()) { Text(tr("＋ افزودن قسط", "＋ إضافة قسط", "＋ Add installment")) }
                 OutlinedTextField(notes, { notes = it }, label = { Text(tr("توضیحات", "ملاحظات", "Notes")) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-                OutlinedTextField(initialPaid, { initialPaid = it }, label = { Text(tr("پرداخت انجام‌شده تا این لحظه", "المدفوع حتى الآن", "Paid so far")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(initialPaid, { initialPaid = it }, label = { Text(tr("پرداخت انجام‌شده تا این لحظه", "المدفوع حتى الآن", "Paid so far")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ پرداخت", "تاريخ الدفع", "Payment date")) }, modifier = Modifier.fillMaxWidth())
                 var expanded by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
