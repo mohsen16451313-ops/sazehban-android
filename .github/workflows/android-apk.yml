@@ -2,11 +2,13 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - feature/invoice-void-and-safe-project-controls-v08
 permissions:
   contents: read
 concurrency:
-  group: sazehban-android-build
+  group: sazehban-android-build-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
