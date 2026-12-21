@@ -345,7 +345,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     val contractPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri?->
         if(uri!=null){
             val result=runCatching{
-                val dir=File(context.filesDir,"contracts/"+key).apply{mkdirs()}
+                val dir=File(context.filesDir,"contracts/"+selectedProjectKey).apply{mkdirs()}
                 val mime=context.contentResolver.getType(uri).orEmpty()
                 val ext=when{mime.contains("pdf")->".pdf";mime.contains("png")->".png";mime.contains("jpeg")||mime.contains("jpg")->".jpg";mime.contains("webp")->".webp";else->throw IllegalArgumentException("فقط PDF یا تصویر قرارداد مجاز است.")}
                 val target=File(dir,"contract-"+UUID.randomUUID()+ext)
@@ -359,7 +359,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri?->
         if(uri!=null){
             val result=runCatching{
-                val dir=File(context.filesDir,"contractor-receipts/"+key).apply{mkdirs()}
+                val dir=File(context.filesDir,"contractor-receipts/"+selectedProjectKey).apply{mkdirs()}
                 val mime=context.contentResolver.getType(uri).orEmpty()
                 val ext=when { mime.contains("pdf") -> ".pdf"; mime.contains("png") -> ".png"; mime.contains("webp") -> ".webp"; mime.contains("jpeg") || mime.contains("jpg") -> ".jpg"; else -> throw IllegalArgumentException("فرمت فایل پشتیبانی نمی‌شود.") }
                 val target=File(dir,"receipt-"+UUID.randomUUID()+ext)
@@ -405,7 +405,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             }}}
             item{
                 Text("تعریف استادکار",style=MaterialTheme.typography.titleMedium)
-                OutlinedTextField(name,{name=it},label={Text("نام استادکار / شرکت")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(name,{name=it},label={Text("نام استادکار / کارگر / شرکت")},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(trade,{trade=it},label={Text("تخصص / نوع کار")},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(phone,{phone=it},label={Text("شماره تماس اختیاری")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(iban,{iban=it},label={Text("شماره شبا")},modifier=Modifier.fillMaxWidth())
@@ -619,7 +619,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                                 linkedContracts.forEach{contract->rows+=row("قرارداد",chosen.name,chosen.trade,chosen.phone,"","",contract.title,contract.totalAmount.toString(),"",contract.status,contract.currency)}
                                 linkedPayments.forEach{payment->
                                     val title=linkedContracts.firstOrNull{it.id==payment.contractId}?.title.orEmpty()
-                                    rows+=row("پرداخت",chosen.name,chosen.trade,chosen.phone,"","",title,payment.amount.toString(),SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(Date(payment.createdAt)),payment.approvalState,payment.note)
+                                    rows+=row("پرداخت",chosen.name,chosen.trade,chosen.phone,"","",title,payment.amount.toString(),SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(Date(payment.createdAt)),payment.approvalState,"روش: "+payment.paymentMethod+" | شناسه: "+(payment.referenceNumber?: "")+" | سررسید چک: "+(payment.chequeDueDate?.let{SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(it))}?: "")+" | "+payment.note)
                                 }
                                 linkedReceipts.forEach{receipt->
                                     rows+=row("فیش",chosen.name,chosen.trade,chosen.phone,"","",linkedContracts.firstOrNull{it.id==receipt.contractId}?.title.orEmpty(),receipt.amountRial.toString(),SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(receipt.receiptDate)),receipt.reviewState,receipt.category+" - "+receipt.description+" - "+receipt.attachmentName)
