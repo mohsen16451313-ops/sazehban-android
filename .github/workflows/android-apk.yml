@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/project-ownership-partners-profile-v1
+      - feature/receipt-ocr-field-review-tests-v1
   push:
     branches:
       - main
