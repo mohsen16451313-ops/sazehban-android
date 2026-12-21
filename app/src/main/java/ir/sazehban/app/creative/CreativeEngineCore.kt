@@ -189,7 +189,7 @@ object CreativeAudioEngine {
         }
         val totalFrames = normalized.maxOf { it.startFrame + it.samples.size / outputChannels }
         require(totalFrames in 1..(outputSampleRate.toLong() * 60L * 60L * 4L)) { "مدت صوت باید کمتر از چهار ساعت باشد." }
-        require(totalFrames <= Int.MAX_VALUE.toLong() / outputChannels) { "حافظه کافی برای میکس این مدت صوت وجود ندارد." }
+        require(totalFrames * outputChannels <= 24_000_000L) { "برای جلوگیری از مصرف بیش از حد حافظه، این نسخه میکس یکپارچه را به ۲۴ میلیون نمونه محدود می‌کند؛ پردازش قطعه‌ای در مرحله بعد اضافه می‌شود." }
         val mix = FloatArray(Math.multiplyExact(totalFrames.toInt(), outputChannels))
         val narrationEnvelope = FloatArray(totalFrames)
         normalized.filter { it.kind == CreativeTrackKind.NARRATION || it.kind == CreativeTrackKind.DIALOGUE }.forEach { track ->
