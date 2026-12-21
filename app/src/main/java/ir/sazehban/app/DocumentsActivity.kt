@@ -287,6 +287,7 @@ private fun ProjectDocumentsScreen(project: String) {
                 }
             }
             if (showOcrReview) {
+                val candidates = remember(ocrTextDraft) { ReceiptTextAnalyzer.analyze(ocrTextDraft) }
                 AlertDialog(
                     onDismissRequest = { showOcrReview = false },
                     title = { Text(language.text("بازبینی متن استخراج‌شده", "مراجعة النص المستخرج", "Review extracted text")) },
@@ -297,6 +298,11 @@ private fun ProjectDocumentsScreen(project: String) {
                                 "المستند الأصلي: $ocrSourceName. تمت المعالجة على هذا الجهاز. صحح النص؛ لا يتم ترحيل أي مبلغ تلقائياً إلى الحسابات.",
                                 "Source: $ocrSourceName. Processing stayed on this device. Edit the text; no amount is posted automatically."
                             ), style = MaterialTheme.typography.bodySmall)
+                            Text(language.text("پیشنهادهای قابل بررسی (ثبت خودکار نیست):", "اقتراحات للمراجعة (ليست تسجيلاً تلقائياً):", "Review suggestions (not automatic entries):"), style = MaterialTheme.typography.titleSmall)
+                            candidates.invoiceNumbers.forEach { Text(language.text("شماره سند احتمالی: $it", "رقم المستند المحتمل: $it", "Possible document number: $it")) }
+                            candidates.dateCandidates.forEach { Text(language.text("تاریخ احتمالی: $it", "التاريخ المحتمل: $it", "Possible date: $it")) }
+                            candidates.totalAmountCandidates.forEach { Text(language.text("مبلغ کل احتمالی: $it", "الإجمالي المحتمل: $it", "Possible total: $it")) }
+                            candidates.warnings.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                             OutlinedTextField(value = ocrTextDraft, onValueChange = { ocrTextDraft = it },
                                 modifier = Modifier.fillMaxWidth(), minLines = 8, maxLines = 16,
                                 label = { Text(language.text("تمام متن قابل ویرایش", "النص الكامل القابل للتعديل", "Full editable text")) })
