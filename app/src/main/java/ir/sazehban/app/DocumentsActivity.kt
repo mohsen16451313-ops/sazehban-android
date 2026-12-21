@@ -24,6 +24,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private data class ProjectDocument(
     val id: String,
@@ -131,6 +132,11 @@ private fun ProjectDocumentsScreen(project: String) {
     var search by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    val scope = rememberCoroutineScope()
+    var ocrBusyDocumentId by remember { mutableStateOf<String?>(null) }
+    var showOcrReview by remember { mutableStateOf(false) }
+    var ocrTextDraft by remember { mutableStateOf("") }
+    var ocrSourceName by remember { mutableStateOf("") }
 
     fun addStoredFile(file: File, mime: String, displayName: String, selectedCategory: String = category) {
         val relative = file.relativeTo(context.filesDir).path
@@ -246,6 +252,28 @@ private fun ProjectDocumentsScreen(project: String) {
                                     notice = language.text("بازکردن فایل ممکن نشد: ${e.message}", "تعذر فتح الملف: ${e.message}", "Could not open file: ${e.message}")
                                 }
                             }) { Text(language.text("نمایش", "عرض", "Open")) }
+                            if (doc.mimeType.startsWith("image/")) {
+                                OutlinedButton(enabled = ocrBusyDocumentId == null, onClick = {
+                                    scope.launch {
+                                        ocrBusyDocumentId = doc.id
+                                        try {
+                                            val source = if (doc.storedPath.isNotBlank()) File(context.filesDir, doc.storedPath)
+                                            else copyIntoProject(context, project, requireNotNull(documentDisplayUri(context, doc)), doc.name)
+                                            ocrTextDraft = ProjectReceiptOcr.recognize(context, source)
+                                            ocrSourceName = doc.name
+                                            showOcrReview = true
+                                            notice = language.text("متن استخراج شد؛ همه خطوط و مبالغ را بازبینی کنید.", "تم استخراج النص؛ راجع جميع الأسطر والمبالغ.", "Text extracted; review every line and amount.")
+                                        } catch (e: Exception) {
+                                            notice = language.text("خواندن تصویر ناموفق بود: ${e.message}", "تعذر قراءة الصورة: ${e.message}", "Image recognition failed: ${e.message}")
+                                        } finally {
+                                            ocrBusyDocumentId = null
+                                        }
+                                    }
+                                }) {
+                                    Text(if (ocrBusyDocumentId == doc.id) language.text("در حال خواندن…", "جارٍ القراءة…", "Reading…")
+                                        else language.text("خواندن متن (OCR)", "استخراج النص", "Read text (OCR)"))
+                                }
+                            }
                             OutlinedButton(onClick = {
                                 doc.storedPath.takeIf { it.isNotBlank() }?.let { File(context.filesDir, it).delete() }
                                 documents.removeAll { it.id == doc.id }
@@ -255,6 +283,44 @@ private fun ProjectDocumentsScreen(project: String) {
                         }
                     }
                 }
+            }
+            if (showOcrReview) {
+                AlertDialog(
+                    onDismissRequest = { showOcrReview = false },
+                    title = { Text(language.text("بازبینی متن استخراج‌شده", "مراجعة النص المستخرج", "Review extracted text")) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(language.text(
+                                "سند مبنا: $ocrSourceName. پردازش روی همین دستگاه انجام شده است. متن را اصلاح کنید؛ هیچ مبلغی خودکار وارد حسابداری نمی‌شود.",
+                                "المستند الأصلي: $ocrSourceName. تمت المعالجة على هذا الجهاز. صحح النص؛ لا يتم ترحيل أي مبلغ تلقائياً إلى الحسابات.",
+                                "Source: $ocrSourceName. Processing stayed on this device. Edit the text; no amount is posted automatically."
+                            ), style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(value = ocrTextDraft, onValueChange = { ocrTextDraft = it },
+                                modifier = Modifier.fillMaxWidth(), minLines = 8, maxLines = 16,
+                                label = { Text(language.text("تمام متن قابل ویرایش", "النص الكامل القابل للتعديل", "Full editable text")) })
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            try {
+                                require(ocrTextDraft.isNotBlank()) { "متن خالی است." }
+                                val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                                val file = File(projectFolder(context, project), "OCR_$stamp.txt")
+                                file.writeText(ocrTextDraft, Charsets.UTF_8)
+                                addStoredFile(file, "text/plain", "متن_استخراج‌شده_$stamp.txt", "متن استخراج‌شده از رسید")
+                                showOcrReview = false
+                                notice = language.text(
+                                    "متن کامل به پرونده همین پروژه افزوده شد. برای ثبت مالی، اطلاعات را در خرید/هزینه وارد و تأیید کنید.",
+                                    "أضيف النص الكامل إلى ملف المشروع نفسه. للتسجيل المالي أدخل البيانات في المشتريات/المصروفات ثم اعتمدها.",
+                                    "Full text saved in this project's file. Enter and approve it in purchases/expenses to create a financial entry."
+                                )
+                            } catch (e: Exception) {
+                                notice = language.text("ذخیره متن ناموفق بود: ${e.message}", "فشل حفظ النص: ${e.message}", "Could not save text: ${e.message}")
+                            }
+                        }) { Text(language.text("ذخیره در پرونده پروژه", "حفظ في ملف المشروع", "Save to project file")) }
+                    },
+                    dismissButton = { TextButton(onClick = { showOcrReview = false }) { Text(language.text("انصراف", "إلغاء", "Cancel")) } }
+                )
             }
         }
     }
