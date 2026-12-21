@@ -292,6 +292,16 @@ private val translations: Map<String, Pair<String, String>> = mapOf(
     "ضخامت و نوع کف‌سازی باید مشخص شود." to ("يجب تحديد سماكة ونوع الأرضيات." to "Flooring thickness and type must be specified."),
     "تقریب مساحت بام؛ جزئیات اجرایی لازم است." to ("تقدير لمساحة السطح؛ التفاصيل التنفيذية مطلوبة." to "Approximate roof area; execution details required."),
     "تعداد واقعی از پلان معماری استخراج شود." to ("يُستخرج العدد الفعلي من المخطط المعماري." to "Actual count must be taken from architectural plans.")
+    "استادکاران و پرداخت" to ("العمال والمدفوعات" to "Tradespeople & payments"),
+    "ثبت هزینه" to ("تسجيل مصروف" to "Record expense"),
+    "تأیید هزینه‌ها" to ("اعتماد المصروفات" to "Expense approvals"),
+    "روز کارکرد" to ("أيام العمل" to "Days worked"),
+    "ساعت" to ("ساعة" to "Hour"),
+    "اضافه‌کاری" to ("عمل إضافي" to "Overtime"),
+    "سررسید" to ("الاستحقاق" to "Due date"),
+    "ماهانه" to ("شهري" to "Monthly"),
+    "روزانه" to ("يومي" to "Daily"),
+    "ساعتی" to ("بالساعة" to "Hourly")
 )
 
 @Composable
