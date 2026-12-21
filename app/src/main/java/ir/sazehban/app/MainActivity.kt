@@ -365,7 +365,7 @@ private fun SazehbanApp() {
                                     Text(language.text("مدیریت هوشمند ساخت‌وساز", "الإدارة الذكية للبناء", "Smart Construction Management"), color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
                                     Text(tr("بسم الله الرحمن الرحیم"), color = Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text(tr("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵"), color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
-                            Text(tr("نسخه ۰.۷.۰ | مدیریت یکپارچه پروژه"), color = Gold, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("نسخه " + BuildConfig.VERSION_NAME + " | مدیریت یکپارچه پروژه"), color = Gold, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     TextButton(onClick = { language = language.next(); SazehbanLanguage.save(context, language) }) { Text(language.nativeName, color = Gold, fontWeight = FontWeight.Bold) }
