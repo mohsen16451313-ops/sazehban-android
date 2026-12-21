@@ -85,7 +85,7 @@ private fun FinanceScreen(context: Context) {
         when(tab){
             0->{
                 Text("تعریف استادکار / پیمانکار",style=MaterialTheme.typography.titleMedium)
-                OutlinedTextField(contractorName,{contractorName=it},label={Text("نام استادکار")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={ { speak("contractor") } }){Text("🎙")}})
+                OutlinedTextField(contractorName,{contractorName=it},label={Text("نام استادکار")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={ speak("contractor") }){Text("🎙")}})
                 OutlinedTextField(trade,{trade=it},label={Text("تخصص / شرح کار")},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(contractTotal,{contractTotal=it},label={Text("مبلغ کل قرارداد (تومان)")},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
                 Button(onClick={val n=financeDigits(contractTotal);if(contractorName.isBlank()||n<=0)notice="نام و مبلغ قرارداد را درست وارد کنید." else{contracts.add(FinContract(System.currentTimeMillis(),contractorName.trim(),trade.trim(),n));saveContracts();contractorName="";trade="";contractTotal="";notice="قرارداد استادکار ثبت شد."}},modifier=Modifier.fillMaxWidth()){Text("ثبت استادکار")}
