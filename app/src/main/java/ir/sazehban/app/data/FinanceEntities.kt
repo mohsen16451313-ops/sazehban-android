@@ -135,6 +135,8 @@ data class FinancePaymentEntity(
     val chequeNumber: String? = null,
     val chequeIssueDate: Long? = null,
     val chequeDueDate: Long? = null,
+    /** Actual settlement date is filled only after an authorized approval/posting. */
+    val paymentDate: Long? = null,
     val bankName: String? = null,
     val accountHolder: String? = null,
     /** Full bank identifiers are never persisted; only keyed HMAC and last four digits. */
