@@ -22,6 +22,12 @@ class AiEndpointConfigTest {
         }
     }
 
+    @Test fun rejectsMalformedHttpsUrl() {
+        assertThrows(Exception::class.java) {
+            AiEndpointConfig("https://", "model-x").validatedEndpoint()
+        }
+    }
+
     @Test fun rejectsFullChatPathToAvoidDuplicatePath() {
         assertThrows(IllegalArgumentException::class.java) {
             AiEndpointConfig("https://api.example.com/v1/chat/completions", "model-x").validatedEndpoint()
