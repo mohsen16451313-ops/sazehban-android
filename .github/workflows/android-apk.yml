@@ -6,6 +6,7 @@ on:
       - main
       - feature/invoice-void-and-safe-project-controls-v08
       - architecture/product-charter-local-first-v1
+      - feature/offline-creative-engine-core-v1
 permissions:
   contents: read
 concurrency:
