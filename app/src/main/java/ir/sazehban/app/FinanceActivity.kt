@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -77,7 +79,7 @@ private fun FinanceScreen(context: Context) {
     val filteredContracts=contracts.filter{search.isBlank()||it.name.contains(search,true)}
     val filteredPayments=payments.filter{search.isBlank()||it.name.contains(search,true)}
     val totalPaid=payments.sumOf{it.amount}
-    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text(tr("حسابداری و پرداخت‌های پروژه"),style=MaterialTheme.typography.headlineSmall)
         Text(tr("پروژه فعال: $project"))
         Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
