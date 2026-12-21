@@ -75,6 +75,30 @@ private fun directoryFinanceKey(base:String,project:String):String{
 }
 private fun directoryProjectKey(project:String)=MessageDigest.getInstance("SHA-256")
     .digest(project.trim().lowercase(Locale.ROOT).toByteArray()).take(12).joinToString(""){"%02x".format(it)}
+private fun validIranianIban(value:String):Boolean{
+    val iban=directoryDigits(value)
+    if(iban.isBlank()) return true
+    if(!iban.startsWith("IR")||iban.length!=26) return false
+    val rearranged=iban.drop(4)+iban.take(4)
+    var remainder=0
+    for(ch in rearranged){
+        val expanded=if(ch.isDigit()) ch.toString() else (ch.code-'A'.code+10).toString()
+        for(digit in expanded) remainder=(remainder*10+digit.digitToInt())%97
+    }
+    return remainder==1
+}
+private fun validCardNumber(value:String):Boolean{
+    val digits=directoryDigits(value)
+    if(digits.isBlank()) return true
+    if(digits.length!=16||!digits.all(Char::isDigit)) return false
+    var sum=0
+    digits.reversed().forEachIndexed{index,ch->
+        var n=ch.digitToInt()
+        if(index%2==1){n*=2;if(n>9)n-=9}
+        sum+=n
+    }
+    return sum%10==0
+}
 private fun directoryMoney(value:String):Long?=runCatching{
     directoryDigits(value).filter(Char::isDigit).toLong().takeIf{it>0L}
 }.getOrNull()
@@ -103,6 +127,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var contractors by remember{mutableStateOf<List<DirectoryContractor>>(emptyList())}
     var receipts by remember{mutableStateOf<List<ContractorReceipt>>(emptyList())}
     var message by remember{mutableStateOf("")}
+    var isLoading by remember{mutableStateOf(true)}
     var linkedContracts by remember{mutableStateOf<List<FinanceContractEntity>>(emptyList())}
     var linkedPayments by remember{mutableStateOf<List<FinancePaymentEntity>>(emptyList())}
     var linkedReceipts by remember{mutableStateOf<List<FinanceContractorReceiptEntity>>(emptyList())}
@@ -259,6 +284,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 ))}
             }
         }
+        isLoading=false
     }
 
     var name by remember{mutableStateOf("")};var trade by remember{mutableStateOf("")}
@@ -319,7 +345,10 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                         directoryHash(context,iban),directoryHash(context,card),directoryHash(context,account),
                         directoryDigits(iban).takeLast(4),directoryDigits(card).takeLast(4),
                         directoryDigits(account).takeLast(4),System.currentTimeMillis())
-                    if(item.name.isBlank()||item.trade.isBlank())message="نام و تخصص استادکار الزامی است."
+                    if(isLoading) message="در حال بارگذاری پرونده‌های همین پروژه هستیم."
+                    else if(item.name.isBlank()||item.trade.isBlank())message="نام و تخصص استادکار الزامی است."
+                    else if(!validIranianIban(iban))message="شماره شبا معتبر نیست؛ باید با IR شروع شود و رقم کنترل آن صحیح باشد."
+                    else if(!validCardNumber(card))message="شماره کارت باید ۱۶ رقم معتبر با رقم کنترل صحیح باشد."
                     else{
                         val match=contractors.firstOrNull{old->
                             (item.ibanHash.isNotBlank()&&old.ibanHash==item.ibanHash)||
@@ -329,12 +358,12 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                         if(match!=null){duplicate=match;pending=item}
                         else{saveContractors(contractors+item);name="";trade="";phone="";iban="";card="";account="";message="استادکار در همین پروژه ثبت شد."}
                     }
-                },modifier=Modifier.fillMaxWidth()){Text("بررسی و ثبت استادکار")}
+                },enabled=!isLoading,modifier=Modifier.fillMaxWidth()){Text(if(isLoading)"در حال بارگذاری..." else "بررسی و ثبت استادکار")}
                 Text("در صورت تطبیق شماره بانکی، قبل از ثبت، پرونده مشابه برای تأیید نمایش داده می‌شود.",style=MaterialTheme.typography.bodySmall)
             }
             item{
                 Divider();Text("جست‌وجوی استادکار",style=MaterialTheme.typography.titleMedium)
-                OutlinedTextField(query,{query=it},label={Text("نام، تخصص، تماس، شبا، کارت یا حساب")},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(query,{query=it},label={Text("نام، تخصص، تماس، شبا، کارت یا حساب")},modifier=Modifier.fillMaxWidth(),enabled=!isLoading)
                 Text("تعداد نتایج: "+found.size)
             }
             items(found,key={it.id}){c->
