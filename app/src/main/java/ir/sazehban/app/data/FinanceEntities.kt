@@ -1,5 +1,6 @@
 package ir.sazehban.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Index
@@ -125,7 +126,7 @@ data class FinancePaymentEntity(
     val receiptUri: String?,
     val approvalState: String = "DRAFT",
     /** CASH, CARD_TO_CARD, CHEQUE, or OTHER. */
-    val paymentMethod: String = "UNSPECIFIED",
+    @ColumnInfo(defaultValue = "'UNSPECIFIED'") val paymentMethod: String = "UNSPECIFIED",
     val referenceNumber: String? = null,
     val chequeDueDate: Long? = null,
     val createdBy: String,
