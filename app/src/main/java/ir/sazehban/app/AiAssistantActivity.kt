@@ -145,19 +145,44 @@ private fun AiAssistantScreen(projectName: String) {
 
 private fun buildProjectContext(context: android.content.Context, project: String): String {
     val prefs = context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
-    val token = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8),
-        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
-    val expenses = runCatching { org.json.JSONArray(prefs.getString("expenses_project_$token", "[]") ?: "[]") }.getOrElse { org.json.JSONArray() }
-    var total = 0L
-    val rows = mutableListOf<String>()
+    val token = android.util.Base64.encodeToString(
+        project.trim().toByteArray(Charsets.UTF_8),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+    )
+    fun readArray(key: String): org.json.JSONArray =
+        runCatching { org.json.JSONArray(prefs.getString(key, "[]") ?: "[]") }
+            .getOrElse { org.json.JSONArray() }
+
+    // FinanceActivity stores these records under fin_*_project_<Base64 project token>.
+    // Read the same canonical keys; the former expenses_project_* key never existed.
+    val expenses = readArray("fin_expenses_project_$token")
+    val contracts = readArray("fin_contracts_project_$token")
+    val payments = readArray("fin_payments_project_$token")
+    var expenseTotal = 0L
+    var paymentTotal = 0L
+    val expenseRows = mutableListOf<String>()
     for (i in 0 until expenses.length()) {
         val item = expenses.optJSONObject(i) ?: continue
-        val amount = item.optLong("amount", 0L)
-        if (amount > 0) total = runCatching { Math.addExact(total, amount) }.getOrDefault(total)
-        if (rows.size < 30) rows.add("- ${item.optString("title", "هزینه بدون عنوان")}: ${String.format(java.util.Locale.US, "%,d", amount)} ریال")
+        val amount = item.optLong("amount", 0L).coerceAtLeast(0L)
+        expenseTotal = runCatching { Math.addExact(expenseTotal, amount) }.getOrDefault(expenseTotal)
+        if (expenseRows.size < 30) {
+            expenseRows.add("- ${item.optString("title", "هزینه بدون عنوان")}: ${String.format(java.util.Locale.US, "%,d", amount)} ریال")
+        }
     }
-    val employees = runCatching { org.json.JSONArray(prefs.getString("ops_employees_project_$token", "[]") ?: "[]").length() }.getOrDefault(0)
-    val teamCount = runCatching { org.json.JSONArray(prefs.getString("team_members_project_$token", "[]") ?: "[]").length() }.getOrDefault(0)
-    val contracts = runCatching { org.json.JSONArray(prefs.getString("contractor_contracts_project_$token", "[]") ?: "[]").length() }.getOrDefault(0)
-    return "نام پروژه: $project\nتعداد هزینه‌های داشبورد: ${expenses.length()}\nجمع هزینه‌های ثبت‌شده: ${String.format(java.util.Locale.US, "%,d", total)} ریال\nکارکنان کارگاه: $employees\nاعضای تیم مدیریتی ثبت‌شده: $teamCount\nتعداد قراردادهای ذخیره‌شده: $contracts\nریز هزینه‌های محدودشده:\n${rows.joinToString("\n")}"
+    for (i in 0 until payments.length()) {
+        val item = payments.optJSONObject(i) ?: continue
+        val amount = item.optLong("amount", 0L).coerceAtLeast(0L)
+        paymentTotal = runCatching { Math.addExact(paymentTotal, amount) }.getOrDefault(paymentTotal)
+    }
+    val employees = readArray("ops_employees_project_$token").length()
+    val teamCount = readArray("team_members_project_$token").length()
+    return "نام پروژه: $project\n" +
+        "تعداد هزینه‌های ثبت‌شده در حسابداری: ${expenses.length()}\n" +
+        "جمع هزینه‌های ثبت‌شده: ${String.format(java.util.Locale.US, "%,d", expenseTotal)} ریال\n" +
+        "تعداد قراردادهای مالی قدیمی/ثبت‌شده: ${contracts.length()}\n" +
+        "تعداد پرداخت‌های ثبت‌شده: ${payments.length()}\n" +
+        "جمع پرداخت‌های ثبت‌شده: ${String.format(java.util.Locale.US, "%,d", paymentTotal)} ریال\n" +
+        "کارکنان کارگاه: $employees\n" +
+        "اعضای تیم مدیریتی ثبت‌شده: $teamCount\n" +
+        "ریز هزینه‌های محدودشده به ۳۰ مورد نخست:\n${expenseRows.joinToString("\n")}"
 }
