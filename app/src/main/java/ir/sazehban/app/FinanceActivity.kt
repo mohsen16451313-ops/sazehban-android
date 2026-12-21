@@ -1,10 +1,13 @@
 package ir.sazehban.app
 
-import android.app.Activity
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,13 +72,112 @@ private fun FinanceScreen(context: Context) {
     var selectedContract by remember { mutableStateOf<Long?>(null) }; var payAmount by remember { mutableStateOf("") }; var payNote by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var expenseTitle by remember { mutableStateOf("") }; var expenseAmount by remember { mutableStateOf("") }; var employeeName by remember { mutableStateOf("") }; var expenseNote by remember { mutableStateOf("") }
-    var voiceTarget by remember { mutableStateOf("title") }; var notice by remember { mutableStateOf("") }
-    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if(result.resultCode==Activity.RESULT_OK){ val spoken=result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-            when(voiceTarget){"title"->expenseTitle=spoken;"amount"->expenseAmount=spoken;"employee"->employeeName=spoken;"note"->expenseNote=spoken;"contractor"->contractorName=spoken;"pay"->payAmount=spoken;"paynote"->payNote=spoken}
+    var voiceTarget by remember { mutableStateOf("title") }
+    var pendingVoiceTarget by remember { mutableStateOf("title") }
+    var voicePreview by remember { mutableStateOf("") }
+    var isListening by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+    val speechRecognizer = remember(context) {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    }
+    fun applyVoiceText(spoken: String) {
+        when (voiceTarget) {
+            "title" -> expenseTitle = spoken
+            "amount" -> expenseAmount = spoken
+            "employee" -> employeeName = spoken
+            "note" -> expenseNote = spoken
+            "contractor" -> contractorName = spoken
+            "pay" -> payAmount = spoken
+            "paynote" -> payNote = spoken
         }
     }
-    fun speak(target:String){voiceTarget=target; val i=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply{putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);putExtra(RecognizerIntent.EXTRA_LANGUAGE,"fa-IR");putExtra(RecognizerIntent.EXTRA_PROMPT,"اطلاعات را بیان کنید")};runCatching{voiceLauncher.launch(i)}.onFailure{notice="سرویس تشخیص گفتار روی این گوشی در دسترس نیست."} }
+    fun startVoiceRecognition(target: String) {
+        val recognizer = speechRecognizer
+        if (recognizer == null) {
+            notice = "سرویس تشخیص گفتار روی این گوشی در دسترس نیست."
+            return
+        }
+        voiceTarget = target
+        voicePreview = ""
+        isListening = true
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        }
+        runCatching { recognizer.startListening(intent) }
+            .onFailure {
+                isListening = false
+                notice = "شروع تشخیص گفتار ناموفق بود؛ مجوز میکروفون و سرویس گفتار گوشی را بررسی کنید."
+            }
+    }
+    val microphonePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startVoiceRecognition(pendingVoiceTarget)
+        else notice = "برای ورود صوتی، اجازه استفاده از میکروفون لازم است."
+    }
+    fun speak(target: String) {
+        pendingVoiceTarget = target
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startVoiceRecognition(target)
+        } else {
+            microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    fun stopOrSpeak(target: String) {
+        if (isListening && voiceTarget == target) {
+            speechRecognizer?.stopListening()
+            notice = "در حال نهایی‌کردن متن..."
+        } else {
+            speak(target)
+        }
+    }
+    DisposableEffect(speechRecognizer) {
+        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { notice = "آماده دریافت گفتار..." }
+            override fun onBeginningOfSpeech() { notice = "در حال شنیدن؛ متن به‌صورت زنده نمایش داده می‌شود." }
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { notice = "گفتار پایان یافت؛ متن در حال نهایی‌شدن است..." }
+            override fun onError(error: Int) {
+                isListening = false
+                voicePreview = ""
+                notice = when (error) {
+                    SpeechRecognizer.ERROR_AUDIO -> "خطای دریافت صدا؛ میکروفون را بررسی کنید."
+                    SpeechRecognizer.ERROR_CLIENT -> "سرویس گفتار متوقف شد؛ دوباره تلاش کنید."
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون داده نشده است."
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "سرویس گفتار به شبکه دسترسی ندارد؛ امکان آفلاین به سرویس گوشی وابسته است."
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "گفتاری تشخیص داده نشد؛ نزدیک‌تر و واضح‌تر صحبت کنید."
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "موتور گفتار مشغول است؛ چند لحظه بعد دوباره تلاش کنید."
+                    else -> "تشخیص گفتار ناموفق بود؛ دوباره تلاش کنید."
+                }
+            }
+            override fun onResults(results: Bundle?) {
+                val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                isListening = false
+                voicePreview = ""
+                if (spoken.isNotBlank()) {
+                    applyVoiceText(spoken)
+                    notice = "متن تشخیص داده شد؛ پیش از ذخیره آن را بازبینی کنید."
+                } else {
+                    notice = "متنی دریافت نشد؛ دوباره تلاش کنید."
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) {
+                voicePreview = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        onDispose {
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        }
+    }
     val filteredContracts=contracts.filter{search.isBlank()||it.name.contains(search,true)}
     val filteredPayments=payments.filter{search.isBlank()||it.name.contains(search,true)}
     val totalPaid=payments.sumOf{it.amount}
@@ -87,11 +189,20 @@ private fun FinanceScreen(context: Context) {
             Text(tr("این نسخه فقط ثبت پیش‌نویس و مشاهده اطلاعات محلی را انجام می‌دهد. پرداخت، تأیید مالی، امضای قرارداد و حذف سوابق تا اتصال هویت معتبر، تأیید سروری و ثبت ممیزی غیرفعال است."), style=MaterialTheme.typography.bodySmall)
         } }
         ScrollableTabRow(selectedTabIndex=tab){listOf("استادکاران و پرداخت","ثبت هزینه","تأیید هزینه‌ها").forEachIndexed{i,s->Tab(selected=tab==i,onClick={tab=i},text={Text(tr(s))})}}
-        if(notice.isNotBlank()) Text(notice,color=MaterialTheme.colorScheme.primary)
+        if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
+        if (voicePreview.isNotBlank()) {
+            Card {
+                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                    Text("پیش‌نمایش زنده گفتار", style = MaterialTheme.typography.labelMedium)
+                    Text(voicePreview, style = MaterialTheme.typography.bodyLarge)
+                    Text("این متن موقت است؛ نتیجه نهایی پس از پایان گفتار در فیلد قرار می‌گیرد.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         when(tab){
             0->{
                 Text(tr("تعریف استادکار / پیمانکار"),style=MaterialTheme.typography.titleMedium)
-                OutlinedTextField(contractorName,{contractorName=it},label={Text(tr("نام استادکار"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={ speak("contractor") }){Text(tr("🎙"))}})
+                OutlinedTextField(contractorName,{contractorName=it},label={Text(tr("نام استادکار"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={ stopOrSpeak("contractor") }){Text(if (isListening && voiceTarget == "contractor") "■" else tr("🎙"))}})
                 OutlinedTextField(trade,{trade=it},label={Text(tr("تخصص / شرح کار"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(contractTotal,{contractTotal=it},label={Text(tr("مبلغ کل قرارداد (تومان)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
                 Button(onClick={val n=financeDigits(contractTotal);if(contractorName.isBlank()||n<=0)notice="نام و مبلغ پیش‌نویس را درست وارد کنید." else{contracts.add(FinContract(System.currentTimeMillis(),contractorName.trim(),trade.trim(),n));saveContracts();contractorName="";trade="";contractTotal="";notice="پیش‌نویس اطلاعات استادکار در حافظه همین گوشی ذخیره شد؛ قرارداد معتبر یا امضاشده نیست."}},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پیش‌نویس استادکار"))}
