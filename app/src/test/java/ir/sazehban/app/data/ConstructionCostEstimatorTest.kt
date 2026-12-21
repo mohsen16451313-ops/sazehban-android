@@ -32,7 +32,7 @@ class ConstructionCostEstimatorTest {
         ))
         assertEquals(BigDecimal("2.000"), result.lines.single().measuredQuantity)
         assertEquals(BigDecimal("2.100"), result.lines.single().billableQuantity)
-        assertEquals(2_100_000L, result.grandTotalRial)
+        assertEquals(2_520_000L, result.grandTotalRial)
     }
 
     @Test fun overheadAndContingencyAreCalculatedSeparately() {
