@@ -1,6 +1,7 @@
 package ir.sazehban.app
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -142,6 +143,14 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var linkedContracts by remember{mutableStateOf<List<FinanceContractEntity>>(emptyList())}
     var linkedPayments by remember{mutableStateOf<List<FinancePaymentEntity>>(emptyList())}
     var linkedReceipts by remember{mutableStateOf<List<FinanceContractorReceiptEntity>>(emptyList())}
+    var linkedBankAccounts by remember{mutableStateOf<List<FinanceContractorBankAccountEntity>>(emptyList())}
+    var exportContent by remember{mutableStateOf("")}
+    val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){uri->
+        if(uri!=null){
+            val result=runCatching{context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use{it.write("\uFEFF");it.write(exportContent)} ?: error("امکان نوشتن فایل وجود ندارد.")}
+            message=if(result.isSuccess) "گزارش مالی استادکار به‌صورت CSV ذخیره شد." else "ساخت خروجی ناموفق بود: ${result.exceptionOrNull()?.message}"
+        }
+    }
     suspend fun persistContractor(item:DirectoryContractor){
         val dao=database.finance()
         if(dao.contractorById(organizationId,key,item.id)==null){
@@ -171,6 +180,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
         linkedContracts=dao.contractsForContractor(organizationId,key,contractorId)
         linkedPayments=dao.paymentsForContractor(organizationId,key,contractorId)
         linkedReceipts=dao.receiptsForContractor(organizationId,key,contractorId)
+        linkedBankAccounts=dao.bankAccountsForContractor(organizationId,key,contractorId)
     }
     fun load(){
         contractors=runCatching{
@@ -423,8 +433,39 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                             if(paidTotal>contractTotal) Text("اضافه‌پرداخت ثبت‌شده: "+directoryMoneyText(paidTotal-contractTotal))
                             Text("پرداخت‌های قدیمیِ نیازمند تطبیق: "+directoryMoneyText(unverifiedPaidTotal))
                             Text("فیش‌های مستقل: "+linkedReceipts.size)
+                            Text("شماره‌های ثبت‌شده: "+linkedBankAccounts.size)
                             Text("مانده فقط از پرداخت‌های دارای وضعیت تأییدشده محاسبه می‌شود. سوابق قدیمیِ واردشده از حافظه گوشی جداگانه نشان داده می‌شوند و تا تطبیق، پرداخت قطعی محسوب نمی‌شوند.",style=MaterialTheme.typography.bodySmall)
                         }}
+                        OutlinedButton(onClick={
+                            val chosen=selected
+                            if(chosen==null) message="ابتدا پرونده استادکار را انتخاب کنید."
+                            else{
+                                fun csv(v:String)="\"" + v.replace("\"","\"\"").replace("\r"," ").replace("\n"," ") + "\""
+                                fun row(vararg v:String)=v.joinToString(","){csv(it)}
+                                val rows=mutableListOf<String>()
+                                rows+=row("نوع رکورد","نام استادکار","تخصص","تماس","نوع شناسه بانکی","چهار رقم آخر","عنوان قرارداد","مبلغ ریال","تاریخ","وضعیت","شرح / پیگیری")
+                                rows+=row("مشخصات",chosen.name,chosen.trade,chosen.phone,"","","","","","","پروژه: "+project)
+                                linkedBankAccounts.forEach{bank->rows+=row("شناسه بانکی",chosen.name,chosen.trade,chosen.phone,bank.identifierType,bank.last4,"","","",if(bank.verifiedByUser)"تأیید کاربر" else "تأییدنشده",bank.bankName.orEmpty())}
+                                linkedContracts.forEach{contract->rows+=row("قرارداد",chosen.name,chosen.trade,chosen.phone,"","",contract.title,contract.totalAmount.toString(),"",contract.status,contract.currency)}
+                                linkedPayments.forEach{payment->
+                                    val title=linkedContracts.firstOrNull{it.id==payment.contractId}?.title.orEmpty()
+                                    rows+=row("پرداخت",chosen.name,chosen.trade,chosen.phone,"","",title,payment.amount.toString(),SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(Date(payment.createdAt)),payment.approvalState,payment.note)
+                                }
+                                linkedReceipts.forEach{receipt->
+                                    rows+=row("فیش",chosen.name,chosen.trade,chosen.phone,"","",linkedContracts.firstOrNull{it.id==receipt.contractId}?.title.orEmpty(),receipt.amountRial.toString(),SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(receipt.receiptDate)),receipt.reviewState,receipt.category+" - "+receipt.description+" - "+receipt.attachmentName)
+                                }
+                                receipts.filter{it.contractorId==chosen.id}.forEach{receipt->
+                                    if(linkedReceipts.none{it.id==receipt.id}) rows+=row("فیش محلی",chosen.name,chosen.trade,chosen.phone,"","",linkedContracts.firstOrNull{it.id==receipt.contractId}?.title.orEmpty(),receipt.amountRial.toString(),receipt.date,"DRAFT_REVIEW",receipt.category+" - "+receipt.note+" - "+receipt.fileName)
+                                }
+                                exportContent="\uFEFF"+rows.joinToString("\n")
+                                exportLauncher.launch("sazehban-"+chosen.name.replace(Regex("[^\\p{L}\\p{N}-]"),"_")+"-financial-report.csv")
+                            }
+                        },modifier=Modifier.fillMaxWidth()){Text("خروجی کامل پرونده مالی (CSV)")}
+                        linkedPayments.forEach{payment->
+                            val contractTitle=linkedContracts.firstOrNull{it.id==payment.contractId}?.title ?: "بدون عنوان قرارداد"
+                            Text("پرداخت: "+directoryMoneyText(payment.amount)+" | "+SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(Date(payment.createdAt))+" | "+payment.approvalState+" | "+contractTitle,style=MaterialTheme.typography.bodySmall)
+                            if(payment.note.isNotBlank()) Text("شرح: "+payment.note,style=MaterialTheme.typography.bodySmall)
+                        }
                         linkedContracts.forEach{contract->
                             val contractPaid=linkedPayments.filter{it.contractId==contract.id && it.currency=="IRR" && it.approvalState in setOf("APPROVED","PAID")}.sumOf{it.amount}
                             val contractLegacy=linkedPayments.filter{it.contractId==contract.id && it.currency=="IRR" && it.approvalState=="LEGACY_LOCAL_UNVERIFIED"}.sumOf{it.amount}
