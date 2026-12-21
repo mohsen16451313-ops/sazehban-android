@@ -25,6 +25,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
+import java.security.KeyStore
+import javax.crypto.KeyGenerator
+import javax.crypto.Mac
+import javax.crypto.SecretKey
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -44,10 +50,27 @@ private fun directoryDigits(value:String)=value.map{c->when(c){
     in '٠'..'٩'->('0'.code+c.code-'٠'.code).toChar()
     else->c
 }}.filter{it.isLetterOrDigit()}.joinToString("").uppercase(Locale.ROOT)
-private fun directoryHash(value:String):String {
+private fun directoryHash(context:Context,value:String):String {
     val normalized=directoryDigits(value)
     if(normalized.isBlank()) return ""
-    return MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray()).joinToString(""){"%02x".format(it)}
+    val alias="sazehban_contractor_bank_hmac_v1"
+    val keyStore=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+    val key=(keyStore.getKey(alias,null) as? SecretKey) ?: run {
+        val generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256,"AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(
+            alias,KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+        ).setDigests(KeyProperties.DIGEST_SHA256).build())
+        generator.generateKey()
+    }
+    return Mac.getInstance("HmacSHA256").run{
+        init(key)
+        doFinal(normalized.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
+    }
+}
+private fun directoryFinanceKey(base:String,project:String):String{
+    val encoded=android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+    return "${base}_project_${encoded}"
 }
 private fun directoryProjectKey(project:String)=MessageDigest.getInstance("SHA-256")
     .digest(project.trim().lowercase(Locale.ROOT).toByteArray()).take(12).joinToString(""){"%02x".format(it)}
@@ -159,6 +182,51 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     LaunchedEffect(key){
         load()
         val dao=database.finance()
+        // Import the existing local finance ledger once by stable legacy IDs. This preserves old contracts
+        // and payments without counting unverified legacy payments as approved transfers.
+        val legacyContracts=runCatching{JSONArray(prefs.getString(directoryFinanceKey("fin_contracts",project),"[]"))}.getOrDefault(JSONArray())
+        val contractorIdsByLegacyContract=mutableMapOf<Long,String>()
+        for(i in 0 until legacyContracts.length()){
+            val item=legacyContracts.optJSONObject(i)?:continue
+            val legacyId=item.optLong("id")
+            val contractorName=item.optString("name").trim()
+            if(legacyId==0L||contractorName.isBlank()) continue
+            val normalized=contractorName.lowercase(Locale.ROOT)
+            val matches=dao.contractorsByNormalizedName(organizationId,key,normalized)
+            val contractor=matches.singleOrNull()?:if(matches.isEmpty()){
+                FinanceContractorEntity(
+                    id="legacy-contractor-${legacyId}",organizationId=organizationId,projectId=key,
+                    name=contractorName,normalizedName=normalized,trade=item.optString("trade"),
+                    phone=null,createdAt=legacyId,updatedAt=System.currentTimeMillis()
+                ).also{runCatching{dao.insertContractor(it)}}
+            }else null
+            if(contractor!=null){
+                contractorIdsByLegacyContract[legacyId]=contractor.id
+                runCatching{dao.insertContractIfAbsent(FinanceContractEntity(
+                    id="legacy-contract-${legacyId}",organizationId=organizationId,projectId=key,
+                    contractorId=contractor.id,title=item.optString("trade").ifBlank{"قرارداد استادکار"},
+                    totalAmount=item.optLong("total").coerceAtLeast(0L),currency="IRR",
+                    status="LEGACY_LOCAL",startDate=null,endDate=null,createdAt=legacyId,
+                    updatedAt=System.currentTimeMillis()
+                ))}
+            }
+        }
+        val legacyPayments=runCatching{JSONArray(prefs.getString(directoryFinanceKey("fin_payments",project),"[]"))}.getOrDefault(JSONArray())
+        for(i in 0 until legacyPayments.length()){
+            val item=legacyPayments.optJSONObject(i)?:continue
+            val legacyPaymentId=item.optLong("id")
+            val legacyContractId=item.optLong("contractorId")
+            val contractorId=contractorIdsByLegacyContract[legacyContractId]?:continue
+            val date=item.optString("date")
+            val paidAt=runCatching{SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).parse(date)?.time}.getOrNull()?:legacyPaymentId
+            runCatching{dao.insertPaymentIfAbsent(FinancePaymentEntity(
+                id="legacy-payment-${legacyPaymentId}",organizationId=organizationId,projectId=key,
+                contractId="legacy-contract-${legacyContractId}",contractorId=contractorId,
+                amount=item.optLong("amount").coerceAtLeast(0L),currency="IRR",note=item.optString("note"),
+                receiptUri=null,approvalState="LEGACY_LOCAL_UNVERIFIED",createdBy="local-legacy-import",
+                createdAt=paidAt,updatedAt=paidAt
+            ))}
+        }
         val roomContractors=dao.contractors(organizationId,key)
         val roomMapped=roomContractors.map{entity->
             val bank=dao.bankAccountsForContractor(organizationId,key,entity.id)
@@ -218,7 +286,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     }
 
     val normalizedQuery=directoryDigits(query)
-    val queryHash=directoryHash(query)
+    val queryHash=directoryHash(context,query)
     val found=contractors.filter{c->
         query.isBlank() || c.name.contains(query.trim(),true) || c.trade.contains(query.trim(),true) ||
         c.phone.contains(normalizedQuery) ||
@@ -231,7 +299,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             item{Card{Column(Modifier.fillMaxWidth().padding(12.dp)){
                 Text("پروژه: "+project,style=MaterialTheme.typography.titleLarge)
                 Text("اطلاعات استادکار، شماره‌های بانکی و فیش‌ها فقط در پرونده همین پروژه دسته‌بندی می‌شوند.")
-                Text("شماره کامل بانکی ذخیره نمی‌شود؛ برای جست‌وجوی دقیق، اثرانگشت SHA-256 و چهار رقم آخر نگهداری می‌شود.",style=MaterialTheme.typography.bodySmall)
+                Text("شماره کامل بانکی ذخیره نمی‌شود؛ برای جست‌وجو، اثرانگشت HMAC مبتنی بر کلید Android Keystore و چهار رقم آخر نگهداری می‌شود.",style=MaterialTheme.typography.bodySmall)
             }}}
             item{
                 Text("تعریف استادکار",style=MaterialTheme.typography.titleMedium)
@@ -243,7 +311,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 OutlinedTextField(account,{account=it},label={Text("شماره حساب")},modifier=Modifier.fillMaxWidth())
                 Button(onClick={
                     val item=DirectoryContractor(UUID.randomUUID().toString(),name.trim(),trade.trim(),phone.trim(),
-                        directoryHash(iban),directoryHash(card),directoryHash(account),
+                        directoryHash(context,iban),directoryHash(context,card),directoryHash(context,account),
                         directoryDigits(iban).takeLast(4),directoryDigits(card).takeLast(4),
                         directoryDigits(account).takeLast(4),System.currentTimeMillis())
                     if(item.name.isBlank()||item.trade.isBlank())message="نام و تخصص استادکار الزامی است."
