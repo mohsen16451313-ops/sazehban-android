@@ -69,17 +69,18 @@ class OperationsActivity : ComponentActivity() {
 private fun OperationsCenter(context: Context) {
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
     val activeProject = remember { prefs.getString("project_name", "پروژه نمونه")?.takeIf { it.isNotBlank() } ?: "پروژه نمونه" }
+    val legacyOwner = remember { prefs.getString("ops_legacy_owner", null) ?: activeProject.also { prefs.edit().putString("ops_legacy_owner", it).apply() } }
     val projects = remember { mutableStateListOf<OpsProject>().apply {
         try { val a=JSONArray(prefs.getString("ops_projects","[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsProject(o.optLong("id"),o.optString("name"),o.optString("address"),o.optLong("budget")))}} catch(_:Exception){clear()}
     } }
     val employees = remember { mutableStateListOf<OpsEmployee>().apply {
-        try { val a=JSONArray(prefs.getString(opsScopedKey("ops_employees", activeProject), prefs.getString("ops_employees", "[]")) ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsEmployee(o.optLong("id"),o.optString("name"),o.optString("phone"),o.optString("role"),o.optString("project"),o.optString("payType","ماهانه"),o.optLong("basePay"),o.optInt("expectedDays",26),o.optInt("dailyHours",8),o.optDouble("overtimeFactor",1.4)))}} catch(_:Exception){clear()}
+        try { val a=JSONArray(prefs.getString(opsScopedKey("ops_employees", activeProject), if (legacyOwner == activeProject) prefs.getString("ops_employees", "[]") else "[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsEmployee(o.optLong("id"),o.optString("name"),o.optString("phone"),o.optString("role"),o.optString("project"),o.optString("payType","ماهانه"),o.optLong("basePay"),o.optInt("expectedDays",26),o.optInt("dailyHours",8),o.optDouble("overtimeFactor",1.4)))}} catch(_:Exception){clear()}
     } }
     val attendance = remember { mutableStateListOf<OpsAttendance>().apply {
-        try { val a=JSONArray(prefs.getString(opsScopedKey("ops_attendance", activeProject), prefs.getString("ops_attendance", "[]")) ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsAttendance(o.optLong("employeeId"),o.optString("employeeName"),o.optString("date"),o.optLong("inAt"),o.optLong("outAt")))}} catch(_:Exception){clear()}
+        try { val a=JSONArray(prefs.getString(opsScopedKey("ops_attendance", activeProject), if (legacyOwner == activeProject) prefs.getString("ops_attendance", "[]") else "[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsAttendance(o.optLong("employeeId"),o.optString("employeeName"),o.optString("date"),o.optLong("inAt"),o.optLong("outAt")))}} catch(_:Exception){clear()}
     } }
     val checks = remember { mutableStateListOf<OpsCheck>().apply {
-        try { val a=JSONArray(prefs.getString(opsScopedKey("ops_checks", activeProject), prefs.getString("ops_checks", "[]")) ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsCheck(o.optLong("id"),o.optString("number"),o.optString("bank"),o.optLong("amount"),o.optString("dueDate"),o.optString("kind"),o.optString("party"),o.optBoolean("settled")))}} catch(_:Exception){clear()}
+        try { val a=JSONArray(prefs.getString(opsScopedKey("ops_checks", activeProject), if (legacyOwner == activeProject) prefs.getString("ops_checks", "[]") else "[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsCheck(o.optLong("id"),o.optString("number"),o.optString("bank"),o.optLong("amount"),o.optString("dueDate"),o.optString("kind"),o.optString("party"),o.optBoolean("settled")))}} catch(_:Exception){clear()}
     } }
     fun saveProjects(){val a=JSONArray();projects.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("address",it.address).put("budget",it.budget))};prefs.edit().putString("ops_projects",a.toString()).apply()}
     fun saveEmployees(){val a=JSONArray();employees.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("phone",it.phone).put("role",it.role).put("project",it.project).put("payType",it.payType).put("basePay",it.basePay).put("expectedDays",it.expectedDays).put("dailyHours",it.dailyHours).put("overtimeFactor",it.overtimeFactor))};prefs.edit().putString(opsScopedKey("ops_employees", activeProject),a.toString()).apply()}
