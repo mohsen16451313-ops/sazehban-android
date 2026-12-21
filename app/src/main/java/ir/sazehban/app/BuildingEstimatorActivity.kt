@@ -105,7 +105,7 @@ private fun BuildingEstimatorScreen(projectName:String){
         }
         edit.putBoolean("estimator_toman_to_rial_v1", true).apply()
     }
-    var project by remember{mutableStateOf(prefs.getString("est_project","")?:"")}
+    var project by remember(projectName){mutableStateOf(prefs.getString(scopedKey("est_project"),projectName)?:projectName)}
     var selectedCity by remember{mutableStateOf(prefs.getString(scopedKey("est_city"),"شیراز")?:"شیراز")}
     var cityMenu by remember{mutableStateOf(false)}
     var newCity by remember{mutableStateOf("")}
