@@ -127,10 +127,23 @@ data class FinancePaymentEntity(
     val note: String,
     val receiptUri: String?,
     val approvalState: String = "DRAFT",
-    /** CASH, CARD_TO_CARD, CHEQUE, or OTHER. */
+    /** CASH, CARD_TO_CARD, BANK_TRANSFER, CHEQUE, or OTHER. */
     @ColumnInfo(defaultValue = "'UNSPECIFIED'") val paymentMethod: String = "UNSPECIFIED",
+    /** Bank tracking/reference number; never used as proof of settlement by itself. */
     val referenceNumber: String? = null,
+    /** Cheque identifiers and dates are separate from bank transfer references. */
+    val chequeNumber: String? = null,
+    val chequeIssueDate: Long? = null,
     val chequeDueDate: Long? = null,
+    val bankName: String? = null,
+    val accountHolder: String? = null,
+    /** Full bank identifiers are never persisted; only keyed HMAC and last four digits. */
+    val sourceIdentifierType: String? = null,
+    val sourceIdentifierDigest: String? = null,
+    val sourceIdentifierLast4: String? = null,
+    val destinationIdentifierType: String? = null,
+    val destinationIdentifierDigest: String? = null,
+    val destinationIdentifierLast4: String? = null,
     val createdBy: String,
     val createdAt: Long,
     val updatedAt: Long
