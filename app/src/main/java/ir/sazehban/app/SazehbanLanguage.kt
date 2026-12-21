@@ -306,7 +306,8 @@ private val translations: Map<String, Pair<String, String>> = mapOf(
     "حذف پروژه از فهرست" to ("حذف المشروع من القائمة" to "Remove project from list"),
     "تأیید حذف از فهرست" to ("تأكيد الإزالة من القائمة" to "Confirm removal from list"),
     "حذف" to ("حذف" to "Remove"),
-    "انصراف" to ("إلغاء" to "Cancel")
+    "انصراف" to ("إلغاء" to "Cancel"),
+    "📏 اندازه‌گیری روی نقشه PDF / تصویر" to ("📏 القياس على مخطط PDF / صورة" to "📏 Measure on PDF / image plan")
 )
 
 @Composable
