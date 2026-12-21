@@ -148,6 +148,16 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var contractTitle by remember{mutableStateOf("")}
     var contractAmount by remember{mutableStateOf("")}
     var contractDescription by remember{mutableStateOf("")}
+    var draftEmployer by remember{mutableStateOf("")}
+    var draftScope by remember{mutableStateOf("")}
+    var draftStartDate by remember{mutableStateOf("")}
+    var draftEndDate by remember{mutableStateOf("")}
+    var draftPaymentTerms by remember{mutableStateOf("")}
+    var draftObligations by remember{mutableStateOf("")}
+    var draftWarranty by remember{mutableStateOf("")}
+    var draftDelayTerms by remember{mutableStateOf("")}
+    var draftDeliveryTerms by remember{mutableStateOf("")}
+    var draftDisputeTerms by remember{mutableStateOf("")}
     var contractDocPath by remember{mutableStateOf("")}
     var contractDocName by remember{mutableStateOf("")}
     var paymentAmount by remember{mutableStateOf("")}
@@ -500,6 +510,97 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                         OutlinedTextField(contractTitle,{contractTitle=it},label={Text("عنوان قرارداد / موضوع کار")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(contractAmount,{contractAmount=it},label={Text("مبلغ کل قرارداد به ریال")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(contractDescription,{contractDescription=it},label={Text("شرح، شرایط و توضیحات قرارداد")},modifier=Modifier.fillMaxWidth())
+                        Text("ساخت پیش‌نویس قرارداد قابل ویرایش و چاپ",style=MaterialTheme.typography.titleSmall)
+                        OutlinedTextField(draftEmployer,{draftEmployer=it},label={Text("نام کارفرما / طرف اول")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(draftScope,{draftScope=it},label={Text("شرح دقیق موضوع و محدوده کار")},modifier=Modifier.fillMaxWidth(),minLines=2)
+                        OutlinedTextField(draftStartDate,{draftStartDate=it},label={Text("تاریخ شروع YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(draftEndDate,{draftEndDate=it},label={Text("تاریخ پایان / مدت اجرا")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(draftPaymentTerms,{draftPaymentTerms=it},label={Text("مراحل پرداخت، پیش‌پرداخت و صورت‌وضعیت")},modifier=Modifier.fillMaxWidth(),minLines=2)
+                        OutlinedTextField(draftObligations,{draftObligations=it},label={Text("تعهدات کارفرما و پیمانکار")},modifier=Modifier.fillMaxWidth(),minLines=2)
+                        OutlinedTextField(draftWarranty,{draftWarranty=it},label={Text("ضمانت حسن انجام کار و دوره رفع عیب")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(draftDelayTerms,{draftDelayTerms=it},label={Text("شرایط تأخیر، تمدید و خسارت توافقی")},modifier=Modifier.fillMaxWidth(),minLines=2)
+                        OutlinedTextField(draftDeliveryTerms,{draftDeliveryTerms=it},label={Text("تحویل موقت، قطعی و صورت‌جلسه")},modifier=Modifier.fillMaxWidth(),minLines=2)
+                        OutlinedTextField(draftDisputeTerms,{draftDisputeTerms=it},label={Text("قانون حاکم و روش حل اختلاف")},modifier=Modifier.fillMaxWidth())
+                        Button(onClick={
+                            if(contractTitle.isBlank()||draftEmployer.isBlank()||draftScope.isBlank())
+                                message="عنوان قرارداد، نام کارفرما و شرح محدوده کار الزامی است."
+                            else scope.launch{
+                                runCatching{
+                                    val now=System.currentTimeMillis()
+                                    val contractId=UUID.randomUUID().toString()
+                                    val amountValue=directoryMoney(contractAmount)?:0L
+                                    val draftText="""پیش‌نویس قرارداد اجرای عملیات ساختمانی
+وضعیت: پیش‌نویس ـ فاقد امضا و تأیید نهایی
+
+۱) مشخصات طرفین
+کارفرما / طرف اول: ${draftEmployer.trim()}
+پیمانکار / طرف دوم: ${c.name}
+تخصص / موضوع فعالیت پیمانکار: ${c.trade}
+پروژه: ${project}
+
+۲) موضوع و محدوده کار
+عنوان: ${contractTitle.trim()}
+شرح محدوده و اقلام کار: ${draftScope.trim()}
+
+۳) مبلغ و مبنای مالی
+مبلغ کل توافقی: ${if(amountValue>0) directoryMoneyText(amountValue) else "در زمان توافق تکمیل شود"}
+واحد پول: ریال
+شرح و شرایط مالی تکمیلی: ${contractDescription.trim().ifBlank{"تکمیل شود"}}
+
+۴) مدت و برنامه اجرا
+تاریخ شروع: ${draftStartDate.trim().ifBlank{"تکمیل شود"}}
+تاریخ پایان / مدت: ${draftEndDate.trim().ifBlank{"تکمیل شود"}}
+تمدید مدت فقط با توافق کتبی طرفین و ثبت علت و مدت تمدید معتبر است.
+
+۵) مراحل پرداخت و صورت‌وضعیت
+${draftPaymentTerms.trim().ifBlank{"مراحل، درصدها، مدارک لازم و زمان پرداخت باید پیش از امضا دقیقاً تکمیل شود."}}
+هر پرداخت باید با رسید و ارجاع به مرحله یا صورت‌وضعیت مربوط ثبت شود. ثبت در نرم‌افزار به‌تنهایی دلیل انتقال وجه نیست.
+
+۶) تعهدات طرفین
+${draftObligations.trim().ifBlank{"تعهدات اختصاصی کارفرما و پیمانکار، تأمین مصالح، ابزار، نیروی انسانی، ایمنی و دسترسی کارگاه باید تکمیل شود."}}
+
+۷) کیفیت، ضمانت و رفع عیب
+${draftWarranty.trim().ifBlank{"معیارهای پذیرش، مدت ضمانت و مهلت رفع عیب باید با توافق طرفین تعیین شود."}}
+
+۸) تأخیر، تغییرکار و توقف
+${draftDelayTerms.trim().ifBlank{"نحوه اعلام تأخیر، موارد مجاز تمدید، خسارت احتمالی و فرآیند دستورکار اضافی باید پیش از امضا مشخص شود."}}
+هر تغییر در مقدار، نقشه، مشخصات یا مبلغ کار باید با دستورکار/الحاقیه مکتوب و تأیید طرفین ثبت شود.
+
+۹) تحویل و تسویه
+${draftDeliveryTerms.trim().ifBlank{"شرایط تحویل موقت، فهرست نواقص، مهلت رفع عیب، تحویل قطعی و تسویه نهایی تکمیل شود."}}
+
+۱۰) فسخ، اختلاف و قانون حاکم
+${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت رفع تخلف، مرجع حل اختلاف و قانون حاکم باید با توجه به محل پروژه و توافق طرفین درج شود."}}
+
+۱۱) پیوست‌ها و نسخ
+نقشه‌ها، مشخصات فنی، برنامه زمان‌بندی، فهرست مقادیر، دستورکارها و صورت‌جلسات مورد توافق جزء پیوست‌های قرارداد خواهند بود.
+این متن صرفاً الگوی اولیه است. تمام قسمت‌های خالی باید تکمیل و متن با قوانین محل پروژه و نظر مشاور حقوقی بررسی شود.
+امضای کارفرما:                         امضای پیمانکار:
+نام و تاریخ:                            نام و تاریخ:
+"""
+                                    val dir=File(context.filesDir,"contracts/"+selectedProjectKey).apply{mkdirs()}
+                                    val file=File(dir,"draft-contract-"+contractId+".txt")
+                                    file.writeText(draftText,Charsets.UTF_8)
+                                    database.finance().insertContract(FinanceContractEntity(
+                                        id=contractId,organizationId=organizationId,projectId=selectedProjectKey,
+                                        contractorId=c.id,title=contractTitle.trim(),totalAmount=amountValue,currency="IRR",
+                                        status="DRAFT",startDate=null,endDate=null,createdAt=now,updatedAt=now
+                                    ))
+                                    database.finance().insertContractDocument(FinanceContractDocumentEntity(
+                                        id=UUID.randomUUID().toString(),organizationId=organizationId,projectId=selectedProjectKey,
+                                        contractId=contractId,version=1,documentPath=file.relativeTo(context.filesDir).invariantSeparatorsPath,
+                                        documentName=file.name,description="پیش‌نویس متنی تولیدشده در برنامه؛ نیازمند تکمیل و بازبینی حقوقی",createdAt=now
+                                    ))
+                                    refreshLinkedRecords(c.id,selectedProjectKey)
+                                    contractTitle="";contractAmount="";contractDescription=""
+                                    draftEmployer="";draftScope="";draftStartDate="";draftEndDate=""
+                                    draftPaymentTerms="";draftObligations="";draftWarranty="";draftDelayTerms=""
+                                    draftDeliveryTerms="";draftDisputeTerms=""
+                                    message="پیش‌نویس قرارداد در پرونده استادکار و پروژه ذخیره شد؛ وضعیت آن DRAFT است."
+                                }.onFailure{message="ساخت پیش‌نویس قرارداد ناموفق بود: ${it.message}"}
+                            }
+                        },modifier=Modifier.fillMaxWidth()){Text("تولید و ذخیره پیش‌نویس قرارداد")}
+                        Text("پیش‌نویس به‌صورت فایل متنی در پرونده قرارداد ذخیره می‌شود. مبلغ خالی با صفر ثبت می‌شود و باید پیش از امضا تکمیل شود.",style=MaterialTheme.typography.bodySmall)
                         OutlinedButton(onClick={contractPicker.launch(arrayOf("application/pdf","image/*"))},modifier=Modifier.fillMaxWidth()){Text(if(contractDocName.isBlank())"افزودن فایل نسخه قرارداد (PDF/عکس)" else "نسخه انتخاب‌شده: "+contractDocName)}
                         Button(onClick={
                             val total=directoryMoney(contractAmount)
