@@ -237,6 +237,9 @@ interface ProjectAccountingDao {
     @Query("UPDATE purchase_invoices SET status = :status, updatedAt = :updatedAt WHERE id = :invoice AND organizationId = :org AND projectId = :project")
     suspend fun updateInvoiceStatus(invoice: String, org: String, project: String, status: String, updatedAt: Long): Int
 
+    @Query("UPDATE purchase_invoices SET status = 'VOID', notes = CASE WHEN TRIM(notes) = '' THEN 'VOID_REASON: ' || :reason ELSE notes || char(10) || 'VOID_REASON: ' || :reason END, updatedAt = :updatedAt WHERE id = :invoice AND organizationId = :org AND projectId = :project AND status != 'VOID'")
+    suspend fun voidInvoice(invoice: String, org: String, project: String, reason: String, updatedAt: Long): Int
+
     @Query("UPDATE purchase_payment_schedules SET status = 'CANCELLED', updatedAt = :updatedAt WHERE invoiceId = :invoice AND organizationId = :org AND projectId = :project AND status != 'CANCELLED'")
     suspend fun cancelSchedulesForInvoice(invoice: String, org: String, project: String, updatedAt: Long): Int
 }
