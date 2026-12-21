@@ -53,7 +53,9 @@ private fun financeFormatInput(input: String): String {
             else -> ch
         }
     }.filter(Char::isDigit).take(15).joinToString("")
-    return normalized.toLongOrNull()?.let { String.format(Locale.US, "%,d", it) } ?: normalized
+    // Never insert grouping separators while the user is typing: that moves the cursor
+    // and can reorder trailing zeros on some Persian/Arabic keyboards.
+    return normalized
 }
 private fun financeDate() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
 private fun financeProjectId(project: String): String = MessageDigest.getInstance("SHA-256")
@@ -319,7 +321,7 @@ private fun FinanceScreen(context: Context) {
                     Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)tr("انتخاب شد") else tr("ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
                 }}
                 }
-                if(selectedContract!=null){OutlinedTextField(payAmount,{payAmount=financeFormatInput(it)},label={Text(tr("مبلغ این مرحله (ریال)"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("pay")}){Text(if (isListening && voiceTarget == "pay") "■" else tr("🎙"))}});OutlinedTextField(payNote,{payNote=it},label={Text(tr("شرح / شماره رسید"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("paynote")}){Text(tr("🎙"))}});Button(onClick={notice="اجرای پرداخت از این نسخه محلی مجاز نیست؛ ابتدا باید درخواست پرداخت به سرور ارسال و دو تأیید مستقل ثبت شود."},modifier=Modifier.fillMaxWidth(),enabled=false){Text(tr("ثبت پرداخت — قفل امنیتی فعال"))}}
+                if(selectedContract!=null){OutlinedTextField(payAmount,{payAmount=financeFormatInput(it)},label={Text(tr("مبلغ این مرحله (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("pay")}){Text(if (isListening && voiceTarget == "pay") "■" else tr("🎙"))}});OutlinedTextField(payNote,{payNote=it},label={Text(tr("شرح / شماره رسید"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("paynote")}){Text(tr("🎙"))}});Button(onClick={notice="اجرای پرداخت از این نسخه محلی مجاز نیست؛ ابتدا باید درخواست پرداخت به سرور ارسال و دو تأیید مستقل ثبت شود."},modifier=Modifier.fillMaxWidth(),enabled=false){Text(tr("ثبت پرداخت — قفل امنیتی فعال"))}}
                 OutlinedTextField(search,{search=it},label={Text(tr("جست‌وجوی استادکار با نام"))},modifier=Modifier.fillMaxWidth())
                 Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium)
                 filteredPayments.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(p.name+" | "+financeMoney(p.amount)+" ریال");Text(p.date+" — "+p.note);TextButton(onClick={notice="حذف سابقه پرداخت فقط از مسیر سند اصلاحی و با تأیید مجاز انجام می‌شود."},enabled=false){Text(tr("حذف قفل است"))}}}}
@@ -329,7 +331,7 @@ private fun FinanceScreen(context: Context) {
                 Text(tr("ثبت هزینه توسط کارمند"),style=MaterialTheme.typography.titleMedium)
                 OutlinedTextField(employeeName,{employeeName=it},label={Text(tr("نام ثبت‌کننده"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("employee")}){Text(tr("🎙"))}})
                 OutlinedTextField(expenseTitle,{expenseTitle=it},label={Text(tr("شرح هزینه"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("title")}){Text(tr("🎙"))}})
-                OutlinedTextField(expenseAmount,{expenseAmount=financeFormatInput(it)},label={Text(tr("مبلغ به ریال"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("amount")}){Text(tr("🎙"))}})
+                OutlinedTextField(expenseAmount,{expenseAmount=financeFormatInput(it)},label={Text(tr("مبلغ به ریال"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("amount")}){Text(tr("🎙"))}})
                 OutlinedTextField(expenseNote,{expenseNote=it},label={Text(tr("فروشنده، فاکتور یا توضیح"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("note")}){Text(tr("🎙"))}})
                 Text(tr("گفتار به متن تبدیل می‌شود؛ مبلغ و شرح را بازبینی کنید. هزینه تا تأیید نهایی قطعی نیست."),style=MaterialTheme.typography.bodySmall)
                 Button(onClick={val n=financeDigits(expenseAmount);if(employeeName.isBlank()||expenseTitle.isBlank()||n<=0)notice="نام، شرح و مبلغ معتبر لازم است." else{expenses.add(FinExpense(System.currentTimeMillis(),expenseTitle,n,employeeName,expenseNote,"در انتظار حسابدار","","",financeDate()));saveExpenses();expenseTitle="";expenseAmount="";expenseNote="";notice="هزینه فقط در حافظه همین گوشی ذخیره شد؛ هنوز برای حسابدار ارسال یا تأیید نشده است."}},modifier=Modifier.fillMaxWidth()){Text(tr("ارسال برای تأیید"))}
