@@ -28,6 +28,34 @@ object AccountingCurrency {
 }
 
 /**
+ * Locale-independent parsing for construction quantities.
+ * Quantities are persisted as thousandths; more than three decimal places are rejected
+ * instead of silently rounded. Persian and Arabic digits/separators are supported.
+ */
+object AccountingNumber {
+    fun normalize(input: String): String = input.trim()
+        .replace(",", "")
+        .replace("٬", "")
+        .replace("٫", ".")
+        .replace(" ", "")
+        .map { c ->
+            when (c) {
+                in '۰'..'۹' -> ('0'.code + (c.code - '۰'.code)).toChar()
+                in '٠'..'٩' -> ('0'.code + (c.code - '٠'.code)).toChar()
+                else -> c
+            }
+        }.joinToString("")
+
+    fun parseQuantityMilli(input: String): Long? = runCatching {
+        val normalized = normalize(input)
+        require(normalized.matches(Regex("(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,3})?")))
+        val value = java.math.BigDecimal(normalized)
+        require(value.signum() > 0)
+        value.movePointRight(3).longValueExact()
+    }.getOrNull()
+}
+
+/**
  * A purchase invoice can only be voided locally when it has no recorded payment
  * and a non-empty reason. This is a client-side integrity guard, not server authorization.
  */
