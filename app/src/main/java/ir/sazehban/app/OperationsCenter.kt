@@ -101,15 +101,26 @@ class OperationsActivity : ComponentActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 501)
         }
         val language = SazehbanLanguage.load(this)
-        setContent { MaterialTheme { CompositionLocalProvider(LocalSazehbanLanguage provides language, LocalLayoutDirection provides if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) { OperationsCenter(this) } } }
+        val selectedProject = intent.getStringExtra("project_name")
+            ?.takeIf { it.isNotBlank() }
+            ?: getSharedPreferences("sazehban_data", Context.MODE_PRIVATE)
+                .getString("project_name", "پروژه نمونه")
+        setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalSazehbanLanguage provides language,
+                    LocalLayoutDirection provides if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                ) { OperationsCenter(this, selectedProject ?: "پروژه نمونه") }
+            }
+        }
     }
 }
 
 @Composable
-private fun OperationsCenter(context: Context) {
+private fun OperationsCenter(context: Context, selectedProject: String) {
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
     migrateLegacyOperationsAmountsToRial(prefs)
-    val activeProject = remember { prefs.getString("project_name", "پروژه نمونه")?.takeIf { it.isNotBlank() } ?: "پروژه نمونه" }
+    val activeProject = remember(selectedProject) { selectedProject.trim().ifBlank { "پروژه نمونه" } }
     val legacyOwner = remember { prefs.getString("ops_legacy_owner", null) ?: activeProject.also { prefs.edit().putString("ops_legacy_owner", it).apply() } }
     val projects = remember { mutableStateListOf<OpsProject>().apply {
         try { val a=JSONArray(prefs.getString("ops_projects","[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsProject(o.optLong("id"),o.optString("name"),o.optString("address"),o.optLong("budget")))}} catch(_:Exception){clear()}
