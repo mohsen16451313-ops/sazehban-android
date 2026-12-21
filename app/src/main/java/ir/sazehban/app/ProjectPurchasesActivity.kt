@@ -293,7 +293,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     val discountMinor = purchaseMinor(discount, currency) ?: 0L
     val taxMinor = purchaseMinor(tax, currency) ?: 0L
     val total = (subtotal - discountMinor + taxMinor).coerceAtLeast(0L)
-    val vendorGroups = remember(invoices) { invoices.groupBy { it.vendorNameSnapshot to it.currency } }
+    val vendorGroups = remember(invoices) { invoices.filter { it.status != "SUBMITTED" }.groupBy { it.vendorNameSnapshot to it.currency } }
 
     Scaffold(topBar = {
         TopAppBar(
@@ -618,7 +618,8 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                     val result = runCatching {
                                         db.withTransaction {
                                             val history = dao.paymentHistory(PURCHASE_ORG, projectId, invoiceToVoid.id)
-                                            if (!canVoidPurchaseInvoice(invoiceToVoid.status, history.isNotEmpty(), voidReason)) {
+                                            val declaredPayments = dao.paymentSchedule(PURCHASE_ORG, projectId, invoiceToVoid.id).any { it.paidMinor > 0L }
+                                            if (!canVoidPurchaseInvoice(invoiceToVoid.status, history.isNotEmpty() || declaredPayments, voidReason)) {
                                                 throw IllegalStateException("فقط فاکتور پیش‌نویس یا تأییدنشده بدون پرداخت ثبت‌شده و با دلیل معتبر قابل لغو است.")
                                             }
                                             val now = System.currentTimeMillis()
