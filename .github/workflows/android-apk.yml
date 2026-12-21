@@ -27,6 +27,8 @@ jobs:
           test -f settings.gradle.kts
           test -f app/build.gradle.kts
           test -f app/src/main/AndroidManifest.xml
+      - name: Run governance and unit tests
+        run: gradle testDebugUnitTest --stacktrace
       - name: Build debug APK (test only)
         run: gradle assembleDebug --stacktrace
       - name: Upload debug APK
