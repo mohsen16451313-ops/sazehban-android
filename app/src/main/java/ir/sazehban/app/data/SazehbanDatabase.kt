@@ -81,6 +81,9 @@ interface SyncOutboxDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun enqueue(item: SyncOutboxEntity): Long
 
+    @Query("SELECT * FROM sync_outbox WHERE idempotencyKey = :key LIMIT 1")
+    suspend fun findByIdempotencyKey(key: String): SyncOutboxEntity?
+
     @Query("""
         UPDATE sync_outbox
         SET state = :state, attempts = attempts + :attemptDelta, lastError = :error
@@ -120,6 +123,16 @@ abstract class SazehbanDatabase : RoomDatabase() {
     }
 }
 
+
+/** A retry is idempotent only when the key is bound to the exact same logical request. */
+internal fun isSameIdempotentRequest(existing: SyncOutboxEntity, incoming: SyncOutboxEntity): Boolean =
+    existing.organizationId == incoming.organizationId &&
+        existing.projectId == incoming.projectId &&
+        existing.entityType == incoming.entityType &&
+        existing.entityId == incoming.entityId &&
+        existing.operation == incoming.operation &&
+        existing.payloadJson == incoming.payloadJson &&
+        existing.baseVersion == incoming.baseVersion
 
 /** Organization-scoped local persistence boundary; server authorization remains mandatory. */
 class SazehbanLocalRepository(private val database: SazehbanDatabase) {
@@ -169,7 +182,7 @@ class SazehbanLocalRepository(private val database: SazehbanDatabase) {
         }
         require(operation in setOf("CREATE", "UPDATE", "DELETE")) { "عملیات نامعتبر است." }
         require(idempotencyKey.isNotBlank()) { "کلید جلوگیری از ثبت تکراری الزامی است." }
-        val insertedRowId = database.outbox().enqueue(SyncOutboxEntity(
+        val item = SyncOutboxEntity(
             id = java.util.UUID.randomUUID().toString(),
             organizationId = organizationId,
             projectId = projectId,
@@ -180,9 +193,14 @@ class SazehbanLocalRepository(private val database: SazehbanDatabase) {
             baseVersion = baseVersion,
             idempotencyKey = idempotencyKey,
             createdAt = System.currentTimeMillis()
-        ))
-        // A duplicate idempotency key is treated as an already-accepted request.
-        return insertedRowId != -1L
+        )
+        val insertedRowId = database.outbox().enqueue(item)
+        if (insertedRowId != -1L) return true
+
+        // IGNORE means the unique key already exists. Accept only an exact retry;
+        // never silently treat a reused key with different data as successful.
+        val existing = database.outbox().findByIdempotencyKey(idempotencyKey)
+        return existing != null && isSameIdempotentRequest(existing, item)
     }
 
     suspend fun pendingChanges(organizationId: String, limit: Int = 100): List<SyncOutboxEntity> {
