@@ -5,6 +5,9 @@ on:
     branches: [ main ]
 permissions:
   contents: read
+concurrency:
+  group: sazehban-android-build
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
