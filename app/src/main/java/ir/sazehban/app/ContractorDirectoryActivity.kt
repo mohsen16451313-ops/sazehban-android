@@ -13,6 +13,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import ir.sazehban.app.data.FinanceContractorEntity
+import ir.sazehban.app.data.FinanceContractorBankAccountEntity
+import ir.sazehban.app.data.FinanceContractorReceiptEntity
+import ir.sazehban.app.data.FinanceContractEntity
+import ir.sazehban.app.data.FinancePaymentEntity
+import ir.sazehban.app.data.SazehbanDatabase
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -63,11 +70,47 @@ class ContractorDirectoryActivity:ComponentActivity(){
 @Composable
 private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->Unit){
     val prefs=remember{context.getSharedPreferences("sazehban_data",Context.MODE_PRIVATE)}
+    val database=remember{SazehbanDatabase.get(context)}
+    val scope=rememberCoroutineScope()
+    val organizationId="local-default-organization"
     val key=remember(project){directoryProjectKey(project)}
     val contractorsKey="contractor_directory_v1_"+key
     val receiptsKey="contractor_receipts_v1_"+key
     var contractors by remember{mutableStateOf<List<DirectoryContractor>>(emptyList())}
     var receipts by remember{mutableStateOf<List<ContractorReceipt>>(emptyList())}
+    var linkedContracts by remember{mutableStateOf<List<FinanceContractEntity>>(emptyList())}
+    var linkedPayments by remember{mutableStateOf<List<FinancePaymentEntity>>(emptyList())}
+    var linkedReceipts by remember{mutableStateOf<List<FinanceContractorReceiptEntity>>(emptyList())}
+    suspend fun persistContractor(item:DirectoryContractor){
+        val dao=database.finance()
+        if(dao.contractorById(organizationId,key,item.id)==null){
+            dao.insertContractor(FinanceContractorEntity(
+                id=item.id,organizationId=organizationId,projectId=key,name=item.name,
+                normalizedName=item.name.trim().lowercase(Locale.ROOT),trade=item.trade,phone=item.phone,
+                createdAt=item.createdAt,updatedAt=System.currentTimeMillis()
+            ))
+        }
+        val identifiers=listOf(
+            Triple("IBAN",item.ibanHash,item.ibanLast4),
+            Triple("CARD",item.cardHash,item.cardLast4),
+            Triple("ACCOUNT",item.accountHash,item.accountLast4)
+        ).filter{it.second.isNotBlank()}
+        identifiers.forEach{(type,digest,last4)->
+            if(dao.findBankIdentifier(organizationId,key,type,digest).none{it.contractorId==item.id}){
+                dao.insertBankAccount(FinanceContractorBankAccountEntity(
+                    id=UUID.randomUUID().toString(),organizationId=organizationId,projectId=key,
+                    contractorId=item.id,identifierType=type,identifierDigest=digest,last4=last4,
+                    bankName=null,accountHolder=null,verifiedByUser=false,createdAt=System.currentTimeMillis()
+                ))
+            }
+        }
+    }
+    suspend fun refreshLinkedRecords(contractorId:String){
+        val dao=database.finance()
+        linkedContracts=dao.contractsForContractor(organizationId,key,contractorId)
+        linkedPayments=dao.paymentsForContractor(organizationId,key,contractorId)
+        linkedReceipts=dao.receiptsForContractor(organizationId,key,contractorId)
+    }
     fun load(){
         contractors=runCatching{
             val a=JSONArray(prefs.getString(contractorsKey,"[]"))
@@ -91,14 +134,43 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             .put("accountHash",c.accountHash).put("ibanLast4",c.ibanLast4).put("cardLast4",c.cardLast4)
             .put("accountLast4",c.accountLast4).put("createdAt",c.createdAt))}
         prefs.edit().putString(contractorsKey,a.toString()).apply();contractors=items
+        items.forEach{item->scope.launch{runCatching{persistContractor(item)}.onFailure{message="ثبت در پایگاه حسابداری انجام نشد: ${it.message}"}}}
     }
     fun saveReceipts(items:List<ContractorReceipt>){
         val a=JSONArray();items.forEach{r->a.put(JSONObject().put("id",r.id).put("contractorId",r.contractorId)
             .put("category",r.category).put("amountRial",r.amountRial).put("date",r.date).put("note",r.note)
             .put("filePath",r.filePath).put("fileName",r.fileName).put("createdAt",r.createdAt))}
         prefs.edit().putString(receiptsKey,a.toString()).apply();receipts=items
+        items.forEach{r->scope.launch{
+            runCatching{
+                if(database.finance().receiptById(organizationId,key,r.id)==null){
+                    val parsedDate=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(r.date)?.time}.getOrNull()?:r.createdAt
+                    database.finance().insertReceipt(FinanceContractorReceiptEntity(
+                        id=r.id,organizationId=organizationId,projectId=key,contractorId=r.contractorId,
+                        contractId=null,paymentId=null,category=r.category,amountRial=r.amountRial,
+                        receiptDate=parsedDate,description=r.note,attachmentPath=r.filePath,
+                        attachmentName=r.fileName,reviewState="DRAFT_REVIEW",createdAt=r.createdAt
+                    ))
+                }
+                refreshLinkedRecords(r.contractorId)
+            }.onFailure{message="فیش در دفتر محلی ثبت شد اما ثبت پایدار حسابداری ناموفق بود: ${it.message}"}
+        }}
     }
-    LaunchedEffect(key){load()}
+    LaunchedEffect(key){
+        load()
+        contractors.forEach{item->runCatching{persistContractor(item)}}
+        receipts.forEach{r->
+            if(database.finance().receiptById(organizationId,key,r.id)==null){
+                val parsedDate=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(r.date)?.time}.getOrNull()?:r.createdAt
+                runCatching{database.finance().insertReceipt(FinanceContractorReceiptEntity(
+                    id=r.id,organizationId=organizationId,projectId=key,contractorId=r.contractorId,
+                    contractId=null,paymentId=null,category=r.category,amountRial=r.amountRial,
+                    receiptDate=parsedDate,description=r.note,attachmentPath=r.filePath,
+                    attachmentName=r.fileName,reviewState="DRAFT_REVIEW",createdAt=r.createdAt
+                ))}
+            }
+        }
+    }
 
     var name by remember{mutableStateOf("")};var trade by remember{mutableStateOf("")}
     var phone by remember{mutableStateOf("")};var iban by remember{mutableStateOf("")}
