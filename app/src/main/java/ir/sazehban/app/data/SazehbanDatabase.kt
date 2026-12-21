@@ -101,14 +101,15 @@ interface SyncOutboxDao {
 }
 
 @Database(
-    entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class],
-    version = 2,
+    entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class],
+    version = 3,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
     abstract fun projects(): LocalProjectDao
     abstract fun outbox(): SyncOutboxDao
     abstract fun finance(): FinanceDao
+    abstract fun projectAccounting(): ProjectAccountingDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -139,6 +140,29 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+
+        val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS project_sections (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, name TEXT NOT NULL, code TEXT NOT NULL, sortOrder INTEGER NOT NULL, archived INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_project_sections_organizationId_projectId ON project_sections(organizationId, projectId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_project_sections_organizationId_projectId_code ON project_sections(organizationId, projectId, code)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS purchase_vendors (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, name TEXT NOT NULL, normalizedName TEXT NOT NULL, phone TEXT, taxId TEXT, address TEXT, notes TEXT NOT NULL, archived INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_vendors_organizationId_projectId ON purchase_vendors(organizationId, projectId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_vendors_organizationId_projectId_normalizedName ON purchase_vendors(organizationId, projectId, normalizedName)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS purchase_invoices (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, sectionId TEXT, vendorId TEXT, vendorNameSnapshot TEXT NOT NULL, invoiceNumber TEXT NOT NULL, issueDate INTEGER NOT NULL, dueDate INTEGER, subtotalMinor INTEGER NOT NULL, discountMinor INTEGER NOT NULL, taxMinor INTEGER NOT NULL, totalMinor INTEGER NOT NULL, currency TEXT NOT NULL, paymentTerms TEXT NOT NULL, notes TEXT NOT NULL, sourceType TEXT NOT NULL, attachmentPath TEXT, status TEXT NOT NULL, createdBy TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_invoices_organizationId_projectId_issueDate ON purchase_invoices(organizationId, projectId, issueDate)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_invoices_organizationId_projectId_sectionId ON purchase_invoices(organizationId, projectId, sectionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_invoices_organizationId_projectId_vendorId ON purchase_invoices(organizationId, projectId, vendorId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_invoices_organizationId_projectId_invoiceNumber ON purchase_invoices(organizationId, projectId, invoiceNumber)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS purchase_invoice_lines (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, invoiceId TEXT NOT NULL, description TEXT NOT NULL, itemCode TEXT, quantityMilli INTEGER NOT NULL, unit TEXT NOT NULL, unitPriceMinor INTEGER NOT NULL, lineTotalMinor INTEGER NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_invoice_lines_organizationId_projectId_invoiceId ON purchase_invoice_lines(organizationId, projectId, invoiceId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS purchase_payment_schedules (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, invoiceId TEXT NOT NULL, amountMinor INTEGER NOT NULL, paidMinor INTEGER NOT NULL, currency TEXT NOT NULL, paymentMethod TEXT NOT NULL, paymentCondition TEXT NOT NULL, dueDate INTEGER, paidAt INTEGER, referenceNumber TEXT, receiptPath TEXT, status TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_payment_schedules_organizationId_projectId_invoiceId ON purchase_payment_schedules(organizationId, projectId, invoiceId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_payment_schedules_organizationId_projectId_dueDate ON purchase_payment_schedules(organizationId, projectId, dueDate)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_payment_schedules_organizationId_projectId_paidAt ON purchase_payment_schedules(organizationId, projectId, paidAt)")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -147,7 +171,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
             }
     }
 }
