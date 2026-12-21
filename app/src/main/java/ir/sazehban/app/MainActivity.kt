@@ -54,6 +54,51 @@ private val Muted = Color(0xFF718096)
 
 private data class Expense(val title: String, val amount: Long, val project: String)
 
+
+/** Convert legacy main-dashboard amounts (historically stored as Toman) once.
+ * Purchase invoices already use IRR and are deliberately not touched here.
+ */
+private fun migrateLegacyMainAmountsToRial(prefs: android.content.SharedPreferences) {
+    if (prefs.getBoolean("main_amounts_toman_to_rial_v1", false)) return
+    val edit = prefs.edit()
+    prefs.all.forEach { (key, rawValue) ->
+        val raw = rawValue as? String ?: return@forEach
+        if (key == "expenses" || key.startsWith("expenses_project_")) {
+            runCatching {
+                val array = JSONArray(raw)
+                for (i in 0 until array.length()) {
+                    val item = array.getJSONObject(i)
+                    val old = item.optLong("amount", -1L)
+                    if (old >= 0L) item.put("amount", Math.multiplyExact(old, 10L))
+                }
+                edit.putString(key, array.toString())
+            }
+        } else if (key == "contractor_contracts" || key.startsWith("contractor_contracts_project_")) {
+            runCatching {
+                val array = JSONArray(raw)
+                convertLegacyContractsToRial(array)
+                edit.putString(key, array.toString())
+            }
+        }
+    }
+    edit.putBoolean("main_amounts_toman_to_rial_v1", true).apply()
+}
+
+private fun convertLegacyContractsToRial(array: JSONArray) {
+    for (i in 0 until array.length()) {
+        val item = array.optJSONObject(i) ?: continue
+        listOf("amount", "advance").forEach { field ->
+            val old = item.optString(field, "").trim().replace(",", "")
+            if (old.isNotBlank()) {
+                runCatching {
+                    java.math.BigDecimal(old).multiply(java.math.BigDecimal.TEN)
+                        .setScale(0, java.math.RoundingMode.HALF_UP).toPlainString()
+                }.onSuccess { item.put(field, it) }
+            }
+        }
+    }
+}
+
 private fun projectDataKey(base: String, project: String): String {
     val encoded = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
     return "${base}_project_$encoded"
@@ -98,10 +143,12 @@ class MainActivity : ComponentActivity() {
 private fun SazehbanApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
+    migrateLegacyMainAmountsToRial(prefs)
     var language by remember { mutableStateOf(SazehbanLanguage.load(context)) }
     var project by remember { mutableStateOf(prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه") }
     var newProjectName by remember { mutableStateOf("") }
     var projectMessage by remember { mutableStateOf("") }
+    var projectToRemove by remember { mutableStateOf<String?>(null) }
     val projects = remember {
         mutableStateListOf<String>().apply {
             try {
@@ -183,14 +230,15 @@ private fun SazehbanApp() {
                     ?: throw IllegalArgumentException("فایل قابل خواندن نیست.")
                 val root = JSONObject(raw)
                 val format = root.optString("format")
-                require(format == "sazehban-backup-v1" || format == "sazehban-automatic-backup-v1") {
+                require(format == "sazehban-backup-v1" || format == "sazehban-automatic-backup-v1" || format == "sazehban-backup-v2") {
                     "قالب فایل پشتیبان سازه‌بان معتبر نیست."
                 }
                 val imported = root.optJSONArray("expenses") ?: JSONArray()
                 val restored = mutableListOf<Expense>()
                 for (i in 0 until imported.length()) {
                     val item = imported.getJSONObject(i)
-                    val value = item.optLong("amount", -1L)
+                    val rawValue = item.optLong("amount", -1L)
+                    val value = if (format == "sazehban-backup-v2") rawValue else runCatching { Math.multiplyExact(rawValue, 10L) }.getOrDefault(-1L)
                     require(value > 0L) { "مبلغ یکی از هزینه‌ها معتبر نیست." }
                     restored.add(Expense(item.optString("title"), value, item.optString("project")))
                 }
@@ -198,8 +246,11 @@ private fun SazehbanApp() {
                 extraKeys.forEach { key ->
                     if (root.has(key)) {
                         val rawArray = root.optString(key, "[]")
-                        JSONArray(rawArray)
-                        prefs.edit().putString(key, rawArray).apply()
+                        val checkedArray = JSONArray(rawArray)
+                        if (format == "sazehban-backup-v1" || format == "sazehban-automatic-backup-v1") {
+                            convertLegacyContractsToRial(checkedArray)
+                        }
+                        prefs.edit().putString(key, checkedArray.toString()).apply()
                     }
                 }
                 val restoredProject = root.optString("project", project)
@@ -228,6 +279,29 @@ private fun SazehbanApp() {
         )
     ) {
         CompositionLocalProvider(LocalSazehbanLanguage provides language, LocalLayoutDirection provides if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            if (projectToRemove != null) {
+                val target = projectToRemove!!
+                AlertDialog(
+                    onDismissRequest = { projectToRemove = null },
+                    title = { Text(tr("حذف پروژه از فهرست")) },
+                    text = { Text(tr("پروژه از فهرست فعال خارج می‌شود، اما اطلاعات مالی و اسناد آن برای جلوگیری از حذف ناخواسته در حافظه باقی می‌ماند. برای حذف قطعی داده‌ها باید از بخش پشتیبان‌گیری و مدیریت اطلاعات اقدام شود.")) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            if (target == project) {
+                                projectMessage = "برای حذف از فهرست، ابتدا پروژه دیگری را فعال کنید."
+                            } else {
+                                projects.remove(target)
+                                persistProjects()
+                                projectMessage = "پروژه از فهرست خارج شد؛ اطلاعات آن حفظ شده است."
+                            }
+                            projectToRemove = null
+                        }) { Text(tr("تأیید حذف از فهرست")) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { projectToRemove = null }) { Text(tr("انصراف")) }
+                    }
+                )
+            }
             Scaffold(
                 containerColor = Canvas,
                 bottomBar = {
@@ -409,6 +483,7 @@ private fun SazehbanApp() {
                                                     Text(savedProject, fontWeight = FontWeight.SemiBold, color = Navy)
                                                     if (savedProject == project) Text(tr("پروژه فعال"), color = Teal, style = MaterialTheme.typography.labelSmall)
                                                 }
+                                                TextButton(onClick = { projectToRemove = savedProject }) { Text(tr("حذف")) }
                                                 TextButton(onClick = {
                                                     project = savedProject
                                                     prefs.edit().putString("project_name", savedProject).apply()
@@ -455,7 +530,7 @@ private fun SazehbanApp() {
                                     OutlinedTextField(
                                         value = amount,
                                         onValueChange = { amount = formatGroupedAmount(it); error = "" },
-                                        label = { Text(tr("مبلغ به تومان")) },
+                                        label = { Text(tr("مبلغ به ریال")) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.fillMaxWidth(),
                                         singleLine = true,
@@ -503,7 +578,7 @@ private fun SazehbanApp() {
                                     Text(tr("۲. موضوع و مبلغ قرارداد"), fontWeight = FontWeight.Bold, color = Teal)
                                     ContractInput("موضوع قرارداد *", contractDraft.subject) { contractDraft = contractDraft.copy(subject = it) }
                                     ContractInput("نشانی و محل اجرای کار", contractDraft.projectAddress) { contractDraft = contractDraft.copy(projectAddress = it) }
-                                    ContractInput("مبلغ کل قرارداد (تومان) *", contractDraft.amount) { contractDraft = contractDraft.copy(amount = it) }
+                                    ContractInput("مبلغ کل قرارداد (ریال) *", contractDraft.amount) { contractDraft = contractDraft.copy(amount = it) }
                                     ContractInput("مبلغ پیش‌پرداخت", contractDraft.advance) { contractDraft = contractDraft.copy(advance = it) }
                                     ContractInput("تاریخ شروع", contractDraft.startDate) { contractDraft = contractDraft.copy(startDate = it) }
                                     ContractInput("تاریخ پایان / مدت اجرا", contractDraft.endDate) { contractDraft = contractDraft.copy(endDate = it) }
@@ -551,7 +626,7 @@ private fun SazehbanApp() {
                                                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                                     Text(contract.subject, fontWeight = FontWeight.Bold, color = Navy)
                                                     Text(tr("شماره: ") + contract.number + "  |  پیمانکار: " + contract.contractor, color = Muted, style = MaterialTheme.typography.bodySmall)
-                                                    Text(tr("مبلغ: ") + contract.amount + " تومان", color = Teal, fontWeight = FontWeight.SemiBold)
+                                                    Text(tr("مبلغ: ") + contract.amount + " ریال", color = Teal, fontWeight = FontWeight.SemiBold)
                                                     OutlinedButton(onClick = { printContract(context, contract) }, modifier = Modifier.fillMaxWidth()) {
                                                         Text(tr("چاپ قرارداد / ذخیره PDF"))
                                                     }
@@ -775,7 +850,7 @@ private fun backupJson(project: String, expenses: List<Expense>, prefs: android.
     expenses.forEach { e ->
         items.put(JSONObject().put("title", e.title).put("amount", e.amount).put("project", e.project))
     }
-    val backup = JSONObject().put("format", "sazehban-backup-v1")
+    val backup = JSONObject().put("format", "sazehban-backup-v2").put("currency", "IRR")
         .put("createdAt", System.currentTimeMillis())
         .put("project", project).put("expenses", items)
     listOf("contractor_contracts", "ops_projects", "ops_employees", "ops_attendance", "ops_checks").forEach { key ->
@@ -817,7 +892,7 @@ private fun writePdf(context: Context, uri: Uri, project: String, expenses: List
     var y = 165f
     canvas.drawText(tr(context, "No."), 40f, y, paint)
     canvas.drawText(tr(context, "Description"), 85f, y, paint)
-    canvas.drawText(tr(context, "Amount (Toman)"), 390f, y, paint)
+    canvas.drawText(tr(context, "Amount (Rial)"), 390f, y, paint)
     y += 28f
     expenses.forEachIndexed { index, e ->
         if (y > 790f) return@forEachIndexed
@@ -828,7 +903,7 @@ private fun writePdf(context: Context, uri: Uri, project: String, expenses: List
     }
     canvas.drawLine(40f, y + 8f, 555f, y + 8f, paint)
     paint.isFakeBoldText = true
-    canvas.drawText(tr(context, "Total expenses: ") + expenses.sumOf { it.amount } + " Toman", 40f, y + 35f, paint)
+    canvas.drawText(tr(context, "Total expenses: ") + expenses.sumOf { it.amount } + " Rial", 40f, y + 35f, paint)
     pdf.finishPage(page)
     context.contentResolver.openOutputStream(uri)?.use { pdf.writeTo(it) }
     pdf.close()
