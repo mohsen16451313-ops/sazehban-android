@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import androidx.room.withTransaction
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,6 +61,11 @@ private fun financeFormatInput(input: String): String {
 private fun financeDate() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
 private fun financeProjectId(project: String): String = MessageDigest.getInstance("SHA-256")
     .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+    .take(16).joinToString("") { "%02x".format(it) }
+
+/** Previous finance screens used only the first 12 digest bytes. */
+private fun legacyFinanceProjectId(project: String): String = MessageDigest.getInstance("SHA-256")
+    .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
     .take(12).joinToString("") { "%02x".format(it) }
 
 private data class FinContract(val id: Long, val name: String, val trade: String, val total: Long)
@@ -67,23 +73,40 @@ private data class FinPayment(val id: Long, val contractorId: Long, val name: St
 private data class FinExpense(val id: Long, val title: String, val amount: Long, val employee: String, val note: String, val status: String, val accountant: String, val manager: String, val date: String)
 
 class FinanceActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); val language = SazehbanLanguage.load(this); setContent { MaterialTheme { CompositionLocalProvider(LocalSazehbanLanguage provides language, LocalLayoutDirection provides if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) { FinanceScreen(this) } } } }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val language = SazehbanLanguage.load(this)
+        val selectedProject = intent.getStringExtra("project_name")
+        setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalSazehbanLanguage provides language,
+                    LocalLayoutDirection provides if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                ) { FinanceScreen(this, selectedProject) }
+            }
+        }
+    }
 }
 
 @Composable
-private fun FinanceScreen(context: Context) {
+private fun FinanceScreen(context: Context, selectedProject: String?) {
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
     val database = remember { SazehbanDatabase.get(context) }
     val organizationId = "local-default-organization"
-    val roomProjectId = remember { financeProjectId(prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه") }
+    val project = remember(selectedProject) {
+        selectedProject?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("project_name", "پروژه نمونه")?.takeIf { it.isNotBlank() }
+            ?: "پروژه نمونه"
+    }
+    val roomProjectId = remember(project) { financeProjectId(project) }
+    val oldRoomProjectId = remember(project) { legacyFinanceProjectId(project) }
     val appLanguage = remember { SazehbanLanguage.load(context) }
     val speechLocale = when (appLanguage) {
         SazehbanLanguage.PERSIAN -> "fa-IR"
         SazehbanLanguage.ARABIC -> "ar-SA"
         SazehbanLanguage.ENGLISH -> "en-US"
     }
-    val project = remember { prefs.getString("project_name", "پروژه نمونه")?.takeIf { it.isNotBlank() } ?: "پروژه نمونه" }
-    val contracts = remember { mutableStateListOf<FinContract>().apply {
+    val contracts = remember(project) { mutableStateListOf<FinContract>().apply {
         runCatching { val a=JSONArray(prefs.getString(financeKey("fin_contracts",project),"[]")); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(FinContract(o.optLong("id"),o.optString("name"),o.optString("trade"),o.optLong("total"))) } }
     } }
     val payments = remember { mutableStateListOf<FinPayment>().apply {
@@ -116,6 +139,28 @@ private fun FinanceScreen(context: Context) {
     }
 
     LaunchedEffect(roomProjectId, contracts.size, payments.size) {
+        // Migrate old finance rows from the 12-byte project key to the shared
+        // 16-byte project key used by purchasing. This keeps both ledgers visible
+        // under exactly the same selected project without discarding old records.
+        val projectKeyMigration = financeKey("finance_project_key_12_to_16_v1", project)
+        if (!prefs.getBoolean(projectKeyMigration, false)) {
+            database.withTransaction {
+                val sql = database.openHelper.writableDatabase
+                val financeTables = listOf(
+                    "finance_contractors", "finance_contractor_bank_accounts",
+                    "finance_contractor_receipts", "finance_contracts",
+                    "finance_contract_documents", "finance_payments",
+                    "finance_expenses", "finance_approvals", "audit_log"
+                )
+                financeTables.forEach { table ->
+                    sql.execSQL(
+                        "UPDATE $table SET projectId = ? WHERE organizationId = ? AND projectId = ?",
+                        arrayOf(roomProjectId, organizationId, oldRoomProjectId)
+                    )
+                }
+            }
+            prefs.edit().putBoolean(projectKeyMigration, true).apply()
+        }
         val dao = database.finance()
         contracts.forEach { legacy ->
             val normalized = legacy.name.trim().lowercase(Locale.ROOT)
