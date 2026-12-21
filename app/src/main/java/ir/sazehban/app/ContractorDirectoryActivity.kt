@@ -117,6 +117,29 @@ private fun directoryMoney(value:String):Long? =
         ?.takeIf { it > 0L }
 private fun directoryMoneyText(value:Long)=String.format(Locale.US,"%,d ریال",value)
 
+/** Convert stored timestamps to the Jalali calendar for user-facing financial reports. */
+private fun directoryJalaliDateTime(timestamp:Long, includeTime:Boolean=true):String {
+    val calendar=java.util.Calendar.getInstance(Locale.US).apply{timeInMillis=timestamp}
+    var gy=calendar.get(java.util.Calendar.YEAR)
+    val gm=calendar.get(java.util.Calendar.MONTH)+1
+    val gd=calendar.get(java.util.Calendar.DAY_OF_MONTH)
+    val gdm=intArrayOf(0,31,59,90,120,151,181,212,243,273,304,334)
+    var jy=if(gy>1600) 979 else 0
+    if(gy>1600) gy-=1600 else gy-=621
+    val gy2=if(gm>2) gy+1 else gy
+    var days=365*gy+(gy2+3)/4-(gy2+99)/100+(gy2+399)/400-80+gd+gdm[gm-1]
+    jy+=33*(days/12053).toInt()
+    days%=12053
+    jy+=4*(days/1461).toInt()
+    days%=1461
+    if(days>365){jy+=((days-1)/365).toInt();days=(days-1)%365}
+    val jm=if(days<186) 1+(days/31).toInt() else 7+((days-186)/30).toInt()
+    val jd=if(days<186) 1+(days%31).toInt() else 1+((days-186)%30).toInt()
+    val date=String.format(Locale.US,"%04d/%02d/%02d",jy,jm,jd)
+    return if(includeTime) date+" "+String.format(Locale.US,"%02d:%02d",
+        calendar.get(java.util.Calendar.HOUR_OF_DAY),calendar.get(java.util.Calendar.MINUTE)) else date
+}
+
 class ContractorDirectoryActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
@@ -164,7 +187,14 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var paymentAmount by remember{mutableStateOf("")}
     var paymentMethod by remember{mutableStateOf("CASH")}
     var paymentReference by remember{mutableStateOf("")}
+    var chequeNumber by remember{mutableStateOf("")}
+    var chequeIssueDate by remember{mutableStateOf("")}
     var chequeDueDate by remember{mutableStateOf("")}
+    var paymentBankName by remember{mutableStateOf("")}
+    var paymentAccountHolder by remember{mutableStateOf("")}
+    var paymentIdentifierType by remember{mutableStateOf("CARD")}
+    var paymentDestinationIdentifier by remember{mutableStateOf("")}
+    var paymentSourceIdentifier by remember{mutableStateOf("")}
     var paymentNote by remember{mutableStateOf("")}
     var paymentContractId by remember{mutableStateOf("")}
     var displayContractors by remember{mutableStateOf<List<DirectoryContractor>>(emptyList())}
@@ -685,31 +715,73 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                         Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
                             FilterChip(selected=paymentMethod=="CASH",onClick={paymentMethod="CASH"},label={Text("نقدی")})
                             FilterChip(selected=paymentMethod=="CARD_TO_CARD",onClick={paymentMethod="CARD_TO_CARD"},label={Text("کارت‌به‌کارت")})
+                            FilterChip(selected=paymentMethod=="BANK_TRANSFER",onClick={paymentMethod="BANK_TRANSFER"},label={Text("واریز بانکی")})
                             FilterChip(selected=paymentMethod=="CHEQUE",onClick={paymentMethod="CHEQUE"},label={Text("چک")})
                         }
-                        OutlinedTextField(paymentReference,{paymentReference=it},label={Text(if(paymentMethod=="CHEQUE")"شماره چک / شناسه صیادی" else "شماره پیگیری / رسید (اختیاری)")},modifier=Modifier.fillMaxWidth())
-                        if(paymentMethod=="CHEQUE") OutlinedTextField(chequeDueDate,{chequeDueDate=it},label={Text("تاریخ سررسید چک YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                        if(paymentMethod=="CARD_TO_CARD" || paymentMethod=="BANK_TRANSFER"){
+                            OutlinedTextField(paymentBankName,{paymentBankName=it},label={Text("نام بانک")},modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(paymentAccountHolder,{paymentAccountHolder=it},label={Text("نام صاحب حساب مقصد")},modifier=Modifier.fillMaxWidth())
+                            Text("نوع شناسه حساب مقصد")
+                            Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                                FilterChip(selected=paymentIdentifierType=="CARD",onClick={paymentIdentifierType="CARD"},label={Text("کارت")})
+                                FilterChip(selected=paymentIdentifierType=="IBAN",onClick={paymentIdentifierType="IBAN"},label={Text("شبا")})
+                                FilterChip(selected=paymentIdentifierType=="ACCOUNT",onClick={paymentIdentifierType="ACCOUNT"},label={Text("حساب")})
+                            }
+                            OutlinedTextField(paymentDestinationIdentifier,{paymentDestinationIdentifier=it},label={Text("شماره کارت / شبا / حساب مقصد")},modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Text,autoCorrectEnabled=false))
+                            OutlinedTextField(paymentSourceIdentifier,{paymentSourceIdentifier=it},label={Text("شناسه حساب مبدأ (اختیاری؛ فقط اثرانگشت ذخیره می‌شود)")},modifier=Modifier.fillMaxWidth())
+                        }
+                        OutlinedTextField(paymentReference,{paymentReference=it},label={Text("شماره پیگیری بانکی / رسید (اختیاری)")},modifier=Modifier.fillMaxWidth())
+                        if(paymentMethod=="CHEQUE"){
+                            OutlinedTextField(chequeNumber,{chequeNumber=it},label={Text("شماره چک / شناسه صیادی")},modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(paymentBankName,{paymentBankName=it},label={Text("نام بانک چک")},modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(chequeIssueDate,{chequeIssueDate=it},label={Text("تاریخ صدور چک YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(chequeDueDate,{chequeDueDate=it},label={Text("تاریخ سررسید چک YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                        }
                         OutlinedTextField(paymentNote,{paymentNote=it},label={Text("شرح پرداخت")},modifier=Modifier.fillMaxWidth())
                         Button(onClick={
                             val amountValue=directoryMoney(paymentAmount)
                             val chosenContract=linkedContracts.firstOrNull{it.id==paymentContractId}
+                            val issue=if(paymentMethod=="CHEQUE"&&chequeIssueDate.isNotBlank()) runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(chequeIssueDate)?.time}.getOrNull() else null
                             val due=if(paymentMethod=="CHEQUE"&&chequeDueDate.isNotBlank()) runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(chequeDueDate)?.time}.getOrNull() else null
+                            val destinationDigits=directoryDigits(paymentDestinationIdentifier)
+                            val sourceDigits=directoryDigits(paymentSourceIdentifier)
+                            val destinationValid=when(paymentIdentifierType){
+                                "CARD"->validCardNumber(paymentDestinationIdentifier)
+                                "IBAN"->validIranianIban(paymentDestinationIdentifier)
+                                else->destinationDigits.length in 6..20 && destinationDigits.all(Char::isDigit)
+                            }
+                            val sourceValid=paymentSourceIdentifier.isBlank() || when(paymentIdentifierType){
+                                "CARD"->validCardNumber(paymentSourceIdentifier)
+                                "IBAN"->validIranianIban(paymentSourceIdentifier)
+                                else->sourceDigits.length in 6..20 && sourceDigits.all(Char::isDigit)
+                            }
+                            val bankMethod=paymentMethod=="CARD_TO_CARD" || paymentMethod=="BANK_TRANSFER"
                             if(chosenContract==null) message="ابتدا قرارداد مربوط به پرداخت را انتخاب کنید."
                             else if(amountValue==null) message="مبلغ پرداخت باید عددی و بیشتر از صفر باشد."
-                            else if(paymentMethod=="CHEQUE"&&(paymentReference.isBlank()||due==null)) message="برای چک، شماره چک و تاریخ سررسید معتبر الزامی است."
+                            else if(paymentMethod=="CHEQUE"&&(chequeNumber.isBlank()||issue==null||due==null||due<issue)) message="برای چک، شماره، تاریخ صدور معتبر و سررسید مساوی یا بعد از صدور الزامی است."
+                            else if(bankMethod&&(paymentBankName.isBlank()||paymentAccountHolder.isBlank()||paymentDestinationIdentifier.isBlank()||!destinationValid||!sourceValid)) message="برای انتقال بانکی، نام بانک، صاحب حساب و شناسه مقصد معتبر را وارد کنید؛ شماره مبدأ اختیاری است."
                             else scope.launch{
                                 runCatching{
                                     val now=System.currentTimeMillis()
+                                    val destinationDigest=if(bankMethod) directoryHash(context,paymentDestinationIdentifier) else null
+                                    val sourceDigest=if(bankMethod&&paymentSourceIdentifier.isNotBlank()) directoryHash(context,paymentSourceIdentifier) else null
                                     database.finance().insertPayment(FinancePaymentEntity(
                                         id=UUID.randomUUID().toString(),organizationId=organizationId,projectId=selectedProjectKey,
                                         contractId=chosenContract.id,contractorId=c.id,amount=amountValue,currency="IRR",
                                         note=paymentNote.trim(),receiptUri=null,approvalState="DRAFT",
                                         paymentMethod=paymentMethod,referenceNumber=paymentReference.trim().ifBlank{null},
-                                        chequeDueDate=due,createdBy="local-user",createdAt=now,updatedAt=now
+                                        chequeNumber=chequeNumber.trim().ifBlank{null},chequeIssueDate=issue,chequeDueDate=due,
+                                        bankName=paymentBankName.trim().ifBlank{null},accountHolder=paymentAccountHolder.trim().ifBlank{null},
+                                        sourceIdentifierType=if(sourceDigest!=null) paymentIdentifierType else null,
+                                        sourceIdentifierDigest=sourceDigest,sourceIdentifierLast4=if(sourceDigest!=null) sourceDigits.takeLast(4) else null,
+                                        destinationIdentifierType=if(destinationDigest!=null) paymentIdentifierType else null,
+                                        destinationIdentifierDigest=destinationDigest,destinationIdentifierLast4=if(destinationDigest!=null) destinationDigits.takeLast(4) else null,
+                                        paymentDate=null,createdBy="local-user",createdAt=now,updatedAt=now
                                     ))
                                     refreshLinkedRecords(c.id,selectedProjectKey)
-                                    paymentAmount="";paymentReference="";chequeDueDate="";paymentNote=""
-                                    message="درخواست پرداخت به‌صورت پیش‌نویس ثبت شد؛ هنوز پرداخت قطعی یا تأییدشده نیست."
+                                    paymentAmount="";paymentReference="";chequeNumber="";chequeIssueDate="";chequeDueDate=""
+                                    paymentBankName="";paymentAccountHolder="";paymentDestinationIdentifier="";paymentSourceIdentifier="";paymentNote=""
+                                    message="درخواست پرداخت با اطلاعات بانکی ماسک‌شده به‌صورت پیش‌نویس ثبت شد؛ هنوز پرداخت قطعی یا تأییدشده نیست."
                                 }.onFailure{message="ثبت درخواست پرداخت ناموفق بود: ${it.message}"}
                             }
                         },modifier=Modifier.fillMaxWidth()){Text("ثبت درخواست پرداخت")}
@@ -742,7 +814,7 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                 linkedContracts.forEach{contract->rows+=row("قرارداد",chosen.name,chosen.trade,chosen.phone,"","",contract.title,contract.totalAmount.toString(),"",contract.status,contract.currency)}
                                 linkedPayments.forEach{payment->
                                     val title=linkedContracts.firstOrNull{it.id==payment.contractId}?.title.orEmpty()
-                                    rows+=row("پرداخت",chosen.name,chosen.trade,chosen.phone,"","",title,payment.amount.toString(),SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(Date(payment.createdAt)),payment.approvalState,"روش: "+payment.paymentMethod+" | شناسه: "+(payment.referenceNumber?: "")+" | سررسید چک: "+(payment.chequeDueDate?.let{SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(it))}?: "")+" | "+payment.note)
+                                    rows+=row("پرداخت",chosen.name,chosen.trade,chosen.phone,"","",title,payment.amount.toString(),directoryJalaliDateTime(payment.createdAt),payment.approvalState,"روش: "+payment.paymentMethod+" | شناسه: "+(payment.referenceNumber?: "")+" | سررسید چک: "+(payment.chequeDueDate?.let{directoryJalaliDateTime(it,false)}?: "")+" | "+payment.note)
                                 }
                                 linkedReceipts.forEach{receipt->
                                     rows+=row("فیش",chosen.name,chosen.trade,chosen.phone,"","",linkedContracts.firstOrNull{it.id==receipt.contractId}?.title.orEmpty(),receipt.amountRial.toString(),SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(receipt.receiptDate)),receipt.reviewState,receipt.category+" - "+receipt.description+" - "+receipt.attachmentName)
@@ -756,9 +828,12 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                         },modifier=Modifier.fillMaxWidth()){Text("خروجی کامل پرونده مالی (CSV)")}
                         linkedPayments.forEach{payment->
                             val contractTitle=linkedContracts.firstOrNull{it.id==payment.contractId}?.title ?: "بدون عنوان قرارداد"
-                            Text("پرداخت: "+directoryMoneyText(payment.amount)+" | "+SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(Date(payment.createdAt))+" | "+payment.approvalState+" | "+contractTitle,style=MaterialTheme.typography.bodySmall)
+                            Text("پرداخت: "+directoryMoneyText(payment.amount)+" | "+directoryJalaliDateTime(payment.createdAt)+" | "+payment.approvalState+" | "+contractTitle,style=MaterialTheme.typography.bodySmall)
                             Text("روش: "+when(payment.paymentMethod){"CASH"->"نقدی";"CARD_TO_CARD"->"کارت‌به‌کارت";"CHEQUE"->"چک";else->"نامشخص"}+" | شناسه: "+(payment.referenceNumber?: "—"),style=MaterialTheme.typography.bodySmall)
-                            payment.chequeDueDate?.let{Text("سررسید چک: "+SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(it)),style=MaterialTheme.typography.bodySmall)}
+                            payment.chequeNumber?.let{Text("شماره چک: "+it,style=MaterialTheme.typography.bodySmall)}
+                            payment.chequeIssueDate?.let{Text("تاریخ صدور چک: "+directoryJalaliDateTime(it,false),style=MaterialTheme.typography.bodySmall)}
+                            payment.chequeDueDate?.let{Text("سررسید چک: "+directoryJalaliDateTime(it,false),style=MaterialTheme.typography.bodySmall)}
+                            if(payment.bankName!=null) Text("بانک: "+payment.bankName+" | مقصد: "+(payment.destinationIdentifierType?: "—")+" •••• "+(payment.destinationIdentifierLast4?: "—"),style=MaterialTheme.typography.bodySmall)
                             if(payment.note.isNotBlank()) Text("شرح: "+payment.note,style=MaterialTheme.typography.bodySmall)
                         }
                         linkedContracts.forEach{contract->
