@@ -1,7 +1,10 @@
 package ir.sazehban.app
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import com.googlecode.tesseract.android.TessBaseAPI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,6 +44,52 @@ internal object ProjectReceiptOcr {
             bitmap.recycle()
         }.also { recognized ->
             require(recognized.isNotBlank()) { "متنی از تصویر تشخیص داده نشد؛ تصویر واضح‌تر یا مستقیم‌تر تهیه کنید." }
+        }
+    }
+
+
+    suspend fun recognizePdf(context: Context, pdfFile: File): String = withContext(Dispatchers.IO) {
+        require(pdfFile.isFile && pdfFile.length() > 0L) { "فایل PDF پیدا نشد یا خالی است." }
+        val root = File(context.filesDir, "sazehban-ocr")
+        val tessdata = File(root, "tessdata")
+        if (!tessdata.exists() && !tessdata.mkdirs()) error("فضای خصوصی برنامه برای آماده‌سازی OCR در دسترس نیست.")
+        languages.forEach { language -> ensureModel(tessdata, language) }
+
+        val descriptor = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer = PdfRenderer(descriptor)
+        val engine = TessBaseAPI()
+        try {
+            check(renderer.pageCount in 1..40) { "تعداد صفحات PDF باید بین ۱ تا ۴۰ صفحه باشد." }
+            check(engine.init(root.absolutePath, languages.joinToString("+"))) {
+                "موتور OCR نتوانست مدل‌های فارسی، عربی و انگلیسی را بارگذاری کند."
+            }
+            val pages = ArrayList<String>(renderer.pageCount)
+            for (index in 0 until renderer.pageCount) {
+                val page = renderer.openPage(index)
+                try {
+                    val scale = minOf(2.0, 2600.0 / maxOf(page.width, page.height).toDouble())
+                    val width = (page.width * scale).toInt().coerceAtLeast(1)
+                    val height = (page.height * scale).toInt().coerceAtLeast(1)
+                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    try {
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        engine.setImage(bitmap)
+                        val text = engine.getUTF8Text().orEmpty().trim()
+                        pages += "----- صفحه ${index + 1} -----\\n$text"
+                    } finally {
+                        bitmap.recycle()
+                    }
+                } finally {
+                    page.close()
+                }
+            }
+            pages.joinToString("\\n\\n").trim().also {
+                require(it.isNotBlank()) { "متنی از PDF استخراج نشد." }
+            }
+        } finally {
+            engine.recycle()
+            renderer.close()
+            descriptor.close()
         }
     }
 
