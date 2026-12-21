@@ -259,7 +259,9 @@ private fun ProjectDocumentsScreen(project: String) {
                                         try {
                                             val source = if (doc.storedPath.isNotBlank()) File(context.filesDir, doc.storedPath)
                                             else copyIntoProject(context, project, requireNotNull(documentDisplayUri(context, doc)), doc.name)
-                                            ocrTextDraft = if (doc.mimeType == "application/pdf" || doc.name.endsWith(".pdf", ignoreCase = true))\n                                                ProjectReceiptOcr.recognizePdf(context, source)\n                                            else ProjectReceiptOcr.recognize(context, source)
+                                            ocrTextDraft = if (doc.mimeType == "application/pdf" || doc.name.endsWith(".pdf", ignoreCase = true))
+                                                ProjectReceiptOcr.recognizePdf(context, source)
+                                            else ProjectReceiptOcr.recognize(context, source)
                                             ocrSourceName = doc.name
                                             showOcrReview = true
                                             notice = language.text("متن استخراج شد؛ همه خطوط و مبالغ را بازبینی کنید.", "تم استخراج النص؛ راجع جميع الأسطر والمبالغ.", "Text extracted; review every line and amount.")
