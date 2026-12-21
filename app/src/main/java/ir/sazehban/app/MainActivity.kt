@@ -53,6 +53,11 @@ private val Muted = Color(0xFF718096)
 
 private data class Expense(val title: String, val amount: Long, val project: String)
 
+private fun projectDataKey(base: String, project: String): String {
+    val encoded = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+    return "${base}_project_$encoded"
+}
+
 private data class ContractorContract(
     val number: String = "",
     val date: String = "",
@@ -122,7 +127,10 @@ private fun SazehbanApp() {
     val contracts = remember {
         mutableStateListOf<ContractorContract>().apply {
             try {
-                val array = JSONArray(prefs.getString("contractor_contracts", "[]") ?: "[]")
+                val scopedContracts = projectDataKey("contractor_contracts", project)
+                val rawContracts = prefs.getString(scopedContracts, null) ?: prefs.getString("contractor_contracts", "[]") ?: "[]"
+                if (!prefs.contains(scopedContracts)) prefs.edit().putString(scopedContracts, rawContracts).apply()
+                val array = JSONArray(rawContracts)
                 for (i in 0 until array.length()) {
                     val o = array.getJSONObject(i)
                     add(ContractorContract(
@@ -144,7 +152,9 @@ private fun SazehbanApp() {
     }
     val expenses = remember {
         mutableStateListOf<Expense>().apply {
-            val raw = prefs.getString("expenses", "[]") ?: "[]"
+            val scopedExpenses = projectDataKey("expenses", project)
+            val raw = prefs.getString(scopedExpenses, null) ?: prefs.getString("expenses", "[]") ?: "[]"
+            if (!prefs.contains(scopedExpenses)) prefs.edit().putString(scopedExpenses, raw).apply()
             try {
                 val array = JSONArray(raw)
                 for (i in 0 until array.length()) {
@@ -195,7 +205,7 @@ private fun SazehbanApp() {
                 prefs.edit().putString("project_name", restoredProject).apply()
                 expenses.clear()
                 expenses.addAll(restored)
-                saveExpenses(prefs, expenses)
+                saveExpenses(prefs, expenses, project)
                 error = "بازیابی انجام شد؛ ${restored.size} هزینه بارگذاری شد."
             } catch (e: Exception) {
                 error = "بازیابی ناموفق بود: ${e.message ?: "فایل نامعتبر است."}"
@@ -371,7 +381,19 @@ private fun SazehbanApp() {
                                                 TextButton(onClick = {
                                                     project = savedProject
                                                     prefs.edit().putString("project_name", savedProject).apply()
-                                                    projectMessage = "پروژه «$savedProject» انتخاب شد."
+                                                    val scopedExpenses = prefs.getString(projectDataKey("expenses", savedProject), null)
+                                                    val scopedContracts = prefs.getString(projectDataKey("contractor_contracts", savedProject), null)
+                                                    expenses.clear()
+                                                    try {
+                                                        val data = JSONArray(scopedExpenses ?: "[]")
+                                                        for (i in 0 until data.length()) { val item = data.getJSONObject(i); expenses.add(Expense(item.optString("title"), item.optLong("amount"), item.optString("project"))) }
+                                                    } catch (_: Exception) { }
+                                                    contracts.clear()
+                                                    try {
+                                                        val data = JSONArray(scopedContracts ?: "[]")
+                                                        for (i in 0 until data.length()) { val o = data.getJSONObject(i); contracts.add(ContractorContract(number=o.optString("number"), date=o.optString("date"), employer=o.optString("employer"), employerId=o.optString("employerId"), employerPhone=o.optString("employerPhone"), contractor=o.optString("contractor"), contractorId=o.optString("contractorId"), contractorPhone=o.optString("contractorPhone"), subject=o.optString("subject"), projectAddress=o.optString("projectAddress"), amount=o.optString("amount"), advance=o.optString("advance"), startDate=o.optString("startDate"), endDate=o.optString("endDate"), workDescription=o.optString("workDescription"), materials=o.optString("materials"), paymentSchedule=o.optString("paymentSchedule"), delayPenalty=o.optString("delayPenalty"), warranty=o.optString("warranty"), insuranceSafety=o.optString("insuranceSafety"), disputeResolution=o.optString("disputeResolution"))) }
+                                                    } catch (_: Exception) { }
+                                                    projectMessage = "پروژه «$savedProject» انتخاب شد؛ اطلاعات همان پروژه بارگذاری شد."
                                                 }) { Text(if (savedProject == project) "فعال" else "انتخاب") }
                                             }
                                         }
@@ -475,7 +497,7 @@ private fun SazehbanApp() {
                                                     date = contractDraft.date.ifBlank { SimpleDateFormat("yyyy/MM/dd", Locale("fa", "IR")).format(Date()) }
                                                 )
                                                 contracts.add(0, saved)
-                                                saveContracts(prefs, contracts)
+                                                saveContracts(prefs, contracts, project)
                                                 contractDraft = ContractorContract()
                                                 contractMessage = "قرارداد ذخیره شد. برای نسخه چاپی، دکمه چاپ را بزنید."
                                             }
@@ -620,7 +642,7 @@ private fun MetricCard(title: String, value: String, icon: String, accent: Color
 }
 
 
-private fun saveContracts(prefs: android.content.SharedPreferences, contracts: List<ContractorContract>) {
+private fun saveContracts(prefs: android.content.SharedPreferences, contracts: List<ContractorContract>, project: String) {
     val array = JSONArray()
     contracts.forEach { c ->
         array.put(JSONObject()
@@ -635,7 +657,7 @@ private fun saveContracts(prefs: android.content.SharedPreferences, contracts: L
             .put("warranty", c.warranty).put("insuranceSafety", c.insuranceSafety)
             .put("disputeResolution", c.disputeResolution))
     }
-    prefs.edit().putString("contractor_contracts", array.toString()).apply()
+    prefs.edit().putString(projectDataKey("contractor_contracts", project), array.toString()).apply()
 }
 
 private fun htmlEscape(value: String): String = value
@@ -704,7 +726,7 @@ private fun formatGroupedAmount(input: String): String {
     return digits.toLongOrNull()?.let(::formatAmountWithCommas) ?: digits
 }
 
-private fun saveExpenses(prefs: android.content.SharedPreferences, expenses: List<Expense>) {
+private fun saveExpenses(prefs: android.content.SharedPreferences, expenses: List<Expense>, project: String) {
     val array = JSONArray()
     expenses.forEach { expense ->
         array.put(
@@ -714,7 +736,7 @@ private fun saveExpenses(prefs: android.content.SharedPreferences, expenses: Lis
                 .put("project", expense.project)
         )
     }
-    prefs.edit().putString("expenses", array.toString()).apply()
+    prefs.edit().putString(projectDataKey("expenses", project), array.toString()).apply()
 }
 
 private fun backupJson(project: String, expenses: List<Expense>, prefs: android.content.SharedPreferences): String {
