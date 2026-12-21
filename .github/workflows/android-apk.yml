@@ -8,7 +8,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: sazehban-android-build
+  # Keep main and pull-request branches from cancelling each other's validation.
+  group: sazehban-android-build-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
