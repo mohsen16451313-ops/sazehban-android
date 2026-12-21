@@ -13,7 +13,7 @@ class CreativeWavStreamWriter(
     private val channels: Int
 ) : AutoCloseable {
     private val outputFile = output
-    private val file = RandomAccessFile(output, "rw")
+    private val file: RandomAccessFile
     private var dataBytes = 0L
     private var finished = false
 
@@ -21,6 +21,7 @@ class CreativeWavStreamWriter(
         require(sampleRate in 8_000..192_000) { "نرخ نمونه‌برداری WAV معتبر نیست." }
         require(channels in 1..2) { "تعداد کانال WAV باید یک یا دو باشد." }
         output.parentFile?.let { require(it.exists() || it.mkdirs()) { "ساخت پوشه خروجی ممکن نیست." } }
+        file = RandomAccessFile(output, "rw")
         file.setLength(0L)
         writeHeader(0L)
     }
@@ -49,7 +50,7 @@ class CreativeWavStreamWriter(
 
     override fun close() {
         if (!finished) {
-            try { file.close() } finally { finished = true }
+            try { file.close() } finally { finished = true; outputFile.delete() }
         }
     }
 
@@ -69,7 +70,7 @@ class CreativeWavStreamWriter(
         writeLe32(payloadBytes)
     }
 
-    private fun writeLe16(value: Int) { file.writeShort(java.lang.Short.reverseBytes(value.toShort()).toInt()) }
+    private fun writeLe16(value: Int) { file.write(value and 0xff); file.write((value ushr 8) and 0xff) }
     private fun writeLe32(value: Long) { file.writeInt(Integer.reverseBytes(value.toInt())) }
 
     companion object {
