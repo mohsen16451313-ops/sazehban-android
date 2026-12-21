@@ -42,11 +42,30 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                 return Result.retry()
             }
 
-            // VACUUM INTO creates a transactionally consistent SQLite snapshot, including
-            // committed WAL content, without copying a live database/WAL pair independently.
-            val escapedSnapshotPath = snapshot.absolutePath.replace("'", "''")
+            // Checkpoint the WAL, then hold an exclusive write transaction while copying
+            // the main database file. This works on older Android SQLite builds too; if a
+            // reader prevents a complete checkpoint, the worker retries instead of saving
+            // a potentially inconsistent database image.
             SQLiteDatabase.openDatabase(database.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-                db.execSQL("VACUUM INTO '$escapedSnapshotPath'")
+                val checkpoint = db.rawQuery("PRAGMA wal_checkpoint(FULL)", null)
+                checkpoint.use { cursor ->
+                    check(cursor.moveToFirst()) { "بررسی WAL پایگاه داده ناموفق بود." }
+                    val busy = cursor.getInt(0)
+                    val logFrames = cursor.getInt(1)
+                    val checkpointedFrames = cursor.getInt(2)
+                    check(busy == 0 && (logFrames < 0 || logFrames == checkpointedFrames)) {
+                        "پایگاه داده در حال استفاده است؛ پشتیبان‌گیری در نوبت بعد تکرار می‌شود."
+                    }
+                }
+                db.beginTransaction()
+                try {
+                    FileInputStream(database).use { input ->
+                        FileOutputStream(snapshot).use { output -> input.copyTo(output) }
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
             }
             check(snapshot.isFile && snapshot.length() > 0L) { "تهیه نسخه سالم از پایگاه داده ناموفق بود." }
 
