@@ -1,0 +1,18 @@
+package ir.sazehban.app
+
+import java.util.Locale
+object SazehbanFormat {
+ fun normalizeDigits(value:String):String=buildString{value.forEach{c->append(when(c){in '۰'..'۹'->('0'.code+c.code-'۰'.code).toChar();in '٠'..'٩'->('0'.code+c.code-'٠'.code).toChar();else->c})}}
+ fun groupDigits(value:String):String{val s=normalizeDigits(value).filter{it.isDigit()};return s.reversed().chunked(3).joinToString(",").reversed()}
+ fun formatRial(value:Long)=String.format(Locale.US,"%,d",value)+" ریال"
+ fun jalaliDate(year:Int,month:Int,day:Int):String{
+  val gdm=intArrayOf(0,31,59,90,120,151,181,212,243,273,304,334);val gy=year-1600;val gm=month-1;val gd=day-1
+  var days=365*gy+(gy+3)/4-(gy+99)/100+(gy+399)/400;days+=gdm[gm]+gd
+  if(gm>1&&((year%4==0&&year%100!=0)||year%400==0))days++
+  var jdays=days-79;val cycles=jdays/12053;jdays%=12053;var jy=979+33*cycles+4*(jdays/1461);jdays%=1461
+  if(jdays>=366){jy+=(jdays-1)/365;jdays=(jdays-1)%365}
+  val jm:Int;val jd:Int
+  if(jdays<186){jm=1+jdays/31;jd=1+jdays%31}else{jm=7+(jdays-186)/30;jd=1+(jdays-186)%30}
+  return "%04d/%02d/%02d".format(Locale.US,jy,jm,jd)
+ }
+}
