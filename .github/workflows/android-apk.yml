@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/invoice-void-and-safe-project-controls-v08
+      - feature/core-jalali-money-v1
 permissions:
   contents: read
 concurrency:
