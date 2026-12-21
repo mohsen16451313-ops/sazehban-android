@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
 private fun SazehbanApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
+    var language by remember { mutableStateOf(SazehbanLanguage.load(context)) }
     var project by remember { mutableStateOf(prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه") }
     var newProjectName by remember { mutableStateOf("") }
     var projectMessage by remember { mutableStateOf("") }
@@ -225,7 +226,7 @@ private fun SazehbanApp() {
             onSurface = Ink
         )
     ) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        CompositionLocalProvider(LocalLayoutDirection provides if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             Scaffold(
                 containerColor = Canvas,
                 bottomBar = {
@@ -234,37 +235,37 @@ private fun SazehbanApp() {
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
                             icon = { Text("⌂", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text("خانه") }
+                            label = { Text(language.text("خانه", "الرئيسية", "Home")) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 1,
                             onClick = { selectedTab = 1 },
                             icon = { Text("▦", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text("پروژه") }
+                            label = { Text(language.text("پروژه", "المشاريع", "Projects")) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 2,
                             onClick = { selectedTab = 2 },
                             icon = { Text("▤", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text("هزینه‌ها") }
+                            label = { Text(language.text("هزینه‌ها", "المصروفات", "Expenses")) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 3,
                             onClick = { selectedTab = 3 },
                             icon = { Text("📄", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text("قراردادها") }
+                            label = { Text(language.text("قراردادها", "العقود", "Contracts")) }
                         )
                         NavigationBarItem(
                             selected = false,
                             onClick = { context.startActivity(Intent(context, FinanceActivity::class.java)) },
                             icon = { Text("💰", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text("مالی") }
+                            label = { Text(language.text("مالی", "المالية", "Finance")) }
                         )
                         NavigationBarItem(
                             selected = false,
                             onClick = { context.startActivity(Intent(context, OperationsActivity::class.java)) },
                             icon = { Text("⚙️", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text("عملیات") }
+                            label = { Text(language.text("عملیات", "العمليات", "Operations")) }
                         )
                     }
                 }
@@ -282,22 +283,30 @@ private fun SazehbanApp() {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("سازه‌بان", color = Gold, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-                                    Text("مدیریت هوشمند ساخت‌وساز", color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
+                                    Text(language.text("سازه‌بان", "سازه‌بان", "Sazehban"), color = Gold, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                                    Text(language.text("مدیریت هوشمند ساخت‌وساز", "الإدارة الذكية للبناء", "Smart Construction Management"), color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
                                     Text("بسم الله الرحمن الرحیم", color = Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
                             Text("نسخه ۲۵  |  گروه فنی و مهندسی رایکا با کمک ChatGPT", color = Gold, style = MaterialTheme.typography.labelSmall)
                                 }
-                                Text("🏗️", style = MaterialTheme.typography.displaySmall)
+                                Column(horizontalAlignment = Alignment.End) {
+                                    TextButton(onClick = { language = language.next(); SazehbanLanguage.save(context, language) }) { Text(language.nativeName, color = Gold, fontWeight = FontWeight.Bold) }
+                                    Text("🏗️", style = MaterialTheme.typography.displaySmall)
+                                }
                             }
                             Spacer(Modifier.height(18.dp))
-                            Text("نظم بیشتر، کنترل دقیق‌تر", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("داشبورد مدیریتی پروژه‌های شما", color = Color(0xFFB8C8D8), style = MaterialTheme.typography.bodySmall)
+                            Text(language.text("نظم بیشتر، کنترل دقیق‌تر", "تنظيم أفضل وتحكم أدق", "Better Organization, Greater Control"), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(language.text("داشبورد مدیریتی پروژه‌های شما", "لوحة إدارة مشاريعك", "Your Project Management Dashboard"), color = Color(0xFFB8C8D8), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     item {
                         Text(
-                            when (selectedTab) { 1 -> "مدیریت پروژه"; 2 -> "ثبت و پیگیری هزینه‌ها"; 3 -> "قراردادهای پیمانکاران"; else -> "نمای کلی" },
+                            when (selectedTab) {
+                                1 -> language.text("مدیریت پروژه", "إدارة المشاريع", "Project Management")
+                                2 -> language.text("ثبت و پیگیری هزینه‌ها", "تسجيل المصروفات ومتابعتها", "Expense Tracking")
+                                3 -> language.text("قراردادهای پیمانکاران", "عقود المقاولين", "Contractor Contracts")
+                                else -> language.text("نمای کلی", "نظرة عامة", "Overview")
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = Ink
