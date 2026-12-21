@@ -21,6 +21,16 @@ class ProjectAccountingTest {
         assertThrows(IllegalArgumentException::class.java) { AccountingCurrency.validate("TOMAN") }
     }
 
+    @Test fun invoiceVoidRequiresUnpaidDraftOrApprovedInvoiceAndReason() {
+        assertEquals(true, canVoidPurchaseInvoice("DRAFT", false, "duplicate entry"))
+        assertEquals(true, canVoidPurchaseInvoice("APPROVED", false, "wrong supplier"))
+        assertEquals(false, canVoidPurchaseInvoice("DRAFT", true, "duplicate entry"))
+        assertEquals(false, canVoidPurchaseInvoice("PARTIALLY_PAID", false, "wrong entry"))
+        assertEquals(false, canVoidPurchaseInvoice("PAID", false, "wrong entry"))
+        assertEquals(false, canVoidPurchaseInvoice("VOID", false, "duplicate entry"))
+        assertEquals(false, canVoidPurchaseInvoice("DRAFT", false, "   "))
+    }
+
     @Test fun negativeAmountsAreRejected() {
         assertThrows(IllegalArgumentException::class.java) { AccountingCurrency.validateAmount(-1L, "IRR") }
     }
