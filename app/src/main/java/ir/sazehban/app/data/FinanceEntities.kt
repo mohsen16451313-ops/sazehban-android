@@ -266,6 +266,35 @@ interface FinanceDao {
     @Query("SELECT * FROM finance_payments WHERE organizationId = :org AND projectId = :project AND contractorId = :contractor ORDER BY createdAt DESC")
     suspend fun paymentsForContractor(org: String, project: String, contractor: String): List<FinancePaymentEntity>
 
+    /** Search only the local organization ledger; full bank identifiers are compared by keyed digest or masked suffix. */
+    @Query("""
+        SELECT p.* FROM finance_payments p
+        INNER JOIN finance_contractors c
+          ON c.id = p.contractorId AND c.organizationId = p.organizationId AND c.projectId = p.projectId
+        WHERE p.organizationId = :org
+          AND (:project IS NULL OR p.projectId = :project)
+          AND (
+            (:query != '' AND (
+                c.normalizedName LIKE '%' || :query || '%'
+                OR p.referenceNumber LIKE '%' || :query || '%'
+                OR p.chequeNumber LIKE '%' || :query || '%'
+                OR p.bankName LIKE '%' || :query || '%'
+                OR p.accountHolder LIKE '%' || :query || '%'
+            ))
+            OR (:digest != '' AND (
+                p.sourceIdentifierDigest = :digest OR p.destinationIdentifierDigest = :digest
+            ))
+            OR (:last4 != '' AND (
+                p.sourceIdentifierLast4 = :last4 OR p.destinationIdentifierLast4 = :last4
+            ))
+          )
+        ORDER BY p.createdAt DESC
+        LIMIT :limit
+    """)
+    suspend fun searchPayments(
+        org: String, project: String?, query: String, digest: String, last4: String, limit: Int = 200
+    ): List<FinancePaymentEntity>
+
     @Query("SELECT * FROM finance_expenses WHERE organizationId = :org AND projectId = :project ORDER BY createdAt DESC")
     suspend fun expenses(org: String, project: String): List<FinanceExpenseEntity>
 
