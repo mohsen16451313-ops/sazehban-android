@@ -560,7 +560,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 Button(onClick={
                     scope.launch{
                         val raw=query.trim()
-                        if(raw.isBlank()){displayContractors=emptyList();resultProjectKeys=emptyMap();searchExecuted=false;message="برای جست‌وجو نام یا شماره وارد کنید."}
+                        if(raw.isBlank()){displayContractors=emptyList();paymentSearchResults=emptyList();resultProjectKeys=emptyMap();searchExecuted=false;message="برای جست‌وجو نام یا شماره وارد کنید."}
                         else{
                             val dao=database.finance()
                             val digits=directoryDigits(raw)
@@ -896,7 +896,14 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                 linkedContracts.forEach{contract->rows+=row("قرارداد",chosen.name,chosen.trade,chosen.phone,"","",contract.title,contract.totalAmount.toString(),"",contract.status,contract.currency)}
                                 linkedPayments.forEach{payment->
                                     val title=linkedContracts.firstOrNull{it.id==payment.contractId}?.title.orEmpty()
-                                    rows+=row("پرداخت",chosen.name,chosen.trade,chosen.phone,"","",title,payment.amount.toString(),directoryJalaliDateTime(payment.createdAt),payment.approvalState,"روش: "+payment.paymentMethod+" | شناسه: "+(payment.referenceNumber?: "")+" | سررسید چک: "+(payment.chequeDueDate?.let{directoryJalaliDateTime(it,false)}?: "")+" | "+payment.note)
+                                    rows+=row("پرداخت",chosen.name,chosen.trade,chosen.phone,"","",title,payment.amount.toString(),directoryJalaliDateTime(payment.paymentDate?:payment.createdAt),payment.approvalState,
+                                        "روش: "+payment.paymentMethod+" | پیگیری: "+(payment.referenceNumber?: "")+
+                                        " | بانک: "+(payment.bankName?: "")+" | صاحب حساب: "+(payment.accountHolder?: "")+
+                                        " | مقصد: "+(payment.destinationIdentifierType?: "")+" •••• "+(payment.destinationIdentifierLast4?: "")+
+                                        " | مبدأ: "+(payment.sourceIdentifierType?: "")+" •••• "+(payment.sourceIdentifierLast4?: "")+
+                                        " | شماره چک: "+(payment.chequeNumber?: "")+
+                                        " | صدور: "+(payment.chequeIssueDate?.let{directoryJalaliDateTime(it,false)}?: "")+
+                                        " | سررسید: "+(payment.chequeDueDate?.let{directoryJalaliDateTime(it,false)}?: "")+" | "+payment.note)
                                 }
                                 linkedReceipts.forEach{receipt->
                                     rows+=row("فیش",chosen.name,chosen.trade,chosen.phone,"","",linkedContracts.firstOrNull{it.id==receipt.contractId}?.title.orEmpty(),receipt.amountRial.toString(),SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(receipt.receiptDate)),receipt.reviewState,receipt.category+" - "+receipt.description+" - "+receipt.attachmentName)
@@ -921,10 +928,11 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                             val contractTitle=linkedContracts.firstOrNull{it.id==payment.contractId}?.title ?: "بدون عنوان قرارداد"
                             Text("پرداخت: "+directoryMoneyText(payment.amount)+" | "+directoryJalaliDateTime(payment.createdAt)+" | "+payment.approvalState+" | "+contractTitle,style=MaterialTheme.typography.bodySmall)
                             Text("روش: "+when(payment.paymentMethod){"CASH"->"نقدی";"CARD_TO_CARD"->"کارت‌به‌کارت";"BANK_TRANSFER"->"واریز بانکی";"CHEQUE"->"چک";else->"نامشخص"}+" | پیگیری: "+(payment.referenceNumber?: "—"),style=MaterialTheme.typography.bodySmall)
+                            payment.paymentDate?.let{Text("تاریخ پرداخت تأییدشده: "+directoryJalaliDateTime(it),style=MaterialTheme.typography.bodySmall)}
                             payment.chequeNumber?.let{Text("شماره چک: "+it,style=MaterialTheme.typography.bodySmall)}
                             payment.chequeIssueDate?.let{Text("تاریخ صدور چک: "+directoryJalaliDateTime(it,false),style=MaterialTheme.typography.bodySmall)}
                             payment.chequeDueDate?.let{Text("سررسید چک: "+directoryJalaliDateTime(it,false),style=MaterialTheme.typography.bodySmall)}
-                            if(payment.bankName!=null) Text("بانک: "+payment.bankName+" | مقصد: "+(payment.destinationIdentifierType?: "—")+" •••• "+(payment.destinationIdentifierLast4?: "—"),style=MaterialTheme.typography.bodySmall)
+                            if(payment.bankName!=null) Text("بانک: "+payment.bankName+" | صاحب حساب: "+(payment.accountHolder?: "—")+" | مقصد: "+(payment.destinationIdentifierType?: "—")+" •••• "+(payment.destinationIdentifierLast4?: "—")+" | مبدأ •••• "+(payment.sourceIdentifierLast4?: "—"),style=MaterialTheme.typography.bodySmall)
                             if(payment.note.isNotBlank()) Text("شرح: "+payment.note,style=MaterialTheme.typography.bodySmall)
                         }
                         linkedContracts.forEach{contract->
