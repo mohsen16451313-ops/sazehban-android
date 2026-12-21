@@ -237,3 +237,34 @@ interface ProjectAccountingDao {
     @Query("UPDATE purchase_invoices SET status = :status, updatedAt = :updatedAt WHERE id = :invoice AND organizationId = :org AND projectId = :project")
     suspend fun updateInvoiceStatus(invoice: String, org: String, project: String, status: String, updatedAt: Long): Int
 }
+
+
+/** Deterministic FIFO allocation of one payment over outstanding invoice installments. */
+internal data class InstallmentAllocation(val scheduleId: String, val amountMinor: Long)
+
+internal fun allocatePaymentAcrossInstallments(
+    schedules: List<PurchasePaymentScheduleEntity>,
+    paymentMinor: Long
+): List<InstallmentAllocation> {
+    require(paymentMinor > 0L) { "مبلغ پرداخت باید مثبت باشد." }
+    var remaining = paymentMinor
+    val result = mutableListOf<InstallmentAllocation>()
+    schedules
+        .filter { it.status != "PAID" && it.status != "CANCELLED" }
+        .sortedWith(compareBy<PurchasePaymentScheduleEntity> { it.dueDate ?: Long.MAX_VALUE }.thenBy { it.createdAt })
+        .forEach { schedule ->
+            require(schedule.amountMinor >= 0L && schedule.paidMinor >= 0L && schedule.paidMinor <= schedule.amountMinor) {
+                "مانده قسط نامعتبر است."
+            }
+            if (remaining > 0L) {
+                val balance = schedule.amountMinor - schedule.paidMinor
+                val allocation = minOf(remaining, balance)
+                if (allocation > 0L) {
+                    result += InstallmentAllocation(schedule.id, allocation)
+                    remaining -= allocation
+                }
+            }
+        }
+    require(remaining == 0L) { "مبلغ پرداخت از مانده کل اقساط بیشتر است." }
+    return result
+}
