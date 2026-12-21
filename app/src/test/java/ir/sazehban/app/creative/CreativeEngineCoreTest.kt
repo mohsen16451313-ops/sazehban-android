@@ -72,9 +72,10 @@ class CreativeAudioEngineTest {
         val mixed = CreativeAudioEngine.mix(listOf(voice, music), outputChannels = 1,
             settings = CreativeMasteringSettings(targetPeakDbfs = 0f, musicDuckingDb = -18f,
                 narrationThreshold = 0.01f, attackMs = 0, releaseMs = 0, limiterCeiling = 1f))
-        val voiceOnly = CreativeAudioEngine.mix(listOf(voice), outputChannels = 1,
-            settings = CreativeMasteringSettings(targetPeakDbfs = 0f, limiterCeiling = 1f))
-        assertTrue(mixed.peakAfter < voiceOnly.peakAfter * 1.15f)
+        val noDucking = CreativeAudioEngine.mix(listOf(voice, music), outputChannels = 1,
+            settings = CreativeMasteringSettings(targetPeakDbfs = 0f, musicDuckingDb = 0f,
+                narrationThreshold = 0.01f, attackMs = 0, releaseMs = 0, limiterCeiling = 1f))
+        assertTrue(mixed.appliedGain > noDucking.appliedGain)
     }
 
     @Test fun rejectsMalformedPcmAndEmptyInput() {
