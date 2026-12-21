@@ -13,6 +13,7 @@ on:
       - feature/creative-engine-build-fix-v1
       - feature/creative-wav-stream-export-v1
       - feature/real-ai-assistant-integration-v1
+      - feature/on-device-ai-core-v1
 permissions:
   contents: read
 concurrency:
