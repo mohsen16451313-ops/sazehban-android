@@ -66,8 +66,13 @@ private fun parsePurchaseVoiceTranscript(spoken: String): PurchaseVoiceDraft {
         .find(spoken)?.groupValues?.get(1).orEmpty()
     val vendor = Regex("""از\s+(?:فروشگاه\s+)?(.+?)(?=\s+(?:به\s+مبلغ|مبلغ|فاکتور|شماره)|$)""")
         .find(spoken)?.groupValues?.get(1)?.trim().orEmpty()
-    val item = Regex("""(?:خریداری\s+کردم|خریدم|خرید)\s+(.+?)(?=\s+(?:از|به\s+مبلغ|مبلغ|فاکتور|شماره)|$)""")
+    val spokenItem = Regex("""(?:خریداری\s+کردم|خریدم|خرید)\s+(.+?)(?=\s+(?:از|به\s+مبلغ|مبلغ|فاکتور|شماره)|$)""")
         .find(spoken)?.groupValues?.get(1)?.trim().orEmpty()
+    val item = spokenItem.ifBlank {
+        val prefix = Regex("""^\s*(?:برای\s+پروژه\s+[^،,]+[،,]\s*)?(.+?)\s+از\s+(?:فروشگاه\s+)?""")
+            .find(spoken)?.groupValues?.get(1)?.trim().orEmpty()
+        prefix.removePrefix("خرید ").trim()
+    }
     val amountMatch = Regex("""(?:به\s+)?(?:مبلغ|جمع)\s*[:：]?\s*([0-9۰-۹٠-٩][0-9۰-۹٠-٩,٬٫.]*)\s*(میلیارد|میلیون|هزار)?""")
         .find(spoken)
     val amount = amountMatch?.let { match ->
