@@ -236,6 +236,9 @@ interface ProjectAccountingDao {
 
     @Query("UPDATE purchase_invoices SET status = :status, updatedAt = :updatedAt WHERE id = :invoice AND organizationId = :org AND projectId = :project")
     suspend fun updateInvoiceStatus(invoice: String, org: String, project: String, status: String, updatedAt: Long): Int
+
+    @Query("UPDATE purchase_payment_schedules SET status = 'CANCELLED', updatedAt = :updatedAt WHERE invoiceId = :invoice AND organizationId = :org AND projectId = :project AND status != 'CANCELLED'")
+    suspend fun cancelSchedulesForInvoice(invoice: String, org: String, project: String, updatedAt: Long): Int
 }
 
 
