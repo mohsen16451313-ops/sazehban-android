@@ -7,6 +7,7 @@ on:
       - feature/invoice-void-and-safe-project-controls-v08
       - feature/core-jalali-money-v1
       - feature/security-ai-project-monitor-v1
+      - feature/project-units-sales-handover-v1
 permissions:
   contents: read
 concurrency:
