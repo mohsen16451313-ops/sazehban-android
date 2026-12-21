@@ -1,7 +1,6 @@
 package ir.sazehban.app
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -501,7 +500,12 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                         TextButton(onClick={selected=null}){Text("بستن")}
                     }}
                 }
-                val own=receipts.filter{it.contractorId==c.id}
+                val roomOwn=linkedReceipts.map{r->ContractorReceipt(
+                    r.id,r.contractorId,r.category,r.amountRial,
+                    SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(r.receiptDate)),
+                    r.description,r.attachmentPath,r.attachmentName,r.createdAt,r.contractId,r.paymentId
+                )}
+                val own=(receipts.filter{it.contractorId==c.id}+roomOwn).distinctBy{it.id}
                 item{
                     Text("سوابق فیش: "+own.size,style=MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
