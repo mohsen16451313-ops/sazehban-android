@@ -370,6 +370,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                     else if(item.name.isBlank()||item.trade.isBlank())message="نام و تخصص استادکار الزامی است."
                     else if(!validIranianIban(iban))message="شماره شبا معتبر نیست؛ باید با IR شروع شود و رقم کنترل آن صحیح باشد."
                     else if(!validCardNumber(card))message="شماره کارت باید ۱۶ رقم معتبر با رقم کنترل صحیح باشد."
+                    else if(account.isNotBlank() && (directoryDigits(account).length !in 6..20 || !directoryDigits(account).all(Char::isDigit)))message="شماره حساب باید فقط شامل ۶ تا ۲۰ رقم باشد."
+                    else if(phone.isNotBlank() && (directoryDigits(phone).length !in 8..15 || !directoryDigits(phone).all(Char::isDigit)))message="شماره تماس باید بین ۸ تا ۱۵ رقم باشد."
                     else{
                         val match=contractors.firstOrNull{old->
                             (item.ibanHash.isNotBlank()&&old.ibanHash==item.ibanHash)||
