@@ -94,7 +94,7 @@ private fun FinanceScreen(context: Context) {
                 Divider()
                 Text("ثبت هر مرحله پرداخت",style=MaterialTheme.typography.titleMedium)
                 contracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);Text("قرارداد: "+financeMoney(c.total)+" تومان | پرداخت‌شده: "+financeMoney(payments.filter{it.contractorId==c.id}.sumOf{it.amount})+" | مانده: "+financeMoney((c.total-payments.filter{it.contractorId==c.id}.sumOf{it.amount}).coerceAtLeast(0))+" تومان")
-                    Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)"انتخاب شد" else "ثبت پرداخت")};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است.") , enabled=false){Text("حذف قفل است")}}
+                    Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)"انتخاب شد" else "ثبت پرداخت")};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text("حذف قفل است")}}
                 }}
                 }
                 if(selectedContract!=null){OutlinedTextField(payAmount,{payAmount=it},label={Text("مبلغ این مرحله (تومان)")},modifier=Modifier.fillMaxWidth());OutlinedTextField(payNote,{payNote=it},label={Text("شرح / شماره رسید")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={speak("paynote")}){Text("🎙")}});Button(onClick={notice="اجرای پرداخت از این نسخه محلی مجاز نیست؛ ابتدا باید درخواست پرداخت به سرور ارسال و دو تأیید مستقل ثبت شود."},modifier=Modifier.fillMaxWidth(),enabled=false){Text("ثبت پرداخت — قفل امنیتی فعال")}}
