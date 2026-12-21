@@ -4,7 +4,7 @@
 
 ## نسخه فعلی توسعه
 - نسخه برنامه: ۱.۱۹.۰
-- versionCode: 119
+- versionCode: 120
 - شاخه توسعه فعال: `feature/invoice-void-and-safe-project-controls-v08`
 - آخرین commit ثبت‌شده در این شاخه باید با artifact انتشار تطبیق داده شود؛ آزمون CI و نصب روی گوشی واقعی دو مرحله جداگانه‌اند.
 
