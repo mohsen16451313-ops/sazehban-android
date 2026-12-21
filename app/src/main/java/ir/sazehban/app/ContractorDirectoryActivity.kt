@@ -158,11 +158,28 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     }
     LaunchedEffect(key){
         load()
+        val dao=database.finance()
+        val roomContractors=dao.contractors(organizationId,key)
+        val roomMapped=roomContractors.map{entity->
+            val bank=dao.bankAccountsForContractor(organizationId,key,entity.id)
+            DirectoryContractor(
+                id=entity.id,name=entity.name,trade=entity.trade,phone=entity.phone.orEmpty(),
+                ibanHash=bank.firstOrNull{it.identifierType=="IBAN"}?.identifierDigest.orEmpty(),
+                cardHash=bank.firstOrNull{it.identifierType=="CARD"}?.identifierDigest.orEmpty(),
+                accountHash=bank.firstOrNull{it.identifierType=="ACCOUNT"}?.identifierDigest.orEmpty(),
+                ibanLast4=bank.firstOrNull{it.identifierType=="IBAN"}?.last4.orEmpty(),
+                cardLast4=bank.firstOrNull{it.identifierType=="CARD"}?.last4.orEmpty(),
+                accountLast4=bank.firstOrNull{it.identifierType=="ACCOUNT"}?.last4.orEmpty(),
+                createdAt=entity.createdAt
+            )
+        }
+        val merged=(contractors+roomMapped).distinctBy{it.id}
+        if(merged.size!=contractors.size) saveContractors(merged)
         contractors.forEach{item->runCatching{persistContractor(item)}}
         receipts.forEach{r->
-            if(database.finance().receiptById(organizationId,key,r.id)==null){
+            if(dao.receiptById(organizationId,key,r.id)==null){
                 val parsedDate=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(r.date)?.time}.getOrNull()?:r.createdAt
-                runCatching{database.finance().insertReceipt(FinanceContractorReceiptEntity(
+                runCatching{dao.insertReceipt(FinanceContractorReceiptEntity(
                     id=r.id,organizationId=organizationId,projectId=key,contractorId=r.contractorId,
                     contractId=null,paymentId=null,category=r.category,amountRial=r.amountRial,
                     receiptDate=parsedDate,description=r.note,attachmentPath=r.filePath,
@@ -265,18 +282,21 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                     Card{Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
                         Text("پرونده مالی استادکار: "+c.name,style=MaterialTheme.typography.titleMedium)
                         val contractTotal=linkedContracts.filter{it.currency=="IRR"}.sumOf{it.totalAmount}
-                        val paidTotal=linkedPayments.filter{it.currency=="IRR" && it.approvalState in setOf("APPROVED","PAID","LEGACY_LOCAL_UNVERIFIED")}.sumOf{it.amount}
+                        val paidTotal=linkedPayments.filter{it.currency=="IRR" && it.approvalState in setOf("APPROVED","PAID")}.sumOf{it.amount}
+                        val unverifiedPaidTotal=linkedPayments.filter{it.currency=="IRR" && it.approvalState=="LEGACY_LOCAL_UNVERIFIED"}.sumOf{it.amount}
                         Card { Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                             Text("قراردادهای ثبت‌شده: "+linkedContracts.size)
                             Text("جمع قراردادهای ریالی: "+directoryMoneyText(contractTotal))
                             Text("پرداخت‌های ثبت‌شده در دفتر حسابداری: "+directoryMoneyText(paidTotal))
                             Text("مانده محاسباتی: "+directoryMoneyText((contractTotal-paidTotal).coerceAtLeast(0L)))
+                            Text("پرداخت‌های قدیمیِ نیازمند تطبیق: "+directoryMoneyText(unverifiedPaidTotal))
                             Text("فیش‌های مستقل: "+linkedReceipts.size)
-                            Text("مانده بالا فقط بر اساس قراردادها و پرداخت‌های موجود در پایگاه مالی محاسبه می‌شود؛ پیش‌نویس‌ها و فیش‌های تأییدنشده پرداخت قطعی نیستند.",style=MaterialTheme.typography.bodySmall)
+                            Text("مانده فقط از پرداخت‌های دارای وضعیت تأییدشده محاسبه می‌شود. سوابق قدیمیِ واردشده از حافظه گوشی جداگانه نشان داده می‌شوند و تا تطبیق، پرداخت قطعی محسوب نمی‌شوند.",style=MaterialTheme.typography.bodySmall)
                         }}
                         linkedContracts.forEach{contract->
-                            val contractPaid=linkedPayments.filter{it.contractId==contract.id && it.currency=="IRR" && it.approvalState in setOf("APPROVED","PAID","LEGACY_LOCAL_UNVERIFIED")}.sumOf{it.amount}
-                            Text(contract.title+" — "+directoryMoneyText(contract.totalAmount)+" | پرداخت معتبر: "+directoryMoneyText(contractPaid),style=MaterialTheme.typography.bodySmall)
+                            val contractPaid=linkedPayments.filter{it.contractId==contract.id && it.currency=="IRR" && it.approvalState in setOf("APPROVED","PAID")}.sumOf{it.amount}
+                            val contractLegacy=linkedPayments.filter{it.contractId==contract.id && it.currency=="IRR" && it.approvalState=="LEGACY_LOCAL_UNVERIFIED"}.sumOf{it.amount}
+                            Text(contract.title+" — "+directoryMoneyText(contract.totalAmount)+" | پرداخت تأییدشده: "+directoryMoneyText(contractPaid)+" | سابقه قدیمی: "+directoryMoneyText(contractLegacy),style=MaterialTheme.typography.bodySmall)
                         }
                         Text("ثبت فیش برای استادکار",style=MaterialTheme.typography.titleSmall)
                         Text("این سند، پیش‌نویس محلی برای بررسی است و به معنی انتقال وجه یا تأیید بانکی نیست.",style=MaterialTheme.typography.bodySmall)
