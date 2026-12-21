@@ -287,7 +287,7 @@ private fun SazehbanApp() {
                             color = Ink
                         )
                     }
-                    if (selectedTab != 2 && selectedTab != 3) {
+                    if (selectedTab == 0) {
                         item {
                             OutlinedTextField(
                                 value = project,
