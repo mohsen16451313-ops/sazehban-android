@@ -463,6 +463,10 @@ private fun SazehbanApp() {
                                         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
                                     ) { Text(tr("📏 اندازه‌گیری روی نقشه PDF / تصویر")) }
                                     OutlinedButton(
+                                        onClick = { context.startActivity(Intent(context, ProjectTeamActivity::class.java).putExtra("project_name", project)) },
+                                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
+                                    ) { Text(tr("👥 مدیریت کارکنان و دسترسی‌ها")) }
+                                    OutlinedButton(
                                         onClick = { context.startActivity(Intent(context, AiAssistantActivity::class.java).putExtra("project_name", project)) },
                                         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
                                     ) { Text(tr("🤖 دستیار هوشمند هوش مصنوعی")) }
