@@ -78,7 +78,7 @@ private fun directoryProjectKey(project:String)=MessageDigest.getInstance("SHA-2
 private fun validIranianIban(value:String):Boolean{
     val iban=directoryDigits(value)
     if(iban.isBlank()) return true
-    if(!iban.startsWith("IR")||iban.length!=26) return false
+    if(!iban.startsWith("IR")||iban.length!=26||!iban.all{it in '0'..'9'||it in 'A'..'Z'}) return false
     val rearranged=iban.drop(4)+iban.take(4)
     var remainder=0
     for(ch in rearranged){
