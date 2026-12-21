@@ -91,6 +91,22 @@ data class FinanceContractEntity(
     val updatedAt: Long
 )
 
+/** Versioned signed/draft contract files, stored in the app-private directory. */
+@Entity(tableName = "finance_contract_documents", indices = [
+    Index(value = ["organizationId", "projectId", "contractId", "version"], unique = true)
+])
+data class FinanceContractDocumentEntity(
+    @PrimaryKey val id: String,
+    val organizationId: String,
+    val projectId: String,
+    val contractId: String,
+    val version: Int,
+    val documentPath: String,
+    val documentName: String,
+    val description: String,
+    val createdAt: Long
+)
+
 @Entity(tableName = "finance_payments", indices = [
     Index(value = ["organizationId", "projectId"]),
     Index(value = ["organizationId", "contractId"]),
@@ -108,6 +124,10 @@ data class FinancePaymentEntity(
     val note: String,
     val receiptUri: String?,
     val approvalState: String = "DRAFT",
+    /** CASH, CARD_TO_CARD, CHEQUE, or OTHER. */
+    val paymentMethod: String = "UNSPECIFIED",
+    val referenceNumber: String? = null,
+    val chequeDueDate: Long? = null,
     val createdBy: String,
     val createdAt: Long,
     val updatedAt: Long
@@ -200,6 +220,12 @@ interface FinanceDao {
 
     @Query("SELECT * FROM finance_contracts WHERE organizationId = :org AND projectId = :project AND contractorId = :contractor ORDER BY updatedAt DESC")
     suspend fun contractsForContractor(org: String, project: String, contractor: String): List<FinanceContractEntity>
+
+    @Query("SELECT * FROM finance_contract_documents WHERE organizationId = :org AND projectId = :project AND contractId = :contract ORDER BY version DESC")
+    suspend fun contractDocuments(org: String, project: String, contract: String): List<FinanceContractDocumentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertContractDocument(item: FinanceContractDocumentEntity)
 
     @Query("SELECT * FROM finance_contractor_bank_accounts WHERE organizationId = :org AND projectId = :project AND identifierType = :type AND identifierDigest = :digest")
     suspend fun findBankIdentifier(org: String, project: String, type: String, digest: String): List<FinanceContractorBankAccountEntity>
