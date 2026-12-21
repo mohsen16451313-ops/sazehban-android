@@ -13,6 +13,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.util.Locale
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 
 private data class EstItem(val key:String,val title:String,val unit:String,val factor:Double,val note:String)
@@ -55,6 +60,11 @@ private fun BuildingEstimatorScreen(){
     var height by remember{mutableStateOf(prefs.getString("est_height","3.2")?:"3.2")}
     var structure by remember{mutableStateOf(prefs.getString("est_structure","بتنی")?:"بتنی")}
     var notice by remember{mutableStateOf("")}
+    var priceFeedUrl by remember{mutableStateOf(prefs.getString("est_price_feed_url", "") ?: "")}
+    var priceUpdatedAt by remember{mutableStateOf(prefs.getString("est_price_updated_at", "") ?: "")}
+    var priceSource by remember{mutableStateOf(prefs.getString("est_price_source", "ورود دستی") ?: "ورود دستی")}
+    val scope = rememberCoroutineScope()
+    val manualOverrides = remember{mutableStateMapOf<String,Boolean>().apply{estItems.forEach{put(it.key,prefs.getBoolean("est_manual_"+it.key,false))}}}
     val factors=remember{mutableStateMapOf<String,String>().apply{estItems.forEach{put(it.key,prefs.getString("est_factor_"+it.key,it.factor.toString())?:it.factor.toString())}}}
     val prices=remember(selectedCity){mutableStateMapOf<String,String>().apply{estItems.forEach{put(it.key,prefs.getString("est_price_"+selectedCity+"_"+it.key,"0")?:"0")}}}
     val stages=listOf("مجوز و تجهیز کارگاه","خاکبرداری و فونداسیون","اسکلت و سقف‌ها","دیوارچینی و سفت‌کاری","تأسیسات برق و مکانیک","نما و پنجره","نازک‌کاری و کف","آزمایش و تحویل")
@@ -69,6 +79,8 @@ private fun BuildingEstimatorScreen(){
     fun save(){
         val e=prefs.edit().putString("est_project",project).putString("est_city",selectedCity).putString("est_land",land).putString("est_occ",occupancy).putString("est_floors",floors).putString("est_basement",basement).putString("est_waste",waste).putString("est_height",height).putString("est_structure",structure)
         factors.forEach{(k,v)->e.putString("est_factor_"+k,v)};prices.forEach{(k,v)->e.putString("est_price_"+selectedCity+"_"+k,v)}
+        manualOverrides.forEach{(k,v)->e.putBoolean("est_manual_"+k,v)}
+        e.putString("est_price_feed_url",priceFeedUrl).putString("est_price_updated_at",priceUpdatedAt).putString("est_price_source",priceSource)
         stages.forEachIndexed{i,s->e.putFloat("est_progress_"+i,progress[s]?:0f)}
         e.apply()
     }
@@ -105,11 +117,38 @@ private fun BuildingEstimatorScreen(){
         Button(onClick={save();notice="مشخصات پروژه ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text("ذخیره مشخصات")}
         Divider()
         Text("متره مصالح و قیمت",fontWeight=FontWeight.Bold)
-        Text("قیمت واحد را به تومان وارد کن. ضرایب قابل ویرایش و صرفاً نقطه شروع هستند. قیمت بازار هنوز خودکار و زنده دریافت نمی‌شود؛ برای هر شهر باید قیمت معتبر و تاریخ آن ثبت شود.",style=MaterialTheme.typography.bodySmall)
+        Text("قیمت واحد به تومان است. قیمت خودکار از نشانی منبع JSON دریافت می‌شود؛ قیمت دستی هر قلم اولویت دارد و با به‌روزرسانی خودکار بازنویسی نمی‌شود.",style=MaterialTheme.typography.bodySmall)
+        OutlinedTextField(priceFeedUrl,{priceFeedUrl=it},label={Text("نشانی منبع قیمت JSON")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+        Text("قالب منبع: {\"city\":\"شیراز\",\"currency\":\"IRR\",\"updatedAt\":\"2026-12-21T10:00:00Z\",\"prices\":{\"concrete\":4500000,\"rebar\":42000}}",style=MaterialTheme.typography.bodySmall)
+        Text("آخرین به‌روزرسانی: "+(priceUpdatedAt.ifBlank{"هنوز دریافت نشده"})+" | منبع: "+priceSource,style=MaterialTheme.typography.bodySmall)
+        Button(onClick={
+            save()
+            if(priceFeedUrl.isBlank()){notice="ابتدا نشانی منبع قیمت معتبر را وارد کن."} else scope.launch {
+                notice="در حال دریافت قیمت‌های روز..."
+                try {
+                    val payload=withContext(Dispatchers.IO){
+                        val connection=(URL(priceFeedUrl).openConnection() as HttpURLConnection).apply{requestMethod="GET";connectTimeout=12000;readTimeout=12000;setRequestProperty("Accept","application/json")}
+                        try { if(connection.responseCode !in 200..299) throw IllegalStateException("خطای سرور: ${connection.responseCode}"); connection.inputStream.bufferedReader().use{it.readText()} } finally { connection.disconnect() }
+                    }
+                    val root=JSONObject(payload)
+                    val feedCity=root.optString("city","")
+                    if(feedCity.isNotBlank() && feedCity!=selectedCity) throw IllegalStateException("قیمت‌های دریافتی مربوط به شهر $feedCity است، نه $selectedCity.")
+                    val data=root.optJSONObject("prices") ?: throw IllegalStateException("ساختار منبع فاقد بخش prices است.")
+                    var changed=0
+                    estItems.forEach{item->if(data.has(item.key) && !manualOverrides[item.key]!!){val v=data.optDouble(item.key,0.0);if(v>0){prices[item.key]=v.toLong().toString();changed++}}}
+                    if(changed==0) throw IllegalStateException("قیمت تازه‌ای برای اقلام قابل به‌روزرسانی پیدا نشد.")
+                    priceUpdatedAt=root.optString("updatedAt",java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(java.util.Date()))
+                    priceSource=root.optString("source","منبع JSON متصل")
+                    save();notice="$changed قلم قیمت با موفقیت به‌روزرسانی شد. قیمت‌های دستی بدون تغییر ماندند."
+                } catch(e:Exception){notice="به‌روزرسانی انجام نشد: ${e.message ?: "خطای نامشخص"}"}
+            }
+        },modifier=Modifier.fillMaxWidth()){Text("به‌روزرسانی خودکار قیمت‌ها") }
         lines.forEach{(item,qty,price)->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Text(item.title,fontWeight=FontWeight.Bold);Text(item.note,style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(factors[item.key]?:item.factor.toString(),{factors[item.key]=it},label={Text("ضریب مصرف به ازای هر مترمربع")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-            OutlinedTextField(prices[item.key]?:"0",{prices[item.key]=it},label={Text("قیمت واحد ("+item.unit+") به تومان")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+            OutlinedTextField(prices[item.key]?:"0",{prices[item.key]=it;manualOverrides[item.key]=true},label={Text("قیمت واحد ("+item.unit+") به تومان")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("قیمت‌گذاری دستی");Switch(checked=manualOverrides[item.key]?:false,onCheckedChange={manualOverrides[item.key]=it;save()})}
+            Text(if(manualOverrides[item.key]==true) "مبنای قیمت: دستی؛ به‌روزرسانی خودکار این قلم را تغییر نمی‌دهد." else "مبنای قیمت: منبع خودکار؛ در صورت دریافت قیمت جدید جایگزین می‌شود.",style=MaterialTheme.typography.bodySmall)
             Text("مقدار برآوردی: "+String.format(Locale.US,"%.2f",qty)+" "+item.unit)
             Text("هزینه: "+String.format(Locale.US,"%,d",(qty*price).toLong())+" تومان",fontWeight=FontWeight.SemiBold)
         }}}
