@@ -255,6 +255,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var paymentNote by remember{mutableStateOf("")}
     var paymentContractId by remember{mutableStateOf("")}
     var displayContractors by remember{mutableStateOf<List<DirectoryContractor>>(emptyList())}
+    var paymentSearchResults by remember{mutableStateOf<List<Pair<FinancePaymentEntity,String>>>(emptyList())}
     var resultProjectKeys by remember{mutableStateOf<Map<String,String>>(emptyMap())}
     var resultProjectNames by remember{mutableStateOf<Map<String,String>>(emptyMap())}
     var selectedProjectKey by remember{mutableStateOf(key)}
@@ -587,12 +588,35 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                             displayContractors=matched.map{it.first}
                             resultProjectKeys=matched.associate{it.first.id to it.second}
                             resultProjectNames=matched.associate{it.first.id to it.third}
+                            val paymentRows=dao.searchPayments(
+                                organizationId,if(searchAllProjects) null else key,textQuery,
+                                digest,if(digits.length==4) digits else "",200
+                            )
+                            paymentSearchResults=paymentRows.mapNotNull{payment->
+                                dao.contractorById(organizationId,payment.projectId,payment.contractorId)?.let{payment to it.name}
+                            }
                             searchExecuted=true
-                            message="جست‌وجو انجام شد؛ ${matched.size} نتیجه از اطلاعات ثبت‌شده نرم‌افزار پیدا شد."
+                            message="جست‌وجو انجام شد؛ ${matched.size} همکار و ${paymentSearchResults.size} سابقه پرداخت پیدا شد."
                         }
                     }
                 },enabled=!isLoading,modifier=Modifier.fillMaxWidth()){Text("اجرای جست‌وجو")}
-                Text(if(searchExecuted)"تعداد نتایج: "+found.size else "برای دیدن نتیجه، دکمه اجرای جست‌وجو را بزنید.")
+                Text(if(searchExecuted)"تعداد همکاران: "+found.size+" | پرداخت‌ها: "+paymentSearchResults.size else "برای دیدن نتیجه، دکمه اجرای جست‌وجو را بزنید.")
+                if(paymentSearchResults.isNotEmpty()){
+                    Divider()
+                    Text("پرداخت‌های پیدا شده",style=MaterialTheme.typography.titleSmall)
+                    paymentSearchResults.forEach{(payment,personName)->
+                        Card{
+                            Column(Modifier.fillMaxWidth().padding(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                                Text(personName+" | "+directoryMoneyText(payment.amount),style=MaterialTheme.typography.titleSmall)
+                                Text("تاریخ ثبت: "+directoryJalaliDateTime(payment.createdAt)+" | وضعیت: "+payment.approvalState)
+                                Text("روش: "+when(payment.paymentMethod){"CASH"->"نقدی";"CARD_TO_CARD"->"کارت‌به‌کارت";"BANK_TRANSFER"->"واریز بانکی";"CHEQUE"->"چک";else->payment.paymentMethod}+
+                                    " | پیگیری: "+(payment.referenceNumber?: "—")+
+                                    " | چک: "+(payment.chequeNumber?: "—")+
+                                    " | مقصد •••• "+(payment.destinationIdentifierLast4?: "—"))
+                            }
+                        }
+                    }
+                }
             }
             items(found,key={it.id}){c->
                 Card{Column(Modifier.fillMaxWidth().padding(11.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
