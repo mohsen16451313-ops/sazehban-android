@@ -175,6 +175,13 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var searchExecuted by remember{mutableStateOf(false)}
     // CSV export includes the complete local ledger; bank identifiers remain masked by design.
     var exportContent by remember{mutableStateOf("")}
+    var draftExportContent by remember{mutableStateOf("")}
+    val draftExportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){uri->
+        if(uri!=null){
+            val result=runCatching{context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use{it.write(draftExportContent)} ?: error("امکان ذخیره پیش‌نویس وجود ندارد.")}
+            message=if(result.isSuccess) "فایل پیش‌نویس قرارداد برای ویرایش و چاپ ذخیره شد." else "ذخیره فایل قرارداد ناموفق بود: ${result.exceptionOrNull()?.message}"
+        }
+    }
     val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){uri->
         if(uri!=null){
             val result=runCatching{context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use{it.write("\uFEFF");it.write(exportContent)} ?: error("امکان نوشتن فایل وجود ندارد.")}
@@ -593,6 +600,8 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                     val dir=File(context.filesDir,"contracts/"+selectedProjectKey).apply{mkdirs()}
                                     val file=File(dir,"draft-contract-"+contractId+".txt")
                                     file.writeText(draftText,Charsets.UTF_8)
+                                    draftExportContent=draftText
+                                    draftExportLauncher.launch("پیش‌نویس-قرارداد-"+contractId.take(8)+".txt")
                                     database.finance().insertContract(FinanceContractEntity(
                                         id=contractId,organizationId=organizationId,projectId=selectedProjectKey,
                                         contractorId=c.id,title=contractTitle.trim(),totalAmount=amountValue,currency="IRR",
