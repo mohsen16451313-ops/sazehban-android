@@ -155,7 +155,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     LaunchedEffect(currency) { refresh() }
 
     val parsedLines = lineDrafts.map { line ->
-        val qty = runCatching { line.quantity.toBigDecimal().movePointRight(3).longValueExact() }.getOrDefault(0L)
+        val qty = AccountingNumber.parseQuantityMilli(line.quantity) ?: 0L
         val price = purchaseMinor(line.unitPrice, currency) ?: 0L
         Triple(line, qty, price)
     }
