@@ -101,8 +101,8 @@ interface SyncOutboxDao {
 }
 
 @Database(
-    entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, ProjectUnitEntity::class, ProjectUnitSalePaymentEntity::class, ProjectUnitMergeMemberEntity::class],
-    version = 9,
+    entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, ProjectUnitEntity::class, ProjectUnitSalePaymentEntity::class, ProjectUnitMergeMemberEntity::class, ProjectProfileEntity::class, ProjectPartnerEntity::class, ProjectUnitOwnershipEntity::class],
+    version = 10,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -238,6 +238,23 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS project_profiles (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, projectType TEXT NOT NULL, projectStatus TEXT NOT NULL, country TEXT NOT NULL, province TEXT, city TEXT NOT NULL, address TEXT NOT NULL, postalCode TEXT, cadastralParcel TEXT, landRegistrySection TEXT, landAreaMilliSqm INTEGER, grossBuiltAreaMilliSqm INTEGER, netUsableAreaMilliSqm INTEGER, buildingCount INTEGER NOT NULL, floorCount INTEGER NOT NULL, basementFloorCount INTEGER NOT NULL, residentialUnitCount INTEGER NOT NULL, commercialUnitCount INTEGER NOT NULL, parkingCount INTEGER NOT NULL, storageCount INTEGER NOT NULL, permitNumber TEXT, permitIssueDate INTEGER, permitExpiryDate INTEGER, constructionStartDate INTEGER, plannedCompletionDate INTEGER, actualCompletionDate INTEGER, architectName TEXT, engineerName TEXT, contractorName TEXT, supervisorName TEXT, structureType TEXT, foundationType TEXT, facadeMaterial TEXT, primaryMaterials TEXT NOT NULL, utilityStatusJson TEXT NOT NULL, insuranceDetails TEXT, legalNotes TEXT NOT NULL, technicalNotes TEXT NOT NULL, generalNotes TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_project_profiles_organizationId_projectId ON project_profiles(organizationId, projectId)")
+
+                db.execSQL("CREATE TABLE IF NOT EXISTS project_partners (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, partnerType TEXT NOT NULL, fullNameOrCompany TEXT NOT NULL, normalizedName TEXT NOT NULL, nationalIdDigest TEXT, nationalIdLast4 TEXT, registrationNumber TEXT, phone TEXT, email TEXT, address TEXT, legalRepresentative TEXT, role TEXT NOT NULL, ownershipShareBps INTEGER NOT NULL, profitShareBps INTEGER, capitalCommitmentRial INTEGER, capitalPaidRial INTEGER NOT NULL, joinedAt INTEGER, exitedAt INTEGER, contractDocumentPath TEXT, notes TEXT NOT NULL, active INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_project_partners_organizationId_projectId_normalizedName ON project_partners(organizationId, projectId, normalizedName)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_project_partners_organizationId_projectId_partnerType ON project_partners(organizationId, projectId, partnerType)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_project_partners_organizationId_projectId_nationalIdDigest ON project_partners(organizationId, projectId, nationalIdDigest)")
+
+                db.execSQL("CREATE TABLE IF NOT EXISTS project_unit_ownership (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, unitId TEXT NOT NULL, partnerId TEXT NOT NULL, ownershipShareBps INTEGER NOT NULL, ownershipType TEXT NOT NULL, effectiveFrom INTEGER, effectiveTo INTEGER, sourceDocumentPath TEXT, notes TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_project_unit_ownership_organizationId_projectId_unitId ON project_unit_ownership(organizationId, projectId, unitId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_project_unit_ownership_organizationId_projectId_partnerId ON project_unit_ownership(organizationId, projectId, partnerId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_project_unit_ownership_organizationId_projectId_unitId_partnerId ON project_unit_ownership(organizationId, projectId, unitId, partnerId)")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -246,7 +263,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { INSTANCE = it }
             }
     }
 }
