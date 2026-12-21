@@ -184,8 +184,8 @@ interface FinanceDao {
     @Query("SELECT * FROM finance_contractors WHERE id = :id AND organizationId = :org AND projectId = :project LIMIT 1")
     suspend fun contractorById(org: String, project: String, id: String): FinanceContractorEntity?
 
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertContractor(item: FinanceContractorEntity)
+    @Query("SELECT * FROM finance_contractors WHERE organizationId = :org AND projectId = :project AND normalizedName = :normalizedName AND archived = 0 LIMIT 2")
+    suspend fun contractorsByNormalizedName(org: String, project: String, normalizedName: String): List<FinanceContractorEntity>
 
     @Query("SELECT * FROM finance_contracts WHERE organizationId = :org AND projectId = :project ORDER BY updatedAt DESC")
     suspend fun contracts(org: String, project: String): List<FinanceContractEntity>
@@ -234,6 +234,12 @@ interface FinanceDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPayment(item: FinancePaymentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertContractIfAbsent(item: FinanceContractEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPaymentIfAbsent(item: FinancePaymentEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertExpense(item: FinanceExpenseEntity)
