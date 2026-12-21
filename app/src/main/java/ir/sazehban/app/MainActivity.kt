@@ -633,7 +633,7 @@ private fun ContractInput(label: String, value: String, multiline: Boolean = fal
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
+        label = { Text(tr(label)) },
         modifier = Modifier.fillMaxWidth(),
         minLines = if (multiline) 3 else 1,
         maxLines = if (multiline) 5 else 1,
@@ -651,7 +651,7 @@ private fun MetricCard(title: String, value: String, icon: String, accent: Color
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(icon, style = MaterialTheme.typography.titleLarge)
-            Text(title, color = Muted, style = MaterialTheme.typography.bodySmall)
+            Text(tr(title), color = Muted, style = MaterialTheme.typography.bodySmall)
             Text(value, color = accent, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
         }
     }
