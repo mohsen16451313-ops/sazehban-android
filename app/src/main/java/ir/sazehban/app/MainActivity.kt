@@ -84,6 +84,20 @@ private fun migrateLegacyMainAmountsToRial(prefs: android.content.SharedPreferen
     edit.putBoolean("main_amounts_toman_to_rial_v1", true).apply()
 }
 
+private fun convertLegacyOperationsToRial(key: String, array: JSONArray) {
+    val field = when (key) {
+        "ops_projects" -> "budget"
+        "ops_employees" -> "basePay"
+        "ops_checks" -> "amount"
+        else -> return
+    }
+    for (i in 0 until array.length()) {
+        val item = array.optJSONObject(i) ?: continue
+        val old = item.optLong(field, -1L)
+        if (old >= 0L) runCatching { Math.multiplyExact(old, 10L) }.onSuccess { item.put(field, it) }
+    }
+}
+
 private fun convertLegacyContractsToRial(array: JSONArray) {
     for (i in 0 until array.length()) {
         val item = array.optJSONObject(i) ?: continue
@@ -248,7 +262,8 @@ private fun SazehbanApp() {
                         val rawArray = root.optString(key, "[]")
                         val checkedArray = JSONArray(rawArray)
                         if (format == "sazehban-backup-v1" || format == "sazehban-automatic-backup-v1") {
-                            convertLegacyContractsToRial(checkedArray)
+                            if (key == "contractor_contracts") convertLegacyContractsToRial(checkedArray)
+                            else convertLegacyOperationsToRial(key, checkedArray)
                         }
                         prefs.edit().putString(key, checkedArray.toString()).apply()
                     }
