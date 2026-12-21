@@ -110,6 +110,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var schedules by remember { mutableStateOf<List<PurchasePaymentScheduleEntity>>(emptyList()) }
     var paymentHistory by remember { mutableStateOf<List<PurchasePaymentEntity>>(emptyList()) }
     var nextPayment by remember { mutableStateOf("") }
+    var nextPaymentMethod by remember { mutableStateOf("TRANSFER") }
     var reference by remember { mutableStateOf("") }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -155,7 +156,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
         Triple(line, qty, price)
     }
     val subtotal = parsedLines.sumOf { (_, qty, price) ->
-        runCatching { java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000)).longValueExact() }.getOrDefault(0L)
+        runCatching { java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact() }.getOrDefault(0L)
     }
     val discountMinor = purchaseMinor(discount, currency) ?: 0L
     val taxMinor = purchaseMinor(tax, currency) ?: 0L
@@ -179,13 +180,14 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                             FilterChip(currency == AccountingCurrency.USD, { currency = AccountingCurrency.USD }, label = { Text("دلار USD") })
                         }
                         Divider()
-                        Text(tr("حساب کل پروژه", "الحساب الإجمالي للمشروع", "Project master account"), style = MaterialTheme.typography.titleMedium)
-                        Text(tr("جمع هزینه ریالی: ", "إجمالي المصروفات بالريال: ", "Total IRR purchases: ") + purchaseMoney(irrTotal, AccountingCurrency.IRR))
+                        Text(tr("خلاصه حساب خرید پروژه", "ملخص مشتريات المشروع", "Project purchase summary"), style = MaterialTheme.typography.titleMedium)
+                        Text(tr("این ارقام فقط فاکتورهای خرید ثبت‌شده در این بخش را پوشش می‌دهند؛ هزینه‌های سایر بخش‌های مالی هنوز در این جمع ادغام نشده‌اند.", "تشمل هذه الأرقام فواتير الشراء المسجلة هنا فقط؛ ولم تُدمج مصروفات الوحدات المالية الأخرى بعد.", "These figures cover purchase invoices recorded here only; other finance-module expenses are not yet consolidated."), style = MaterialTheme.typography.bodySmall)
+                        Text(tr("جمع خرید فاکتوری ریالی: ", "إجمالي فواتير الشراء بالريال: ", "Invoiced IRR purchases: ") + purchaseMoney(irrTotal, AccountingCurrency.IRR))
                         Text(tr("پرداخت‌شده ریالی: ", "المدفوع بالريال: ", "Paid IRR: ") + purchaseMoney(irrPaid, AccountingCurrency.IRR))
-                        Text(tr("بدهی ریالی: ", "المستحق بالريال: ", "Payable IRR: ") + purchaseMoney(irrDue, AccountingCurrency.IRR))
-                        Text(tr("جمع خرید دلاری: ", "إجمالي المشتريات بالدولار: ", "Total USD purchases: ") + purchaseMoney(usdTotal, AccountingCurrency.USD))
+                        Text(tr("مانده فاکتورهای ریالی: ", "رصيد فواتير الريال: ", "Outstanding IRR invoices: ") + purchaseMoney(irrDue, AccountingCurrency.IRR))
+                        Text(tr("جمع خرید فاکتوری دلاری: ", "إجمالي فواتير الشراء بالدولار: ", "Invoiced USD purchases: ") + purchaseMoney(usdTotal, AccountingCurrency.USD))
                         Text(tr("پرداخت‌شده دلاری: ", "المدفوع بالدولار: ", "Paid USD: ") + purchaseMoney(usdPaid, AccountingCurrency.USD))
-                        Text(tr("بدهی دلاری: ", "المستحق بالدولار: ", "Payable USD: ") + purchaseMoney(usdDue, AccountingCurrency.USD))
+                        Text(tr("مانده فاکتورهای دلاری: ", "رصيد فواتير الدولار: ", "Outstanding USD invoices: ") + purchaseMoney(usdDue, AccountingCurrency.USD))
                         if (sectionTotals.isNotEmpty()) {
                             Divider()
                             Text(tr("جمع خرید به تفکیک بخش", "المشتريات حسب القسم", "Purchases by section"), style = MaterialTheme.typography.titleSmall)
@@ -259,6 +261,9 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         scope.launch {
                             val saved = runCatching {
                                 db.withTransaction {
+                                    if (dao.duplicateInvoiceCount(PURCHASE_ORG, projectId, vendor.trim(), invoiceNo.trim()) > 0) {
+                                        throw IllegalStateException("این شماره فاکتور قبلاً برای همین فروشگاه در این پروژه ثبت شده است.")
+                                    }
                                     dao.insertVendor(PurchaseVendorEntity(vendorId, PURCHASE_ORG, projectId, vendor.trim(), vendor.trim().lowercase(), null, null, null, "", false, now, now))
                                     if (sectionId != null && dao.sections(PURCHASE_ORG, projectId).none { it.id == sectionId }) {
                                         dao.insertSection(ProjectSectionEntity(sectionId, PURCHASE_ORG, projectId, section.trim(), section.trim().lowercase().replace(" ", "-"), 0, false, now, now))
@@ -271,7 +276,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                         "local-user", now, now
                                     ))
                                     dao.insertInvoiceLines(parsedLines.map { (line, qty, price) ->
-                                        val lineTotal = java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000)).longValueExact()
+                                        val lineTotal = java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact()
                                         PurchaseInvoiceLineEntity(UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, line.description.trim(), null, qty, line.unit.trim(), price, lineTotal, now)
                                     })
                                     dao.insertPaymentSchedule(listOf(PurchasePaymentScheduleEntity(
@@ -356,6 +361,15 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     }
                     OutlinedTextField(nextPayment, { nextPayment = it }, label = { Text(tr("مبلغ پرداخت جدید", "مبلغ الدفعة الجديدة", "New payment amount")) }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ واقعی پرداخت", "تاريخ الدفع الفعلي", "Actual payment date")) }, modifier = Modifier.fillMaxWidth())
+                    var paymentMethodExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(expanded = paymentMethodExpanded, onExpandedChange = { paymentMethodExpanded = it }) {
+                        OutlinedTextField(nextPaymentMethod, {}, readOnly = true, label = { Text(tr("روش این پرداخت", "طريقة هذه الدفعة", "Method for this payment")) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                        ExposedDropdownMenu(expanded = paymentMethodExpanded, onDismissRequest = { paymentMethodExpanded = false }) {
+                            listOf("CASH", "CARD", "TRANSFER", "CHEQUE", "CREDIT", "OTHER").forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = { nextPaymentMethod = option; paymentMethodExpanded = false })
+                            }
+                        }
+                    }
                     OutlinedTextField(reference, { reference = it }, label = { Text(tr("شماره پیگیری / چک", "رقم التحويل / الشيك", "Transfer / cheque reference")) }, modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
                         val amount = purchaseMinor(nextPayment, inv.currency)
@@ -367,11 +381,11 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                             val accumulated = schedule.paidMinor + amount
                             val state = if (accumulated == schedule.amountMinor) "PAID" else "PARTIALLY_PAID"
                             val changed = db.withTransaction {
-                                val updated = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, schedule.paymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, System.currentTimeMillis())
+                                val updated = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, nextPaymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, System.currentTimeMillis())
                                 if (updated == 1) {
                                     dao.insertPayment(PurchasePaymentEntity(
                                         UUID.randomUUID().toString(), PURCHASE_ORG, projectId, inv.id, schedule.id,
-                                        amount, inv.currency, schedule.paymentMethod, date, reference.ifBlank { null },
+                                        amount, inv.currency, nextPaymentMethod, date, reference.ifBlank { null },
                                         null, "ثبت پرداخت جدید", System.currentTimeMillis()
                                     ))
                                     val remaining = schedules.sumOf { it.amountMinor - it.paidMinor } - amount
@@ -380,7 +394,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                 updated
                             }
                             if (changed == 1) {
-                                nextPayment = ""; reference = ""; message = tr("پرداخت ثبت شد.", "تم تسجيل الدفعة.", "Payment recorded.")
+                                nextPayment = ""; reference = ""; nextPaymentMethod = "TRANSFER"; message = tr("پرداخت ثبت شد.", "تم تسجيل الدفعة.", "Payment recorded.")
                                 refresh()
                             }
                         }
