@@ -15,6 +15,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.util.Locale
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,26 @@ class BuildingEstimatorActivity:ComponentActivity(){
 private fun BuildingEstimatorScreen(){
     val ctx=androidx.compose.ui.platform.LocalContext.current
     val prefs=remember{ctx.getSharedPreferences("sazehban_data",android.content.Context.MODE_PRIVATE)}
+    // One-time migration: historical estimator unit prices were stored in toman.
+    // Convert every saved city/item price to rial before reading it into the UI.
+    if (!prefs.getBoolean("estimator_toman_to_rial_v1", false)) {
+        val edit = prefs.edit()
+        prefs.all.keys.filter { key -> key.startsWith("est_price_") }.forEach { key ->
+            val isPriceEntry = estItems.any { item -> key.endsWith("_" + item.key) }
+            if (isPriceEntry) {
+                val oldValue = prefs.getString(key, null)
+                if (oldValue != null) {
+                    runCatching {
+                        BigDecimal(oldValue.trim().replace(",", ""))
+                            .multiply(BigDecimal.TEN)
+                            .setScale(0, RoundingMode.HALF_UP)
+                            .toPlainString()
+                    }.onSuccess { edit.putString(key, it) }
+                }
+            }
+        }
+        edit.putBoolean("estimator_toman_to_rial_v1", true).apply()
+    }
     var project by remember{mutableStateOf(prefs.getString("est_project","")?:"")}
     var selectedCity by remember{mutableStateOf(prefs.getString("est_city","شیراز")?:"شیراز")}
     var cityMenu by remember{mutableStateOf(false)}
@@ -119,9 +141,9 @@ private fun BuildingEstimatorScreen(){
         Button(onClick={save();notice="مشخصات پروژه ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره مشخصات"))}
         Divider()
         Text(tr("متره مصالح و قیمت"),fontWeight=FontWeight.Bold)
-        Text(tr("قیمت واحد به تومان است. قیمت خودکار از نشانی منبع JSON دریافت می‌شود؛ قیمت دستی هر قلم اولویت دارد و با به‌روزرسانی خودکار بازنویسی نمی‌شود."),style=MaterialTheme.typography.bodySmall)
+        Text(tr("تمام مبالغ به ریال هستند. قیمت خودکار از نشانی منبع JSON دریافت می‌شود؛ قیمت دستی هر قلم اولویت دارد و با به‌روزرسانی خودکار بازنویسی نمی‌شود."),style=MaterialTheme.typography.bodySmall)
         OutlinedTextField(priceFeedUrl,{priceFeedUrl=it},label={Text(tr("نشانی منبع قیمت JSON"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
-        Text(tr("قالب منبع: {\"city\":\"شیراز\",\"currency\":\"IRR\",\"updatedAt\":\"2026-12-21T10:00:00Z\",\"prices\":{\"concrete\":4500000,\"rebar\":42000}}"),style=MaterialTheme.typography.bodySmall)
+        Text(tr("قالب منبع: {\"city\":\"شیراز\",\"currency\":\"IRR\",\"updatedAt\":\"2026-12-21T10:00:00Z\",\"prices\":{\"concrete\":45000000,\"rebar\":420000}}"),style=MaterialTheme.typography.bodySmall)
         Text(tr("آخرین به‌روزرسانی: ")+(priceUpdatedAt.ifBlank{"هنوز دریافت نشده"})+" | منبع: "+priceSource,style=MaterialTheme.typography.bodySmall)
         Button(onClick={
             save()
@@ -134,8 +156,8 @@ private fun BuildingEstimatorScreen(){
                         try { if(connection.responseCode !in 200..299) throw IllegalStateException("خطای سرور: ${connection.responseCode}"); connection.inputStream.bufferedReader().use{it.readText()} } finally { connection.disconnect() }
                     }
                     val root=JSONObject(payload)
-                    val currency=root.optString("currency","TOMAN").uppercase(Locale.ROOT)
-                    if(currency!="TOMAN") throw IllegalStateException("واحد منبع باید TOMAN باشد؛ تبدیل ریال به تومان خودکار انجام نمی‌شود.")
+                    val currency=root.optString("currency","").uppercase(Locale.ROOT)
+                    if(currency!="IRR") throw IllegalStateException("واحد منبع قیمت باید IRR (ریال) باشد.")
                     val feedCity=root.optString("city","")
                     if(feedCity.isNotBlank() && feedCity!=selectedCity) throw IllegalStateException("قیمت‌های دریافتی مربوط به شهر $feedCity است، نه $selectedCity.")
                     val data=root.optJSONObject("prices") ?: throw IllegalStateException("ساختار منبع فاقد بخش prices است.")
@@ -151,13 +173,13 @@ private fun BuildingEstimatorScreen(){
         lines.forEach{(item,qty,price)->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Text(tr(item.title),fontWeight=FontWeight.Bold);Text(tr(item.note),style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(factors[item.key]?:item.factor.toString(),{factors[item.key]=it},label={Text(tr("ضریب مصرف به ازای هر مترمربع"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
-            OutlinedTextField(prices[item.key]?:"0",{prices[item.key]=it;manualOverrides[item.key]=true},label={Text(tr("قیمت واحد (")+item.unit+") به تومان")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+            OutlinedTextField(prices[item.key]?:"0",{prices[item.key]=it;manualOverrides[item.key]=true},label={Text(tr("قیمت واحد (")+item.unit+") به ریال")},modifier=Modifier.fillMaxWidth(),singleLine=true)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(tr("قیمت‌گذاری دستی"));Switch(checked=manualOverrides[item.key]?:false,onCheckedChange={manualOverrides[item.key]=it;save()})}
             Text(if(manualOverrides[item.key]==true) tr("مبنای قیمت: دستی؛ به‌روزرسانی خودکار این قلم را تغییر نمی‌دهد.") else tr("مبنای قیمت: منبع خودکار؛ در صورت دریافت قیمت جدید جایگزین می‌شود."),style=MaterialTheme.typography.bodySmall)
             Text(tr("مقدار برآوردی: ")+String.format(Locale.US,"%.2f",qty)+" "+item.unit)
-            Text(tr("هزینه: ")+String.format(Locale.US,"%,d",(qty*price).toLong())+" تومان",fontWeight=FontWeight.SemiBold)
+            Text(tr("هزینه: ")+String.format(Locale.US,"%,d",(qty*price).toLong())+" ریال",fontWeight=FontWeight.SemiBold)
         }}}
-        Card{Column(Modifier.padding(12.dp)){Text(tr("جمع اقلام قیمت‌گذاری‌شده"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%,d",sum)+" تومان",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary);Text(tr("اقلام با قیمت صفر در جمع وارد نمی‌شوند."),style=MaterialTheme.typography.bodySmall)}}
+        Card{Column(Modifier.padding(12.dp)){Text(tr("جمع اقلام قیمت‌گذاری‌شده"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%,d",sum)+" ریال",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary);Text(tr("اقلام با قیمت صفر در جمع وارد نمی‌شوند."),style=MaterialTheme.typography.bodySmall)}}
         Button(onClick={save();notice="ضرایب و قیمت‌های واردشده ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره ضرایب و قیمت‌ها"))}
         Divider()
         Text(tr("گزارش پیشرفت فیزیکی"),fontWeight=FontWeight.Bold)
