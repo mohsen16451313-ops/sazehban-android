@@ -45,7 +45,8 @@ import java.util.UUID
 private data class DirectoryContractor(
     val id:String,val name:String,val trade:String,val phone:String,
     val ibanHash:String,val cardHash:String,val accountHash:String,
-    val ibanLast4:String,val cardLast4:String,val accountLast4:String,val createdAt:Long
+    val ibanLast4:String,val cardLast4:String,val accountLast4:String,val createdAt:Long,
+    val personnelType:String="CRAFTSMAN"
 )
 private data class ContractorReceipt(
     val id:String,val contractorId:String,val category:String,val amountRial:Long,
@@ -168,6 +169,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var paymentContractId by remember{mutableStateOf("")}
     var displayContractors by remember{mutableStateOf<List<DirectoryContractor>>(emptyList())}
     var resultProjectKeys by remember{mutableStateOf<Map<String,String>>(emptyMap())}
+    var resultProjectNames by remember{mutableStateOf<Map<String,String>>(emptyMap())}
     var selectedProjectKey by remember{mutableStateOf(key)}
     var searchAllProjects by remember{mutableStateOf(false)}
     var searchExecuted by remember{mutableStateOf(false)}
@@ -318,7 +320,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 ibanLast4=bank.firstOrNull{it.identifierType=="IBAN"}?.last4.orEmpty(),
                 cardLast4=bank.firstOrNull{it.identifierType=="CARD"}?.last4.orEmpty(),
                 accountLast4=bank.firstOrNull{it.identifierType=="ACCOUNT"}?.last4.orEmpty(),
-                createdAt=entity.createdAt
+                createdAt=entity.createdAt,personnelType=entity.personnelType
             )
         }
         val merged=(contractors+roomMapped).distinctBy{it.id}
@@ -416,6 +418,14 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             item{
                 Text("تعریف استادکار",style=MaterialTheme.typography.titleMedium)
                 OutlinedTextField(name,{name=it},label={Text("نام استادکار / کارگر / شرکت")},modifier=Modifier.fillMaxWidth())
+                Text("نوع همکار")
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                    FilterChip(selected=personnelType=="CRAFTSMAN",onClick={personnelType="CRAFTSMAN"},label={Text("استادکار")})
+                    FilterChip(selected=personnelType=="WORKER",onClick={personnelType="WORKER"},label={Text("کارگر")})
+                    FilterChip(selected=personnelType=="COMPANY",onClick={personnelType="COMPANY"},label={Text("شرکت")})
+                    FilterChip(selected=personnelType=="SUPPLIER",onClick={personnelType="SUPPLIER"},label={Text("تأمین‌کننده")})
+                    FilterChip(selected=personnelType=="OTHER",onClick={personnelType="OTHER"},label={Text("سایر")})
+                }
                 OutlinedTextField(trade,{trade=it},label={Text("تخصص / نوع کار")},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(phone,{phone=it},label={Text("شماره تماس اختیاری")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(iban,{iban=it},label={Text("شماره شبا")},modifier=Modifier.fillMaxWidth())
@@ -425,9 +435,9 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                     val item=DirectoryContractor(UUID.randomUUID().toString(),name.trim(),trade.trim(),phone.trim(),
                         directoryHash(context,iban),directoryHash(context,card),directoryHash(context,account),
                         directoryDigits(iban).takeLast(4),directoryDigits(card).takeLast(4),
-                        directoryDigits(account).takeLast(4),System.currentTimeMillis())
+                        directoryDigits(account).takeLast(4),System.currentTimeMillis(),personnelType)
                     if(isLoading) message="در حال بارگذاری پرونده‌های همین پروژه هستیم."
-                    else if(item.name.isBlank()||item.trade.isBlank())message="نام و تخصص استادکار الزامی است."
+                    else if(item.name.isBlank()||item.trade.isBlank())message="نام و تخصص الزامی است."
                     else if(!validIranianIban(iban))message="شماره شبا معتبر نیست؛ باید با IR شروع شود و رقم کنترل آن صحیح باشد."
                     else if(!validCardNumber(card))message="شماره کارت باید ۱۶ رقم معتبر با رقم کنترل صحیح باشد."
                     else if(account.isNotBlank() && (directoryDigits(account).length !in 6..20 || !directoryDigits(account).all(Char::isDigit)))message="شماره حساب باید فقط شامل ۶ تا ۲۰ رقم باشد."
@@ -439,7 +449,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                             (item.accountHash.isNotBlank()&&old.accountHash==item.accountHash)
                         }
                         if(match!=null){duplicate=match;pending=item}
-                        else{saveContractors(contractors+item);name="";trade="";phone="";iban="";card="";account="";message="استادکار در همین پروژه ثبت شد."}
+                        else{saveContractors(contractors+item);name="";trade="";personnelType="CRAFTSMAN";phone="";iban="";card="";account="";message="فرد در همین پروژه ثبت شد."}
                     }
                 },enabled=!isLoading,modifier=Modifier.fillMaxWidth()){Text(if(isLoading)"در حال بارگذاری..." else "بررسی و ثبت استادکار")}
                 Text("در صورت تطبیق شماره بانکی، قبل از ثبت، پرونده مشابه برای تأیید نمایش داده می‌شود.",style=MaterialTheme.typography.bodySmall)
@@ -478,9 +488,10 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                                         bank.firstOrNull{it.identifierType=="ACCOUNT"}?.last4.orEmpty(),entity.createdAt
                                     ).let{it to entity.projectId}
                                 else null
-                            }.sortedWith(compareBy<Pair<DirectoryContractor,String>>{it.first.name.lowercase(Locale.ROOT)})
+                            }.sortedWith(compareBy<Triple<DirectoryContractor,String,String>>{it.first.name.lowercase(Locale.ROOT)})
                             displayContractors=matched.map{it.first}
                             resultProjectKeys=matched.associate{it.first.id to it.second}
+                            resultProjectNames=matched.associate{it.first.id to it.third}
                             searchExecuted=true
                             message="جست‌وجو انجام شد؛ ${matched.size} نتیجه از اطلاعات ثبت‌شده نرم‌افزار پیدا شد."
                         }
@@ -491,7 +502,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             items(found,key={it.id}){c->
                 Card{Column(Modifier.fillMaxWidth().padding(11.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text(c.name,style=MaterialTheme.typography.titleMedium);Text(c.trade+"  "+c.phone)
-                    if(searchAllProjects) Text("شناسه پروژه: "+(resultProjectKeys[c.id]?.take(12)?: "نامشخص"),style=MaterialTheme.typography.bodySmall)
+                    if(searchAllProjects) Text("پروژه: "+(resultProjectNames[c.id]?: "نامشخص"),style=MaterialTheme.typography.bodySmall)
+                    Text("نوع: "+when(c.personnelType){"WORKER"->"کارگر";"COMPANY"->"شرکت";"SUPPLIER"->"تأمین‌کننده";"OTHER"->"سایر";else->"استادکار"},style=MaterialTheme.typography.bodySmall)
                     val ids=listOf(if(c.ibanLast4.isNotBlank())"شبا •••• "+c.ibanLast4 else "",
                         if(c.cardLast4.isNotBlank())"کارت •••• "+c.cardLast4 else "",
                         if(c.accountLast4.isNotBlank())"حساب •••• "+c.accountLast4 else "").filter{it.isNotBlank()}
@@ -807,13 +819,13 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
             text={Text("پرونده «"+duplicate!!.name+"» با یکی از شماره‌های واردشده تطبیق دارد. پرونده موجود را انتخاب می‌کنید یا استادکار جداگانه ثبت شود؟")},
             confirmButton={TextButton(onClick={
                 pending?.let{saveContractors(contractors+it)}
-                duplicate=null;pending=null;name="";trade="";phone="";iban="";card="";account=""
+                duplicate=null;pending=null;name="";trade="";personnelType="CRAFTSMAN";phone="";iban="";card="";account=""
                 message="با تأیید شما، پرونده جداگانه ثبت شد."
             }){Text("ثبت جداگانه")}},
             dismissButton={TextButton(onClick={
                 selected=duplicate
                 duplicate?.let{chosen->scope.launch{refreshLinkedRecords(chosen.id,key)}}
-                duplicate=null;pending=null;name="";trade="";phone="";iban="";card="";account=""
+                duplicate=null;pending=null;name="";trade="";personnelType="CRAFTSMAN";phone="";iban="";card="";account=""
                 message="پرونده موجود انتخاب شد؛ اطلاعات جدید خودکار ادغام نشد."
             }){Text("انتخاب پرونده موجود")}}
         )
