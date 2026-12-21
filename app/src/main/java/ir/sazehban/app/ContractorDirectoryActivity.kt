@@ -143,6 +143,11 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var linkedPayments by remember{mutableStateOf<List<FinancePaymentEntity>>(emptyList())}
     var linkedReceipts by remember{mutableStateOf<List<FinanceContractorReceiptEntity>>(emptyList())}
     var linkedBankAccounts by remember{mutableStateOf<List<FinanceContractorBankAccountEntity>>(emptyList())}
+    var displayContractors by remember{mutableStateOf<List<DirectoryContractor>>(emptyList())}
+    var resultProjectKeys by remember{mutableStateOf<Map<String,String>>(emptyMap())}
+    var selectedProjectKey by remember{mutableStateOf(key)}
+    var searchAllProjects by remember{mutableStateOf(false)}
+    var searchExecuted by remember{mutableStateOf(false)}
     // CSV export includes the complete local ledger; bank identifiers remain masked by design.
     var exportContent by remember{mutableStateOf("")}
     val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){uri->
@@ -175,12 +180,13 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             }
         }
     }
-    suspend fun refreshLinkedRecords(contractorId:String){
+    suspend fun refreshLinkedRecords(contractorId:String, projectKey:String=key){
         val dao=database.finance()
-        linkedContracts=dao.contractsForContractor(organizationId,key,contractorId)
-        linkedPayments=dao.paymentsForContractor(organizationId,key,contractorId)
-        linkedReceipts=dao.receiptsForContractor(organizationId,key,contractorId)
-        linkedBankAccounts=dao.bankAccountsForContractor(organizationId,key,contractorId)
+        selectedProjectKey=projectKey
+        linkedContracts=dao.contractsForContractor(organizationId,projectKey,contractorId)
+        linkedPayments=dao.paymentsForContractor(organizationId,projectKey,contractorId)
+        linkedReceipts=dao.receiptsForContractor(organizationId,projectKey,contractorId)
+        linkedBankAccounts=dao.bankAccountsForContractor(organizationId,projectKey,contractorId)
     }
     fun load(){
         contractors=runCatching{
@@ -340,8 +346,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     val normalizedQuery=directoryDigits(query).trim()
     val queryText=directorySearchText(query)
     val queryHash=remember(normalizedQuery){ if(normalizedQuery.length>=8) directoryHash(context,normalizedQuery) else "" }
-    val found=remember(contractors,queryText,normalizedQuery,queryHash){
-        contractors.mapNotNull{c->
+    val found=remember(displayContractors,queryText,normalizedQuery,queryHash,searchExecuted){
+        if(!searchExecuted) emptyList() else displayContractors.mapNotNull{c->
             val exactBankMatch=queryHash.isNotBlank() && queryHash in listOf(c.ibanHash,c.cardHash,c.accountHash)
             val lastFourMatch=normalizedQuery.length==4 && normalizedQuery.all(Char::isDigit) &&
                 normalizedQuery in listOf(c.ibanLast4,c.cardLast4,c.accountLast4)
@@ -366,7 +372,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
             item{Card{Column(Modifier.fillMaxWidth().padding(12.dp)){
                 Text("پروژه: "+project,style=MaterialTheme.typography.titleLarge)
-                Text("اطلاعات استادکار، شماره‌های بانکی و فیش‌ها فقط در پرونده همین پروژه دسته‌بندی می‌شوند.")
+                Text("ثبت و جست‌وجو در پروژه جاری یا همه پروژه‌های این سازمان انجام می‌شود.")
                 Text("شماره کامل بانکی ذخیره نمی‌شود؛ برای جست‌وجو، اثرانگشت HMAC مبتنی بر کلید Android Keystore و چهار رقم آخر نگهداری می‌شود.",style=MaterialTheme.typography.bodySmall)
             }}}
             item{
@@ -401,13 +407,53 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 Text("در صورت تطبیق شماره بانکی، قبل از ثبت، پرونده مشابه برای تأیید نمایش داده می‌شود.",style=MaterialTheme.typography.bodySmall)
             }
             item{
-                Divider();Text("جست‌وجوی استادکار",style=MaterialTheme.typography.titleMedium)
-                OutlinedTextField(query,{query=it},label={Text("نام، تخصص، تماس، شبا، کارت یا حساب")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Text,autoCorrectEnabled=false,imeAction=ImeAction.Search),modifier=Modifier.fillMaxWidth(),enabled=!isLoading)
-                Text("تعداد نتایج: "+found.size)
+                Divider();Text("جست‌وجوی استادکار و سوابق مالی",style=MaterialTheme.typography.titleMedium)
+                OutlinedTextField(query,{query=it;searchExecuted=false},label={Text("نام، تخصص، تماس، شماره کارت، شبا یا حساب")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Text,autoCorrectEnabled=false,imeAction=ImeAction.Search),modifier=Modifier.fillMaxWidth(),enabled=!isLoading)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    FilterChip(selected=!searchAllProjects,onClick={searchAllProjects=false;searchExecuted=false},label={Text("فقط این پروژه")})
+                    FilterChip(selected=searchAllProjects,onClick={searchAllProjects=true;searchExecuted=false},label={Text("همه پروژه‌ها")})
+                }
+                Button(onClick={
+                    scope.launch{
+                        val raw=query.trim()
+                        if(raw.isBlank()){displayContractors=emptyList();resultProjectKeys=emptyMap();searchExecuted=false;message="برای جست‌وجو نام یا شماره وارد کنید."}
+                        else{
+                            val dao=database.finance()
+                            val digits=directoryDigits(raw)
+                            val textQuery=directorySearchText(raw)
+                            val digest=if(digits.length>=8) runCatching{directoryHash(context,digits)}.getOrDefault("") else ""
+                            val entities=if(searchAllProjects) dao.allContractorsInOrganization(organizationId) else dao.contractors(organizationId,key)
+                            val matched=entities.mapNotNull{entity->
+                                val bank=dao.bankAccountsForContractor(organizationId,entity.projectId,entity.id)
+                                val exactBank=digest.isNotBlank() && bank.any{it.identifierDigest==digest}
+                                val last4=digits.length==4 && bank.any{it.last4==digits}
+                                val nameMatch=textQuery.isNotBlank() && directorySearchText(entity.name).contains(textQuery)
+                                val tradeMatch=textQuery.isNotBlank() && directorySearchText(entity.trade).contains(textQuery)
+                                val phoneMatch=digits.length>=4 && directoryDigits(entity.phone.orEmpty()).contains(digits)
+                                if(exactBank||last4||nameMatch||tradeMatch||phoneMatch)
+                                    DirectoryContractor(entity.id,entity.name,entity.trade,entity.phone.orEmpty(),
+                                        bank.firstOrNull{it.identifierType=="IBAN"}?.identifierDigest.orEmpty(),
+                                        bank.firstOrNull{it.identifierType=="CARD"}?.identifierDigest.orEmpty(),
+                                        bank.firstOrNull{it.identifierType=="ACCOUNT"}?.identifierDigest.orEmpty(),
+                                        bank.firstOrNull{it.identifierType=="IBAN"}?.last4.orEmpty(),
+                                        bank.firstOrNull{it.identifierType=="CARD"}?.last4.orEmpty(),
+                                        bank.firstOrNull{it.identifierType=="ACCOUNT"}?.last4.orEmpty(),entity.createdAt
+                                    ).let{it to entity.projectId}
+                                else null
+                            }.sortedWith(compareBy<Pair<DirectoryContractor,String>>{it.first.name.lowercase(Locale.ROOT)})
+                            displayContractors=matched.map{it.first}
+                            resultProjectKeys=matched.associate{it.first.id to it.second}
+                            searchExecuted=true
+                            message="جست‌وجو انجام شد؛ ${matched.size} نتیجه از اطلاعات ثبت‌شده نرم‌افزار پیدا شد."
+                        }
+                    }
+                },enabled=!isLoading,modifier=Modifier.fillMaxWidth()){Text("اجرای جست‌وجو")}
+                Text(if(searchExecuted)"تعداد نتایج: "+found.size else "برای دیدن نتیجه، دکمه اجرای جست‌وجو را بزنید.")
             }
             items(found,key={it.id}){c->
                 Card{Column(Modifier.fillMaxWidth().padding(11.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text(c.name,style=MaterialTheme.typography.titleMedium);Text(c.trade+"  "+c.phone)
+                    if(searchAllProjects) Text("شناسه پروژه: "+(resultProjectKeys[c.id]?.take(12)?: "نامشخص"),style=MaterialTheme.typography.bodySmall)
                     val ids=listOf(if(c.ibanLast4.isNotBlank())"شبا •••• "+c.ibanLast4 else "",
                         if(c.cardLast4.isNotBlank())"کارت •••• "+c.cardLast4 else "",
                         if(c.accountLast4.isNotBlank())"حساب •••• "+c.accountLast4 else "").filter{it.isNotBlank()}
@@ -422,6 +468,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 item{
                     Card{Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
                         Text("پرونده مالی استادکار: "+c.name,style=MaterialTheme.typography.titleMedium)
+                        Text("شناسه پروژه: "+selectedProjectKey,style=MaterialTheme.typography.bodySmall)
                         val contractTotal=linkedContracts.filter{it.currency=="IRR" && it.status !in setOf("VOID","CANCELLED")}.sumOf{it.totalAmount}
                         val paidTotal=linkedPayments.filter{it.currency=="IRR" && it.approvalState in setOf("APPROVED","PAID")}.sumOf{it.amount}
                         val unverifiedPaidTotal=linkedPayments.filter{it.currency=="IRR" && it.approvalState=="LEGACY_LOCAL_UNVERIFIED"}.sumOf{it.amount}
@@ -539,7 +586,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             }){Text("ثبت جداگانه")}},
             dismissButton={TextButton(onClick={
                 selected=duplicate
-                duplicate?.let{chosen->scope.launch{refreshLinkedRecords(chosen.id)}}
+                duplicate?.let{chosen->scope.launch{refreshLinkedRecords(chosen.id,key)}}
                 duplicate=null;pending=null;name="";trade="";phone="";iban="";card="";account=""
                 message="پرونده موجود انتخاب شد؛ اطلاعات جدید خودکار ادغام نشد."
             }){Text("انتخاب پرونده موجود")}}
@@ -553,7 +600,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             confirmButton={TextButton(onClick={
                 val chosen=pendingSelection
                 selected=chosen
-                if(chosen!=null) scope.launch { refreshLinkedRecords(chosen.id) }
+                if(chosen!=null) scope.launch { refreshLinkedRecords(chosen.id,resultProjectKeys[chosen.id]?:key) }
                 amount="";note="";filePath="";fileName="";receiptContractId=""
                 pendingSelection=null
             }){Text("تأیید استادکار")}},
