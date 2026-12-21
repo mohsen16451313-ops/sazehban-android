@@ -494,7 +494,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                                         bank.firstOrNull{it.identifierType=="IBAN"}?.last4.orEmpty(),
                                         bank.firstOrNull{it.identifierType=="CARD"}?.last4.orEmpty(),
                                         bank.firstOrNull{it.identifierType=="ACCOUNT"}?.last4.orEmpty(),entity.createdAt,entity.personnelType
-                                    ).let{it to entity.projectId to (database.projects().findByIdForOrganization(entity.projectId,organizationId)?.name ?: "پروژه نامشخص")}
+                                    ).let{Triple(it,entity.projectId,database.projects().findByIdForOrganization(entity.projectId,organizationId)?.name ?: "پروژه نامشخص")}
                                 else null
                             }.sortedWith(compareBy<Triple<DirectoryContractor,String,String>>{it.first.name.lowercase(Locale.ROOT)})
                             displayContractors=matched.map{it.first}
