@@ -3,6 +3,10 @@ package ir.sazehban.app
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -138,6 +142,59 @@ private fun directoryJalaliDateTime(timestamp:Long, includeTime:Boolean=true):St
     val date=String.format(Locale.US,"%04d/%02d/%02d",jy,jm,jd)
     return if(includeTime) date+" "+String.format(Locale.US,"%02d:%02d",
         calendar.get(java.util.Calendar.HOUR_OF_DAY),calendar.get(java.util.Calendar.MINUTE)) else date
+}
+
+private fun htmlEscape(value:String):String = value.replace("&","&amp;").replace("<","&lt;")
+    .replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;")
+
+private fun printContractorFinancialReport(
+    context:Context,
+    project:String,
+    contractor:FinanceContractorEntity,
+    contracts:List<FinanceContractEntity>,
+    payments:List<FinancePaymentEntity>,
+    receipts:List<FinanceContractorReceiptEntity>
+) {
+    val html=buildString {
+        append("<html><head><meta charset='utf-8'><style>")
+        append("body{font-family:sans-serif;direction:rtl;padding:24px;color:#222}h1,h2{margin:8px 0}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{border:1px solid #bbb;padding:7px;text-align:right;font-size:12px}th{background:#eee}.muted{color:#555;font-size:11px}")
+        append("</style></head><body>")
+        append("<h1>گزارش مالی استادکار / همکار</h1>")
+        append("<p>پروژه: ${htmlEscape(project)} | نام: ${htmlEscape(contractor.name)} | تخصص: ${htmlEscape(contractor.trade)}</p>")
+        append("<h2>قراردادها</h2><table><tr><th>عنوان</th><th>مبلغ ریال</th><th>وضعیت</th></tr>")
+        contracts.forEach { append("<tr><td>${htmlEscape(it.title)}</td><td>${directoryMoneyText(it.totalAmount)}</td><td>${htmlEscape(it.status)}</td></tr>") }
+        append("</table><h2>پرداخت‌ها و درخواست‌ها</h2><table><tr><th>مبلغ</th><th>تاریخ ثبت</th><th>روش</th><th>وضعیت</th><th>جزئیات</th></tr>")
+        payments.forEach { p ->
+            val method=when(p.paymentMethod){"CASH"->"نقدی";"CARD_TO_CARD"->"کارت‌به‌کارت";"BANK_TRANSFER"->"واریز بانکی";"CHEQUE"->"چک";else->p.paymentMethod}
+            val details=listOfNotNull(
+                p.bankName,
+                p.destinationIdentifierType?.let { "$it •••• ${p.destinationIdentifierLast4.orEmpty()}" },
+                p.chequeNumber?.let { "شماره چک: $it" },
+                p.chequeIssueDate?.let { "صدور: ${directoryJalaliDateTime(it,false)}" },
+                p.chequeDueDate?.let { "سررسید: ${directoryJalaliDateTime(it,false)}" },
+                p.referenceNumber?.let { "پیگیری: $it" },
+                p.note.takeIf { it.isNotBlank() }
+            ).joinToString(" | ")
+            append("<tr><td>${directoryMoneyText(p.amount)}</td><td>${directoryJalaliDateTime(p.createdAt)}</td><td>${htmlEscape(method)}</td><td>${htmlEscape(p.approvalState)}</td><td>${htmlEscape(details)}</td></tr>")
+        }
+        append("</table><h2>فیش‌ها و رسیدها</h2><table><tr><th>تاریخ</th><th>مبلغ</th><th>دسته</th><th>وضعیت</th><th>شرح</th></tr>")
+        receipts.forEach { append("<tr><td>${directoryJalaliDateTime(it.receiptDate,false)}</td><td>${directoryMoneyText(it.amountRial)}</td><td>${htmlEscape(it.category)}</td><td>${htmlEscape(it.reviewState)}</td><td>${htmlEscape(it.description)}</td></tr>") }
+        append("</table><p class='muted'>این گزارش از سوابق ثبت‌شده در همین دستگاه تهیه شده است. پیش‌نویس یا درخواست پرداخت، به‌تنهایی اثبات انتقال وجه یا تأیید بانکی نیست.</p></body></html>")
+    }
+    val webView=WebView(context)
+    webView.webViewClient=object:WebViewClient(){
+        override fun onPageFinished(view:WebView,url:String){
+            val manager=context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+            val adapter=view.createPrintDocumentAdapter("گزارش مالی ${contractor.name}")
+            val attributes=PrintAttributes.Builder()
+                .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                .setResolution(PrintAttributes.Resolution("sazehban","پرینت",300,300))
+                .setMinMargins(PrintAttributes.Margins(500,500,500,500))
+                .build()
+            manager.print("گزارش مالی ${contractor.name}",adapter,attributes)
+        }
+    }
+    webView.loadDataWithBaseURL(null,html,"text/HTML","UTF-8",null)
 }
 
 class ContractorDirectoryActivity:ComponentActivity(){
@@ -759,6 +816,7 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                             if(chosenContract==null) message="ابتدا قرارداد مربوط به پرداخت را انتخاب کنید."
                             else if(amountValue==null) message="مبلغ پرداخت باید عددی و بیشتر از صفر باشد."
                             else if(paymentMethod=="CHEQUE"&&(chequeNumber.isBlank()||issue==null||due==null||due<issue)) message="برای چک، شماره، تاریخ صدور معتبر و سررسید مساوی یا بعد از صدور الزامی است."
+                            else if(paymentMethod=="CARD_TO_CARD"&&paymentIdentifierType!="CARD") message="برای کارت‌به‌کارت، شناسه مقصد باید شماره کارت باشد."
                             else if(bankMethod&&(paymentBankName.isBlank()||paymentAccountHolder.isBlank()||paymentDestinationIdentifier.isBlank()||!destinationValid||!sourceValid)) message="برای انتقال بانکی، نام بانک، صاحب حساب و شناسه مقصد معتبر را وارد کنید؛ شماره مبدأ اختیاری است."
                             else scope.launch{
                                 runCatching{
@@ -826,10 +884,19 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                 exportLauncher.launch("sazehban-"+chosen.name.replace(Regex("[^\\p{L}\\p{N}-]"),"_")+"-financial-report.csv")
                             }
                         },modifier=Modifier.fillMaxWidth()){Text("خروجی کامل پرونده مالی (CSV)")}
+                        OutlinedButton(onClick={
+                            val chosen=selected
+                            if(chosen==null) message="ابتدا پرونده استادکار را انتخاب کنید."
+                            else printContractorFinancialReport(context,project,
+                                FinanceContractorEntity(chosen.id,organizationId,selectedProjectKey,chosen.name,
+                                    chosen.name.trim().lowercase(Locale.ROOT),chosen.trade,chosen.phone,System.currentTimeMillis(),
+                                    System.currentTimeMillis(),false,chosen.personnelType),
+                                linkedContracts,linkedPayments,linkedReceipts)
+                        },modifier=Modifier.fillMaxWidth()){Text("چاپ / ذخیره PDF گزارش مالی")}
                         linkedPayments.forEach{payment->
                             val contractTitle=linkedContracts.firstOrNull{it.id==payment.contractId}?.title ?: "بدون عنوان قرارداد"
                             Text("پرداخت: "+directoryMoneyText(payment.amount)+" | "+directoryJalaliDateTime(payment.createdAt)+" | "+payment.approvalState+" | "+contractTitle,style=MaterialTheme.typography.bodySmall)
-                            Text("روش: "+when(payment.paymentMethod){"CASH"->"نقدی";"CARD_TO_CARD"->"کارت‌به‌کارت";"CHEQUE"->"چک";else->"نامشخص"}+" | شناسه: "+(payment.referenceNumber?: "—"),style=MaterialTheme.typography.bodySmall)
+                            Text("روش: "+when(payment.paymentMethod){"CASH"->"نقدی";"CARD_TO_CARD"->"کارت‌به‌کارت";"BANK_TRANSFER"->"واریز بانکی";"CHEQUE"->"چک";else->"نامشخص"}+" | پیگیری: "+(payment.referenceNumber?: "—"),style=MaterialTheme.typography.bodySmall)
                             payment.chequeNumber?.let{Text("شماره چک: "+it,style=MaterialTheme.typography.bodySmall)}
                             payment.chequeIssueDate?.let{Text("تاریخ صدور چک: "+directoryJalaliDateTime(it,false),style=MaterialTheme.typography.bodySmall)}
                             payment.chequeDueDate?.let{Text("سررسید چک: "+directoryJalaliDateTime(it,false),style=MaterialTheme.typography.bodySmall)}
