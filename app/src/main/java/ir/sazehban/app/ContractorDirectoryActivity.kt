@@ -22,6 +22,7 @@ import ir.sazehban.app.data.FinanceContractorEntity
 import ir.sazehban.app.data.FinanceContractorBankAccountEntity
 import ir.sazehban.app.data.FinanceContractorReceiptEntity
 import ir.sazehban.app.data.FinanceContractEntity
+import ir.sazehban.app.data.FinanceContractDocumentEntity
 import ir.sazehban.app.data.FinancePaymentEntity
 import ir.sazehban.app.data.SazehbanDatabase
 import kotlinx.coroutines.launch
@@ -143,6 +144,18 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var linkedPayments by remember{mutableStateOf<List<FinancePaymentEntity>>(emptyList())}
     var linkedReceipts by remember{mutableStateOf<List<FinanceContractorReceiptEntity>>(emptyList())}
     var linkedBankAccounts by remember{mutableStateOf<List<FinanceContractorBankAccountEntity>>(emptyList())}
+    var linkedContractDocuments by remember{mutableStateOf<Map<String,List<FinanceContractDocumentEntity>>>(emptyMap())}
+    var contractTitle by remember{mutableStateOf("")}
+    var contractAmount by remember{mutableStateOf("")}
+    var contractDescription by remember{mutableStateOf("")}
+    var contractDocPath by remember{mutableStateOf("")}
+    var contractDocName by remember{mutableStateOf("")}
+    var paymentAmount by remember{mutableStateOf("")}
+    var paymentMethod by remember{mutableStateOf("CASH")}
+    var paymentReference by remember{mutableStateOf("")}
+    var chequeDueDate by remember{mutableStateOf("")}
+    var paymentNote by remember{mutableStateOf("")}
+    var paymentContractId by remember{mutableStateOf("")}
     var displayContractors by remember{mutableStateOf<List<DirectoryContractor>>(emptyList())}
     var resultProjectKeys by remember{mutableStateOf<Map<String,String>>(emptyMap())}
     var selectedProjectKey by remember{mutableStateOf(key)}
@@ -187,6 +200,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
         linkedPayments=dao.paymentsForContractor(organizationId,projectKey,contractorId)
         linkedReceipts=dao.receiptsForContractor(organizationId,projectKey,contractorId)
         linkedBankAccounts=dao.bankAccountsForContractor(organizationId,projectKey,contractorId)
+        linkedContractDocuments=linkedContracts.associate{it.id to dao.contractDocuments(organizationId,projectKey,it.id)}
     }
     fun load(){
         contractors=runCatching{
@@ -328,6 +342,20 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var fileName by remember{mutableStateOf("")};var receiptFilter by remember{mutableStateOf("همه")}
     var receiptContractId by remember{mutableStateOf("")}
 
+    val contractPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri?->
+        if(uri!=null){
+            val result=runCatching{
+                val dir=File(context.filesDir,"contracts/"+key).apply{mkdirs()}
+                val mime=context.contentResolver.getType(uri).orEmpty()
+                val ext=when{mime.contains("pdf")->".pdf";mime.contains("png")->".png";mime.contains("jpeg")||mime.contains("jpg")->".jpg";mime.contains("webp")->".webp";else->throw IllegalArgumentException("فقط PDF یا تصویر قرارداد مجاز است.")}
+                val target=File(dir,"contract-"+UUID.randomUUID()+ext)
+                context.contentResolver.openInputStream(uri)!!.use{input->target.outputStream().use{output->input.copyTo(output)}}
+                target.relativeTo(context.filesDir).invariantSeparatorsPath to target.name
+            }
+            if(result.isSuccess){contractDocPath=result.getOrThrow().first;contractDocName=result.getOrThrow().second;message="نسخه قرارداد در فضای خصوصی برنامه ذخیره شد."}
+            else message="ذخیره نسخه قرارداد ناموفق بود."
+        }
+    }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri?->
         if(uri!=null){
             val result=runCatching{
@@ -468,6 +496,82 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 item{
                     Card{Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
                         Text("پرونده مالی استادکار: "+c.name,style=MaterialTheme.typography.titleMedium)
+                        Text("ثبت قرارداد و نسخه‌های آن",style=MaterialTheme.typography.titleSmall)
+                        OutlinedTextField(contractTitle,{contractTitle=it},label={Text("عنوان قرارداد / موضوع کار")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(contractAmount,{contractAmount=it},label={Text("مبلغ کل قرارداد به ریال")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(contractDescription,{contractDescription=it},label={Text("شرح، شرایط و توضیحات قرارداد")},modifier=Modifier.fillMaxWidth())
+                        OutlinedButton(onClick={contractPicker.launch(arrayOf("application/pdf","image/*"))},modifier=Modifier.fillMaxWidth()){Text(if(contractDocName.isBlank())"افزودن فایل نسخه قرارداد (PDF/عکس)" else "نسخه انتخاب‌شده: "+contractDocName)}
+                        Button(onClick={
+                            val total=directoryMoney(contractAmount)
+                            if(contractTitle.isBlank()||total==null) message="عنوان و مبلغ معتبر قرارداد الزامی است."
+                            else if(contractDocPath.isBlank()) message="برای ثبت نسخه قرارداد، فایل PDF یا تصویر آن را انتخاب کنید."
+                            else scope.launch{
+                                runCatching{
+                                    val now=System.currentTimeMillis()
+                                    val contractId=UUID.randomUUID().toString()
+                                    database.finance().insertContract(FinanceContractEntity(
+                                        id=contractId,organizationId=organizationId,projectId=selectedProjectKey,
+                                        contractorId=c.id,title=contractTitle.trim(),totalAmount=total,currency="IRR",
+                                        status="DRAFT",startDate=null,endDate=null,createdAt=now,updatedAt=now
+                                    ))
+                                    database.finance().insertContractDocument(FinanceContractDocumentEntity(
+                                        id=UUID.randomUUID().toString(),organizationId=organizationId,projectId=selectedProjectKey,
+                                        contractId=contractId,version=1,documentPath=contractDocPath,documentName=contractDocName,
+                                        description=contractDescription.trim(),createdAt=now
+                                    ))
+                                    refreshLinkedRecords(c.id,selectedProjectKey)
+                                    contractTitle="";contractAmount="";contractDescription="";contractDocPath="";contractDocName=""
+                                    message="پیش‌نویس قرارداد و نسخه اول فایل آن ثبت شد."
+                                }.onFailure{message="ثبت قرارداد ناموفق بود: ${it.message}"}
+                            }
+                        },modifier=Modifier.fillMaxWidth()){Text("ثبت قرارداد و نسخه اول")}
+                        linkedContracts.forEach{contract->
+                            Text("قرارداد: "+contract.title+" | "+directoryMoneyText(contract.totalAmount)+" | "+contract.status)
+                            linkedContractDocuments[contract.id].orEmpty().forEach{doc->
+                                Text("نسخه ${doc.version}: ${doc.documentName} — ${doc.description}",style=MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Divider()
+                        Text("ثبت مرحله پرداخت",style=MaterialTheme.typography.titleSmall)
+                        if(linkedContracts.isNotEmpty()){
+                            linkedContracts.forEach{contract->
+                                FilterChip(selected=paymentContractId==contract.id,onClick={paymentContractId=contract.id},label={Text(contract.title.take(24))})
+                            }
+                        }
+                        OutlinedTextField(paymentAmount,{paymentAmount=it},label={Text("مبلغ پرداخت به ریال")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
+                        Text("روش پرداخت")
+                        Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                            FilterChip(selected=paymentMethod=="CASH",onClick={paymentMethod="CASH"},label={Text("نقدی")})
+                            FilterChip(selected=paymentMethod=="CARD_TO_CARD",onClick={paymentMethod="CARD_TO_CARD"},label={Text("کارت‌به‌کارت")})
+                            FilterChip(selected=paymentMethod=="CHEQUE",onClick={paymentMethod="CHEQUE"},label={Text("چک")})
+                        }
+                        OutlinedTextField(paymentReference,{paymentReference=it},label={Text(if(paymentMethod=="CHEQUE")"شماره چک / شناسه صیادی" else "شماره پیگیری / رسید (اختیاری)")},modifier=Modifier.fillMaxWidth())
+                        if(paymentMethod=="CHEQUE") OutlinedTextField(chequeDueDate,{chequeDueDate=it},label={Text("تاریخ سررسید چک YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(paymentNote,{paymentNote=it},label={Text("شرح پرداخت")},modifier=Modifier.fillMaxWidth())
+                        Button(onClick={
+                            val amountValue=directoryMoney(paymentAmount)
+                            val chosenContract=linkedContracts.firstOrNull{it.id==paymentContractId}
+                            val due=if(paymentMethod=="CHEQUE"&&chequeDueDate.isNotBlank()) runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(chequeDueDate)?.time}.getOrNull() else null
+                            if(chosenContract==null) message="ابتدا قرارداد مربوط به پرداخت را انتخاب کنید."
+                            else if(amountValue==null) message="مبلغ پرداخت باید عددی و بیشتر از صفر باشد."
+                            else if(paymentMethod=="CHEQUE"&&(paymentReference.isBlank()||due==null)) message="برای چک، شماره چک و تاریخ سررسید معتبر الزامی است."
+                            else scope.launch{
+                                runCatching{
+                                    val now=System.currentTimeMillis()
+                                    database.finance().insertPayment(FinancePaymentEntity(
+                                        id=UUID.randomUUID().toString(),organizationId=organizationId,projectId=selectedProjectKey,
+                                        contractId=chosenContract.id,contractorId=c.id,amount=amountValue,currency="IRR",
+                                        note=paymentNote.trim(),receiptUri=null,approvalState="DRAFT",
+                                        paymentMethod=paymentMethod,referenceNumber=paymentReference.trim().ifBlank{null},
+                                        chequeDueDate=due,createdBy="local-user",createdAt=now,updatedAt=now
+                                    ))
+                                    refreshLinkedRecords(c.id,selectedProjectKey)
+                                    paymentAmount="";paymentReference="";chequeDueDate="";paymentNote=""
+                                    message="درخواست پرداخت به‌صورت پیش‌نویس ثبت شد؛ هنوز پرداخت قطعی یا تأییدشده نیست."
+                                }.onFailure{message="ثبت درخواست پرداخت ناموفق بود: ${it.message}"}
+                            }
+                        },modifier=Modifier.fillMaxWidth()){Text("ثبت درخواست پرداخت")}
+                        Text("پرداخت‌ها ابتدا به‌صورت پیش‌نویس ثبت می‌شوند؛ ثبت روش پرداخت به‌تنهایی به معنی انتقال وجه یا تأیید نهایی نیست.",style=MaterialTheme.typography.bodySmall)
                         Text("شناسه پروژه: "+selectedProjectKey,style=MaterialTheme.typography.bodySmall)
                         val contractTotal=linkedContracts.filter{it.currency=="IRR" && it.status !in setOf("VOID","CANCELLED")}.sumOf{it.totalAmount}
                         val paidTotal=linkedPayments.filter{it.currency=="IRR" && it.approvalState in setOf("APPROVED","PAID")}.sumOf{it.amount}
@@ -511,6 +615,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                         linkedPayments.forEach{payment->
                             val contractTitle=linkedContracts.firstOrNull{it.id==payment.contractId}?.title ?: "بدون عنوان قرارداد"
                             Text("پرداخت: "+directoryMoneyText(payment.amount)+" | "+SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(Date(payment.createdAt))+" | "+payment.approvalState+" | "+contractTitle,style=MaterialTheme.typography.bodySmall)
+                            Text("روش: "+when(payment.paymentMethod){"CASH"->"نقدی";"CARD_TO_CARD"->"کارت‌به‌کارت";"CHEQUE"->"چک";else->"نامشخص"}+" | شناسه: "+(payment.referenceNumber?: "—"),style=MaterialTheme.typography.bodySmall)
+                            payment.chequeDueDate?.let{Text("سررسید چک: "+SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(it)),style=MaterialTheme.typography.bodySmall)}
                             if(payment.note.isNotBlank()) Text("شرح: "+payment.note,style=MaterialTheme.typography.bodySmall)
                         }
                         linkedContracts.forEach{contract->
