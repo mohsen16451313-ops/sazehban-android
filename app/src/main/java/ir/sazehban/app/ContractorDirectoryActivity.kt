@@ -194,7 +194,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             dao.insertContractor(FinanceContractorEntity(
                 id=item.id,organizationId=organizationId,projectId=key,name=item.name,
                 normalizedName=item.name.trim().lowercase(Locale.ROOT),trade=item.trade,phone=item.phone,
-                createdAt=item.createdAt,updatedAt=System.currentTimeMillis()
+                createdAt=item.createdAt,updatedAt=System.currentTimeMillis(),personnelType=item.personnelType
             ))
         }
         val identifiers=listOf(
@@ -348,6 +348,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     }
 
     var name by remember{mutableStateOf("")};var trade by remember{mutableStateOf("")}
+    var personnelType by remember{mutableStateOf("CRAFTSMAN")}
     var phone by remember{mutableStateOf("")};var iban by remember{mutableStateOf("")}
     var card by remember{mutableStateOf("")};var account by remember{mutableStateOf("")}
     var query by remember{mutableStateOf("")}
@@ -492,8 +493,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                                         bank.firstOrNull{it.identifierType=="ACCOUNT"}?.identifierDigest.orEmpty(),
                                         bank.firstOrNull{it.identifierType=="IBAN"}?.last4.orEmpty(),
                                         bank.firstOrNull{it.identifierType=="CARD"}?.last4.orEmpty(),
-                                        bank.firstOrNull{it.identifierType=="ACCOUNT"}?.last4.orEmpty(),entity.createdAt
-                                    ).let{it to entity.projectId}
+                                        bank.firstOrNull{it.identifierType=="ACCOUNT"}?.last4.orEmpty(),entity.createdAt,entity.personnelType
+                                    ).let{it to entity.projectId to (database.projects().findByIdForOrganization(entity.projectId,organizationId)?.name ?: "پروژه نامشخص")}
                                 else null
                             }.sortedWith(compareBy<Triple<DirectoryContractor,String,String>>{it.first.name.lowercase(Locale.ROOT)})
                             displayContractors=matched.map{it.first}
