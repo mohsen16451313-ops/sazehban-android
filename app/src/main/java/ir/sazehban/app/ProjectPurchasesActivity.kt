@@ -108,6 +108,8 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var usdDue by remember { mutableStateOf(0L) }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<PurchaseInvoiceEntity?>(null) }
+    var pendingVoid by remember { mutableStateOf<PurchaseInvoiceEntity?>(null) }
+    var voidReason by remember { mutableStateOf("") }
     var schedules by remember { mutableStateOf<List<PurchasePaymentScheduleEntity>>(emptyList()) }
     var paymentHistory by remember { mutableStateOf<List<PurchasePaymentEntity>>(emptyList()) }
     var nextPayment by remember { mutableStateOf("") }
@@ -369,6 +371,9 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                     message = tr("جزئیات فاکتور کپی شد.", "تم نسخ تفاصيل الفاتورة.", "Invoice details copied.")
                                 }
                             }) { Text(tr("کپی جزئیات فاکتور", "نسخ تفاصيل الفاتورة", "Copy invoice details")) }
+                            TextButton(onClick = { pendingVoid = inv; voidReason = "" }) {
+                                Text(tr("لغو فاکتور", "إلغاء الفاتورة", "Void invoice"), color = MaterialTheme.colorScheme.error)
+                            }
                         }
                         if (inv.attachmentPath != null) Text(tr("پیوست خصوصی: ", "مرفق خاص: ", "Private attachment: ") + inv.attachmentPath.substringAfterLast('/'), style = MaterialTheme.typography.bodySmall)
                     }
@@ -431,6 +436,59 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                             }
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text(tr("ثبت پرداخت", "تسجيل الدفعة", "Record payment")) }
+                }
+            }
+            pendingVoid?.let { invoiceToVoid ->
+                item {
+                    AlertDialog(
+                        onDismissRequest = { pendingVoid = null; voidReason = "" },
+                        title = { Text(tr("لغو فاکتور", "إلغاء الفاتورة", "Void invoice")) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(tr(
+                                    "فاکتور حذف فیزیکی نمی‌شود؛ با وضعیت «لغو‌شده» از جمع هزینه‌ها خارج می‌شود. اگر پرداختی ثبت شده باشد، ابتدا باید اصلاح مالی جداگانه انجام شود.",
+                                    "لن تُحذف الفاتورة نهائياً؛ ستُعلّم كملغاة وتُستبعد من الإجماليات. إذا سُجل دفع، يلزم إجراء تصحيح مالي منفصل أولاً.",
+                                    "The invoice is retained and marked VOID, excluded from totals. Invoices with recorded payments require a separate financial correction first."
+                                ))
+                                OutlinedTextField(
+                                    value = voidReason,
+                                    onValueChange = { voidReason = it },
+                                    label = { Text(tr("دلیل لغو (الزامی)", "سبب الإلغاء (مطلوب)", "Reason (required)")) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                if (voidReason.isBlank()) {
+                                    message = tr("ثبت دلیل لغو الزامی است.", "سبب الإلغاء مطلوب.", "A reason is required.")
+                                } else scope.launch {
+                                    val result = runCatching {
+                                        db.withTransaction {
+                                            val history = dao.paymentHistory(PURCHASE_ORG, projectId, invoiceToVoid.id)
+                                            if (history.isNotEmpty()) throw IllegalStateException("برای این فاکتور پرداخت ثبت شده است؛ لغو مستقیم مجاز نیست.")
+                                            val changed = dao.voidInvoice(invoiceToVoid.id, PURCHASE_ORG, projectId, voidReason.trim(), System.currentTimeMillis())
+                                            if (changed != 1) throw IllegalStateException("فاکتور تغییر نکرد؛ دوباره تلاش کنید.")
+                                            dao.cancelSchedulesForInvoice(invoiceToVoid.id, PURCHASE_ORG, projectId, System.currentTimeMillis())
+                                        }
+                                    }
+                                    message = if (result.isSuccess) tr(
+                                        "فاکتور لغو شد؛ سابقه آن حفظ شده و از جمع هزینه‌ها خارج شد.",
+                                        "أُلغيت الفاتورة مع الاحتفاظ بسجلها واستبعادها من الإجماليات.",
+                                        "Invoice voided; its record was retained and excluded from totals."
+                                    ) else (result.exceptionOrNull()?.message ?: tr("لغو فاکتور ناموفق بود.", "تعذر إلغاء الفاتورة.", "Could not void invoice."))
+                                    pendingVoid = null
+                                    voidReason = ""
+                                    refresh()
+                                }
+                            }) { Text(tr("تأیید لغو", "تأكيد الإلغاء", "Confirm void")) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pendingVoid = null; voidReason = "" }) {
+                                Text(tr("انصراف", "إلغاء", "Cancel"))
+                            }
+                        }
+                    )
                 }
             }
             if (message.isNotBlank()) item { Text(message, color = MaterialTheme.colorScheme.primary) }
