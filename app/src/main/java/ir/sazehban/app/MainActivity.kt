@@ -443,6 +443,10 @@ private fun SazehbanApp() {
                                             modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
                                         ) { Text(tr("📐 متره و برآورد")) }
                                     }
+                                    OutlinedButton(
+                                        onClick = { context.startActivity(Intent(context, PlanMeasurementActivity::class.java).putExtra("project_name", project)) },
+                                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
+                                    ) { Text(tr("📏 اندازه‌گیری روی نقشه PDF / تصویر")) }
                                 }
                             }
                         }
