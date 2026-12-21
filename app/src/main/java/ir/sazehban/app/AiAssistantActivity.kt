@@ -39,6 +39,7 @@ private fun AiAssistantScreen(projectName: String) {
     var answer by remember { mutableStateOf("") }
     var status by remember { mutableStateOf(if (AiSecretStore.load(context) == null) "برای اتصال واقعی، آدرس سرویس، مدل و کلید API خود را وارد کنید." else "کلید رمزگذاری‌شده ذخیره شده است؛ آزمون اتصال را اجرا کنید.") }
     var busy by remember { mutableStateOf(false) }
+    var includeProjectContext by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun saveSettings(): AiEndpointConfig {
@@ -65,9 +66,13 @@ private fun AiAssistantScreen(projectName: String) {
         }
         busy = true
         status = "در حال ارتباط با سرویس هوش مصنوعی…"
+        val enrichedPrompt = if (includeProjectContext) {
+            val projectContext = buildProjectContext(context, projectName)
+            "اطلاعات خلاصه و فقط‌خواندنی پروژه زیر را در پاسخ لحاظ کن. اگر داده‌ای موجود نیست صریح بگو و هیچ عدد یا واقعیتی را حدس نزن.\n$projectContext\n\nپرسش کاربر: $text"
+        } else text
         scope.launch {
             try {
-                answer = OpenAiCompatibleClient.ask(config, key, text)
+                answer = OpenAiCompatibleClient.ask(config, key, enrichedPrompt)
                 status = "پاسخ واقعی از سرویس دریافت شد."
             } catch (e: Exception) {
                 status = e.message ?: "ارتباط ناموفق بود."
@@ -121,6 +126,11 @@ private fun AiAssistantScreen(projectName: String) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("گفت‌وگو با مدل", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("پرسش خود را بنویسید") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = includeProjectContext, onCheckedChange = { includeProjectContext = it })
+                    Text("ارسال خلاصه اطلاعات پروژه به هوش مصنوعی")
+                }
+                Text("با فعال‌سازی، خلاصه هزینه‌ها، شمار کارکنان و تعداد قراردادهای همین پروژه به سرویس بیرونی ارسال می‌شود؛ شماره تماس و اطلاعات هویتی ارسال نمی‌شود.", style = MaterialTheme.typography.bodySmall)
                 Button(enabled = !busy && prompt.isNotBlank(), onClick = { runRequest(prompt.trim()) }, modifier = Modifier.fillMaxWidth()) { Text("ارسال پرسش") }
                 if (answer.isNotBlank()) {
                     Text("پاسخ مدل", style = MaterialTheme.typography.titleSmall)
@@ -131,4 +141,23 @@ private fun AiAssistantScreen(projectName: String) {
         Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
         Text("محدودیت فعلی: این نسخه گفت‌وگوی آنلاین را متصل می‌کند؛ هنوز اسناد مالی، فایل‌ها و نقشه‌های پروژه را خودکار به مدل نمی‌فرستد. اتصال داده‌های حساس باید با مجوز و کنترل دسترسی تکمیل شود.", style = MaterialTheme.typography.bodySmall)
     }
+}
+
+private fun buildProjectContext(context: android.content.Context, project: String): String {
+    val prefs = context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
+    val token = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+    val expenses = runCatching { org.json.JSONArray(prefs.getString("expenses_project_$token", "[]") ?: "[]") }.getOrElse { org.json.JSONArray() }
+    var total = 0L
+    val rows = mutableListOf<String>()
+    for (i in 0 until expenses.length()) {
+        val item = expenses.optJSONObject(i) ?: continue
+        val amount = item.optLong("amount", 0L)
+        if (amount > 0) total = runCatching { Math.addExact(total, amount) }.getOrDefault(total)
+        if (rows.size < 30) rows.add("- ${item.optString("title", "هزینه بدون عنوان")}: ${String.format(java.util.Locale.US, "%,d", amount)} ریال")
+    }
+    val employees = runCatching { org.json.JSONArray(prefs.getString("ops_employees_project_$token", "[]") ?: "[]").length() }.getOrDefault(0)
+    val teamCount = runCatching { org.json.JSONArray(prefs.getString("team_members_project_$token", "[]") ?: "[]").length() }.getOrDefault(0)
+    val contracts = runCatching { org.json.JSONArray(prefs.getString("contractor_contracts_project_$token", "[]") ?: "[]").length() }.getOrDefault(0)
+    return "نام پروژه: $project\nتعداد هزینه‌های داشبورد: ${expenses.length()}\nجمع هزینه‌های ثبت‌شده: ${String.format(java.util.Locale.US, "%,d", total)} ریال\nکارکنان کارگاه: $employees\nاعضای تیم مدیریتی ثبت‌شده: $teamCount\nتعداد قراردادهای ذخیره‌شده: $contracts\nریز هزینه‌های محدودشده:\n${rows.joinToString("\n")}"
 }
