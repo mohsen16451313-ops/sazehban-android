@@ -1,0 +1,305 @@
+package ir.sazehban.app
+
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import androidx.room.withTransaction
+import ir.sazehban.app.data.*
+import kotlinx.coroutines.launch
+import java.io.File
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
+
+private const val PURCHASE_ORG = "local-default-organization"
+private fun purchaseProjectId(name: String): String {
+    val bytes = MessageDigest.getInstance("SHA-256").digest(name.trim().lowercase(Locale.ROOT).toByteArray())
+    return bytes.take(16).joinToString("") { "%02x".format(it) }
+}
+private fun purchaseDate(s: String): Long? = runCatching {
+    LocalDate.parse(s.trim(), DateTimeFormatter.ISO_LOCAL_DATE).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+}.getOrNull()
+private fun purchaseMinor(s: String, currency: String): Long? = runCatching {
+    val digits = s.trim().replace(",", "").replace("٬", "").replace("٫", ".")
+        .map { c -> when(c) {
+            '۰' -> '0'; '۱' -> '1'; '۲' -> '2'; '۳' -> '3'; '۴' -> '4'; '۵' -> '5'; '۶' -> '6'; '۷' -> '7'; '۸' -> '8'; '۹' -> '9'
+            '٠' -> '0'; '١' -> '1'; '٢' -> '2'; '٣' -> '3'; '٤' -> '4'; '٥' -> '5'; '٦' -> '6'; '٧' -> '7'; '٨' -> '8'; '٩' -> '9'
+            else -> c
+        } }.joinToString("")
+    val v = digits.toBigDecimal()
+    require(v.signum() >= 0)
+    if (currency == AccountingCurrency.USD) v.movePointRight(2).longValueExact() else v.longValueExact()
+}.getOrNull()
+private fun purchaseMoney(n: Long, currency: String) =
+    if (currency == AccountingCurrency.USD) "$" + String.format(Locale.US, "%,.2f", n / 100.0)
+    else String.format(Locale.US, "%,d ریال", n)
+
+class ProjectPurchasesActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("sazehban_data", Context.MODE_PRIVATE)
+        val projectName = intent.getStringExtra("project_name")?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه"
+        val lang = SazehbanLanguage.load(this)
+        setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalSazehbanLanguage provides lang,
+                    LocalLayoutDirection provides if (lang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                ) { ProjectPurchasesScreen(this, projectName, purchaseProjectId(projectName), lang) { finish() } }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProjectPurchasesScreen(context: Context, projectName: String, projectId: String, lang: SazehbanLanguage, onBack: () -> Unit) {
+    val db = remember { SazehbanDatabase.get(context) }
+    val dao = remember { db.projectAccounting() }
+    val scope = rememberCoroutineScope()
+    val tr: (String, String, String) -> String = { fa, ar, en -> lang.text(fa, ar, en) }
+
+    var vendor by remember { mutableStateOf("") }
+    var section by remember { mutableStateOf("") }
+    var invoiceNo by remember { mutableStateOf("") }
+    var invoiceDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var dueDate by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("1") }
+    var unit by remember { mutableStateOf("عدد") }
+    var unitPrice by remember { mutableStateOf("") }
+    var discount by remember { mutableStateOf("0") }
+    var tax by remember { mutableStateOf("0") }
+    var currency by remember { mutableStateOf(AccountingCurrency.IRR) }
+    var terms by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var method by remember { mutableStateOf("TRANSFER") }
+    var initialPaid by remember { mutableStateOf("0") }
+    var paidDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var attachment by remember { mutableStateOf<String?>(null) }
+    var attachmentName by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var invoices by remember { mutableStateOf<List<PurchaseInvoiceEntity>>(emptyList()) }
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<PurchaseInvoiceEntity?>(null) }
+    var schedules by remember { mutableStateOf<List<PurchasePaymentScheduleEntity>>(emptyList()) }
+    var nextPayment by remember { mutableStateOf("") }
+    var reference by remember { mutableStateOf("") }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val path = runCatching {
+                val dir = File(context.filesDir, "project-documents/" + projectId + "/invoices").apply { mkdirs() }
+                val mime = context.contentResolver.getType(uri).orEmpty()
+                val ext = if (mime.contains("pdf")) ".pdf" else if (mime.contains("png")) ".png" else ".jpg"
+                val target = File(dir, "invoice-" + UUID.randomUUID() + ext)
+                context.contentResolver.openInputStream(uri)!!.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+                target.relativeTo(context.filesDir).invariantSeparatorsPath
+            }.getOrNull()
+            if (path != null) {
+                attachment = path
+                attachmentName = path.substringAfterLast('/')
+                message = tr("فایل فاکتور در فضای خصوصی برنامه ذخیره شد.", "تم حفظ ملف الفاتورة في مساحة التطبيق الخاصة.", "Invoice file copied to app-private storage.")
+            } else message = tr("ذخیره فایل ناموفق بود.", "فشل حفظ الملف.", "Could not store invoice file.")
+        }
+    }
+
+    fun refresh() {
+        scope.launch {
+            invoices = runCatching { dao.invoices(PURCHASE_ORG, projectId) }.getOrDefault(emptyList())
+            selected?.let { schedules = runCatching { dao.paymentSchedule(PURCHASE_ORG, projectId, it.id) }.getOrDefault(emptyList()) }
+        }
+    }
+    LaunchedEffect(projectId) { refresh() }
+
+    val qtyMilli = runCatching { quantity.toBigDecimal().movePointRight(3).longValueExact() }.getOrDefault(0L)
+    val unitMinor = purchaseMinor(unitPrice, currency) ?: 0L
+    val subtotal = runCatching { java.math.BigDecimal.valueOf(qtyMilli).multiply(java.math.BigDecimal.valueOf(unitMinor)).divide(java.math.BigDecimal.valueOf(1000)).longValueExact() }.getOrDefault(0L)
+    val discountMinor = purchaseMinor(discount, currency) ?: 0L
+    val taxMinor = purchaseMinor(tax, currency) ?: 0L
+    val total = (subtotal - discountMinor + taxMinor).coerceAtLeast(0L)
+
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text(tr("حساب خرید پروژه", "حساب مشتريات المشروع", "Project purchase ledger")) },
+            navigationIcon = { TextButton(onClick = onBack) { Text(tr("بازگشت", "رجوع", "Back")) } }
+        )
+    }) { pad ->
+        LazyColumn(Modifier.fillMaxSize().padding(pad).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(projectName, style = MaterialTheme.typography.titleLarge)
+                        Text(tr("واحد پول مستقل از زبان برنامه انتخاب می‌شود.", "تُحدد العملة بشكل مستقل عن لغة التطبيق.", "Currency is selected independently from app language."))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(currency == AccountingCurrency.IRR, { currency = AccountingCurrency.IRR }, label = { Text("ریال IRR") })
+                            FilterChip(currency == AccountingCurrency.USD, { currency = AccountingCurrency.USD }, label = { Text("دلار USD") })
+                        }
+                    }
+                }
+            }
+            item {
+                Text(tr("ثبت فاکتور فروشگاه", "تسجيل فاتورة متجر", "Register store invoice"), style = MaterialTheme.typography.titleLarge)
+                OutlinedTextField(vendor, { vendor = it }, label = { Text(tr("نام فروشگاه / تأمین‌کننده", "اسم المتجر / المورد", "Store / supplier")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(section, { section = it }, label = { Text(tr("بخش پروژه", "قسم المشروع", "Project section")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(invoiceNo, { invoiceNo = it }, label = { Text(tr("شماره فاکتور", "رقم الفاتورة", "Invoice number")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(invoiceDate, { invoiceDate = it }, label = { Text(tr("تاریخ فاکتور YYYY-MM-DD", "تاريخ الفاتورة YYYY-MM-DD", "Invoice date YYYY-MM-DD")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(dueDate, { dueDate = it }, label = { Text(tr("تاریخ سررسید", "تاريخ الاستحقاق", "Due date")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(description, { description = it }, label = { Text(tr("شرح کالا یا خدمات", "وصف السلع أو الخدمات", "Item or service description")) }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(quantity, { quantity = it }, label = { Text(tr("تعداد", "الكمية", "Quantity")) }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(unit, { unit = it }, label = { Text(tr("واحد", "الوحدة", "Unit")) }, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(unitPrice, { unitPrice = it }, label = { Text(tr("قیمت واحد", "سعر الوحدة", "Unit price")) }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(discount, { discount = it }, label = { Text(tr("تخفیف", "الخصم", "Discount")) }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(tax, { tax = it }, label = { Text(tr("مالیات", "الضريبة", "Tax")) }, modifier = Modifier.weight(1f))
+                }
+                Text(tr("جمع فاکتور: ", "إجمالي الفاتورة: ", "Invoice total: ") + purchaseMoney(total, currency), style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(terms, { terms = it }, label = { Text(tr("شرایط پرداخت و اقساط", "شروط الدفع والأقساط", "Payment terms / installments")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(notes, { notes = it }, label = { Text(tr("توضیحات", "ملاحظات", "Notes")) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                OutlinedTextField(initialPaid, { initialPaid = it }, label = { Text(tr("پرداخت انجام‌شده تا این لحظه", "المدفوع حتى الآن", "Paid so far")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ پرداخت", "تاريخ الدفع", "Payment date")) }, modifier = Modifier.fillMaxWidth())
+                var expanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                    OutlinedTextField(method, {}, readOnly = true, label = { Text(tr("روش پرداخت", "طريقة الدفع", "Payment method")) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        listOf("CASH", "CARD", "TRANSFER", "CHEQUE", "CREDIT", "OTHER").forEach {
+                            DropdownMenuItem(text = { Text(it) }, onClick = { method = it; expanded = false })
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { filePicker.launch(arrayOf("image/*", "application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (attachmentName.isBlank()) tr("افزودن اسکن یا PDF فاکتور", "إرفاق صورة ممسوحة أو PDF", "Attach scanned invoice / PDF") else attachmentName)
+                }
+                Button(onClick = {
+                    val issue = purchaseDate(invoiceDate)
+                    val due = if (dueDate.isBlank()) null else purchaseDate(dueDate)
+                    val paid = purchaseMinor(initialPaid, currency)
+                    val paidAt = if ((paid ?: 0L) > 0L) purchaseDate(paidDate) else null
+                    if (vendor.isBlank() || invoiceNo.isBlank() || description.isBlank() || issue == null ||
+                        (dueDate.isNotBlank() && due == null) || qtyMilli <= 0L || unitMinor <= 0L ||
+                        discountMinor > subtotal + taxMinor || paid == null || paid > total || (paid > 0L && paidAt == null)
+                    ) {
+                        message = tr("فیلدهای ضروری، مبلغ یا تاریخ را بررسی کن.", "تحقق من الحقول المطلوبة والمبلغ والتاريخ.", "Check required fields, amount and dates.")
+                    } else {
+                        val now = System.currentTimeMillis()
+                        val vendorId = UUID.randomUUID().toString()
+                        val invoiceId = UUID.randomUUID().toString()
+                        val sectionId = if (section.isBlank()) null else purchaseProjectId(projectId + ":section:" + section.trim().lowercase())
+                        scope.launch {
+                            val saved = runCatching {
+                                db.withTransaction {
+                                    dao.insertVendor(PurchaseVendorEntity(vendorId, PURCHASE_ORG, projectId, vendor.trim(), vendor.trim().lowercase(), null, null, null, "", false, now, now))
+                                    if (sectionId != null && dao.sections(PURCHASE_ORG, projectId).none { it.id == sectionId }) {
+                                        dao.insertSection(ProjectSectionEntity(sectionId, PURCHASE_ORG, projectId, section.trim(), section.trim().lowercase().replace(" ", "-"), 0, false, now, now))
+                                    }
+                                    dao.insertInvoice(PurchaseInvoiceEntity(
+                                        invoiceId, PURCHASE_ORG, projectId, sectionId, vendorId, vendor.trim(), invoiceNo.trim(),
+                                        issue, due, subtotal, discountMinor, taxMinor, total, currency, terms.trim(), notes.trim(),
+                                        if (attachment == null) "MANUAL" else if (attachment!!.endsWith(".pdf")) "SCAN_PDF" else "SCAN_IMAGE",
+                                        attachment, if (paid == total && total > 0L) "PAID" else if (paid > 0L) "PARTIALLY_PAID" else "APPROVED",
+                                        "local-user", now, now
+                                    ))
+                                    dao.insertInvoiceLines(listOf(PurchaseInvoiceLineEntity(
+                                        UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, description.trim(), null,
+                                        qtyMilli, unit.trim(), unitMinor, subtotal, now
+                                    )))
+                                    dao.insertPaymentSchedule(listOf(PurchasePaymentScheduleEntity(
+                                        UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, total, paid, currency,
+                                        method, terms.trim(), due, paidAt, null, null,
+                                        if (paid == total && total > 0L) "PAID" else if (paid > 0L) "PARTIALLY_PAID" else "PLANNED",
+                                        now, now
+                                    )))
+                                }
+                            }
+                            if (saved.isSuccess) {
+                                message = tr("فاکتور و حساب پرداخت ثبت شد.", "تم تسجيل الفاتورة وحساب الدفع.", "Invoice and payable schedule saved.")
+                                vendor = ""; invoiceNo = ""; description = ""; unitPrice = ""; discount = "0"; tax = "0"; terms = ""; notes = ""; initialPaid = "0"; attachment = null; attachmentName = ""
+                                refresh()
+                            } else message = tr("ثبت ناموفق: ", "فشل التسجيل: ", "Save failed: ") + (saved.exceptionOrNull()?.message ?: "")
+                        }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text(tr("ذخیره فاکتور", "حفظ الفاتورة", "Save invoice")) }
+            }
+            item {
+                Divider()
+                Text(tr("فاکتورهای پروژه", "فواتير المشروع", "Project invoices"), style = MaterialTheme.typography.titleLarge)
+                OutlinedTextField(query, { query = it }, label = { Text(tr("جستجوی فروشگاه یا شماره فاکتور", "ابحث عن متجر أو رقم فاتورة", "Search supplier or invoice number")) }, modifier = Modifier.fillMaxWidth())
+            }
+            items(invoices.filter { it.vendorNameSnapshot.contains(query, true) || it.invoiceNumber.contains(query, true) }) { inv ->
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text(inv.vendorNameSnapshot, style = MaterialTheme.typography.titleMedium)
+                        Text(tr("شماره: ", "الرقم: ", "No.: ") + inv.invoiceNumber)
+                        Text(purchaseMoney(inv.totalMinor, inv.currency) + " • " + inv.status)
+                        Row {
+                            TextButton(onClick = {
+                                selected = inv
+                                scope.launch { schedules = dao.paymentSchedule(PURCHASE_ORG, projectId, inv.id) }
+                            }) { Text(tr("جزئیات / پرداخت", "التفاصيل / الدفع", "Details / payment")) }
+                            TextButton(onClick = {
+                                val text = "Project: " + projectName + "\nSupplier: " + inv.vendorNameSnapshot + "\nInvoice: " + inv.invoiceNumber + "\nTotal: " + purchaseMoney(inv.totalMinor, inv.currency)
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Invoice", text))
+                                message = tr("خلاصه فاکتور کپی شد.", "تم نسخ ملخص الفاتورة.", "Invoice summary copied.")
+                            }) { Text(tr("کپی خلاصه", "نسخ الملخص", "Copy summary")) }
+                        }
+                        if (inv.attachmentPath != null) Text(tr("پیوست خصوصی: ", "مرفق خاص: ", "Private attachment: ") + inv.attachmentPath.substringAfterLast('/'), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            selected?.let { inv ->
+                item {
+                    Divider()
+                    Text(tr("ثبت پرداخت برای ", "تسجيل دفعة لـ ", "Record payment for ") + inv.invoiceNumber, style = MaterialTheme.typography.titleMedium)
+                    schedules.forEach { s ->
+                        Text(s.paymentMethod + " • " + s.status + " • " + purchaseMoney(s.paidMinor, s.currency) + " / " + purchaseMoney(s.amountMinor, s.currency))
+                    }
+                    OutlinedTextField(nextPayment, { nextPayment = it }, label = { Text(tr("مبلغ پرداخت جدید", "مبلغ الدفعة الجديدة", "New payment amount")) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ واقعی پرداخت", "تاريخ الدفع الفعلي", "Actual payment date")) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(reference, { reference = it }, label = { Text(tr("شماره پیگیری / چک", "رقم التحويل / الشيك", "Transfer / cheque reference")) }, modifier = Modifier.fillMaxWidth())
+                    Button(onClick = {
+                        val amount = purchaseMinor(nextPayment, inv.currency)
+                        val date = purchaseDate(paidDate)
+                        val schedule = schedules.firstOrNull { it.status != "PAID" && it.status != "CANCELLED" }
+                        if (amount == null || amount <= 0L || date == null || schedule == null || amount > schedule.amountMinor - schedule.paidMinor) {
+                            message = tr("مبلغ، تاریخ یا مانده قابل پرداخت معتبر نیست.", "المبلغ أو التاريخ أو الرصيد غير صالح.", "Invalid amount, date or remaining balance.")
+                        } else scope.launch {
+                            val accumulated = schedule.paidMinor + amount
+                            val state = if (accumulated == schedule.amountMinor) "PAID" else "PARTIALLY_PAID"
+                            val changed = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, schedule.paymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, System.currentTimeMillis())
+                            if (changed == 1) {
+                                val remaining = schedules.sumOf { it.amountMinor - it.paidMinor } - amount
+                                dao.updateInvoiceStatus(inv.id, PURCHASE_ORG, projectId, if (remaining <= 0L) "PAID" else "PARTIALLY_PAID", System.currentTimeMillis())
+                                nextPayment = ""; reference = ""; message = tr("پرداخت ثبت شد.", "تم تسجيل الدفعة.", "Payment recorded.")
+                                refresh()
+                            }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(tr("ثبت پرداخت", "تسجيل الدفعة", "Record payment")) }
+                }
+            }
+            if (message.isNotBlank()) item { Text(message, color = MaterialTheme.colorScheme.primary) }
+        }
+    }
+}
