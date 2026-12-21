@@ -263,7 +263,22 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             selected?.let{c->
                 item{
                     Card{Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
-                        Text("ثبت فیش برای "+c.name,style=MaterialTheme.typography.titleMedium)
+                        Text("پرونده مالی استادکار: "+c.name,style=MaterialTheme.typography.titleMedium)
+                        val contractTotal=linkedContracts.filter{it.currency=="IRR"}.sumOf{it.totalAmount}
+                        val paidTotal=linkedPayments.filter{it.currency=="IRR" && it.approvalState in setOf("APPROVED","PAID","LEGACY_LOCAL_UNVERIFIED")}.sumOf{it.amount}
+                        Card { Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                            Text("قراردادهای ثبت‌شده: "+linkedContracts.size)
+                            Text("جمع قراردادهای ریالی: "+directoryMoneyText(contractTotal))
+                            Text("پرداخت‌های ثبت‌شده در دفتر حسابداری: "+directoryMoneyText(paidTotal))
+                            Text("مانده محاسباتی: "+directoryMoneyText((contractTotal-paidTotal).coerceAtLeast(0L)))
+                            Text("فیش‌های مستقل: "+linkedReceipts.size)
+                            Text("مانده بالا فقط بر اساس قراردادها و پرداخت‌های موجود در پایگاه مالی محاسبه می‌شود؛ پیش‌نویس‌ها و فیش‌های تأییدنشده پرداخت قطعی نیستند.",style=MaterialTheme.typography.bodySmall)
+                        }}
+                        linkedContracts.forEach{contract->
+                            val contractPaid=linkedPayments.filter{it.contractId==contract.id && it.currency=="IRR" && it.approvalState in setOf("APPROVED","PAID","LEGACY_LOCAL_UNVERIFIED")}.sumOf{it.amount}
+                            Text(contract.title+" — "+directoryMoneyText(contract.totalAmount)+" | پرداخت معتبر: "+directoryMoneyText(contractPaid),style=MaterialTheme.typography.bodySmall)
+                        }
+                        Text("ثبت فیش برای استادکار",style=MaterialTheme.typography.titleSmall)
                         Text("این سند، پیش‌نویس محلی برای بررسی است و به معنی انتقال وجه یا تأیید بانکی نیست.",style=MaterialTheme.typography.bodySmall)
                         OutlinedTextField(category,{category=it},label={Text("دسته‌بندی: دستمزد / پیش‌پرداخت / مصالح / تسویه")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(amount,{amount=it},label={Text("مبلغ به ریال")},modifier=Modifier.fillMaxWidth())
@@ -327,7 +342,9 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             title={Text("تأیید نتیجه جست‌وجو")},
             text={Text("آیا استادکار «"+pendingSelection!!.name+"» را تأیید می‌کنید؟ فیش یا سوابق فقط پس از تأیید شما به همین پرونده متصل می‌شوند.")},
             confirmButton={TextButton(onClick={
-                selected=pendingSelection
+                val chosen=pendingSelection
+                selected=chosen
+                if(chosen!=null) scope.launch { refreshLinkedRecords(chosen.id) }
                 amount="";note="";filePath="";fileName=""
                 pendingSelection=null
             }){Text("تأیید استادکار")}},
