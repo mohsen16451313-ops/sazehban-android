@@ -39,6 +39,9 @@
             android:name=".BuildingEstimatorActivity"
             android:exported="false" />
         <activity
+            android:name=".PlanMeasurementActivity"
+            android:exported="false" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
