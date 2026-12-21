@@ -308,7 +308,7 @@ private fun ProjectDocumentsScreen(project: String) {
                                 require(ocrTextDraft.isNotBlank()) { "متن خالی است." }
                                 val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                                 val file = File(projectFolder(context, project), "OCR_$stamp.txt")
-                                file.writeText(ocrTextDraft, Charsets.UTF_8)
+                                file.writeText("سند مبنا: $ocrSourceName\nتاریخ استخراج: ${SazehbanDate.today()}\n\n$ocrTextDraft", Charsets.UTF_8)
                                 addStoredFile(file, "text/plain", "متن_استخراج‌شده_$stamp.txt", "متن استخراج‌شده از رسید")
                                 showOcrReview = false
                                 notice = language.text(
