@@ -399,7 +399,7 @@ private fun SazehbanApp() {
                             }
                         }
                         item {
-                            MetricCard("جمع هزینه‌های ثبت‌شده", "${formatAmountWithCommas(total)} تومان", "💳", Color(0xFF9A63D7), Modifier.fillMaxWidth())
+                            MetricCard("جمع هزینه‌های ثبت‌شده", "${formatAmountWithCommas(total)} ریال", "💳", Color(0xFF9A63D7), Modifier.fillMaxWidth())
                         }
                         item {
                             Card(
@@ -776,7 +776,7 @@ private fun printContract(context: Context, c: ContractorContract) {
         "مشخصات کارفرما" to ("نام: " + c.employer + "　 شناسه: " + c.employerId + "　 تلفن: " + c.employerPhone),
         "مشخصات پیمانکار" to ("نام: " + c.contractor + "　 شناسه: " + c.contractorId + "　 تلفن: " + c.contractorPhone),
         "موضوع و محل اجرا" to ("موضوع: " + c.subject + "　 محل: " + c.projectAddress),
-        "مبلغ و مدت" to ("مبلغ کل: " + c.amount + " تومان　 پیش‌پرداخت: " + c.advance + " تومان　 شروع: " + c.startDate + "　 پایان: " + c.endDate),
+        "مبلغ و مدت" to ("مبلغ کل: " + c.amount + " ریال　 پیش‌پرداخت: " + c.advance + " ریال　 شروع: " + c.startDate + "　 پایان: " + c.endDate),
         "شرح عملیات و مشخصات فنی" to c.workDescription,
         "مصالح، ابزار و تجهیزات" to c.materials,
         "مراحل پرداخت و صورت‌وضعیت‌ها" to c.paymentSchedule,
@@ -860,7 +860,7 @@ private fun backupJson(project: String, expenses: List<Expense>, prefs: android.
 }
 
 private fun expensesCsv(expenses: List<Expense>): String {
-    val out = StringBuilder("\uFEFFشرح هزینه,مبلغ به تومان,پروژه\r\n")
+    val out = StringBuilder("\uFEFFشرح هزینه,مبلغ به ریال,پروژه\r\n")
     expenses.forEach { e ->
         val title = e.title.replace("\"", "\"\"")
         val project = e.project.replace("\"", "\"\"")
