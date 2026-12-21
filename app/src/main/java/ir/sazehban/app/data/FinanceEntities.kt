@@ -202,6 +202,9 @@ interface FinanceDao {
     @Query("SELECT * FROM finance_contractor_receipts WHERE organizationId = :org AND projectId = :project AND contractorId = :contractor ORDER BY receiptDate DESC, createdAt DESC")
     suspend fun receiptsForContractor(org: String, project: String, contractor: String): List<FinanceContractorReceiptEntity>
 
+    @Query("SELECT * FROM finance_contractor_receipts WHERE id = :id AND organizationId = :org AND projectId = :project LIMIT 1")
+    suspend fun receiptById(org: String, project: String, id: String): FinanceContractorReceiptEntity?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertBankAccount(item: FinanceContractorBankAccountEntity)
 
