@@ -23,6 +23,9 @@ data class AiEndpointConfig(val baseUrl: String, val model: String) {
         require(model.isNotBlank()) { "نام مدل را وارد کنید." }
         require(normalized.length <= 500 && model.length <= 120) { "طول تنظیمات معتبر نیست." }
         require(!normalized.contains("/chat/completions")) { "فقط آدرس پایه سرویس را وارد کنید، نه مسیر chat/completions." }
+        require(!normalized.contains("?") && !normalized.contains("#")) { "آدرس پایه نباید query یا fragment داشته باشد." }
+        val parsed = URL(normalized)
+        require(parsed.protocol.equals("https", ignoreCase = true) && parsed.host.isNotBlank()) { "دامنه HTTPS معتبر نیست." }
         return normalized + "/chat/completions"
     }
 }
