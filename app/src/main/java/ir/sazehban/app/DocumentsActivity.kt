@@ -252,14 +252,14 @@ private fun ProjectDocumentsScreen(project: String) {
                                     notice = language.text("بازکردن فایل ممکن نشد: ${e.message}", "تعذر فتح الملف: ${e.message}", "Could not open file: ${e.message}")
                                 }
                             }) { Text(language.text("نمایش", "عرض", "Open")) }
-                            if (doc.mimeType.startsWith("image/")) {
+                            if (doc.mimeType.startsWith("image/") || doc.mimeType == "application/pdf" || doc.name.endsWith(".pdf", ignoreCase = true)) {
                                 OutlinedButton(enabled = ocrBusyDocumentId == null, onClick = {
                                     scope.launch {
                                         ocrBusyDocumentId = doc.id
                                         try {
                                             val source = if (doc.storedPath.isNotBlank()) File(context.filesDir, doc.storedPath)
                                             else copyIntoProject(context, project, requireNotNull(documentDisplayUri(context, doc)), doc.name)
-                                            ocrTextDraft = ProjectReceiptOcr.recognize(context, source)
+                                            ocrTextDraft = if (doc.mimeType == "application/pdf" || doc.name.endsWith(".pdf", ignoreCase = true))\n                                                ProjectReceiptOcr.recognizePdf(context, source)\n                                            else ProjectReceiptOcr.recognize(context, source)
                                             ocrSourceName = doc.name
                                             showOcrReview = true
                                             notice = language.text("متن استخراج شد؛ همه خطوط و مبالغ را بازبینی کنید.", "تم استخراج النص؛ راجع جميع الأسطر والمبالغ.", "Text extracted; review every line and amount.")
