@@ -793,16 +793,16 @@ private fun writePdf(context: Context, uri: Uri, project: String, expenses: List
     val canvas = page.canvas
     paint.textSize = 22f
     paint.isFakeBoldText = true
-    canvas.drawText(tr("SAZEHBAN - Project Expense Report"), 40f, 55f, paint)
+    canvas.drawText(tr(context, "SAZEHBAN - Project Expense Report"), 40f, 55f, paint)
     paint.textSize = 14f
     paint.isFakeBoldText = false
-    canvas.drawText(tr("Project: $project"), 40f, 90f, paint)
-    canvas.drawText(tr("Generated: ") + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()), 40f, 115f, paint)
+    canvas.drawText(tr(context, "Project: $project"), 40f, 90f, paint)
+    canvas.drawText(tr(context, "Generated: ") + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()), 40f, 115f, paint)
     canvas.drawLine(40f, 135f, 555f, 135f, paint)
     var y = 165f
-    canvas.drawText(tr("No."), 40f, y, paint)
-    canvas.drawText(tr("Description"), 85f, y, paint)
-    canvas.drawText(tr("Amount (Toman)"), 390f, y, paint)
+    canvas.drawText(tr(context, "No."), 40f, y, paint)
+    canvas.drawText(tr(context, "Description"), 85f, y, paint)
+    canvas.drawText(tr(context, "Amount (Toman)"), 390f, y, paint)
     y += 28f
     expenses.forEachIndexed { index, e ->
         if (y > 790f) return@forEachIndexed
@@ -813,7 +813,7 @@ private fun writePdf(context: Context, uri: Uri, project: String, expenses: List
     }
     canvas.drawLine(40f, y + 8f, 555f, y + 8f, paint)
     paint.isFakeBoldText = true
-    canvas.drawText(tr("Total expenses: ") + expenses.sumOf { it.amount } + " Toman", 40f, y + 35f, paint)
+    canvas.drawText(tr(context, "Total expenses: ") + expenses.sumOf { it.amount } + " Toman", 40f, y + 35f, paint)
     pdf.finishPage(page)
     context.contentResolver.openOutputStream(uri)?.use { pdf.writeTo(it) }
     pdf.close()
