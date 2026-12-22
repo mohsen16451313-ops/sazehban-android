@@ -254,6 +254,8 @@ private fun ProjectDocumentsScreen(project: String) {
     var reviewedText by remember { mutableStateOf("") }
     var reviewedName by remember { mutableStateOf("") }
     var reviewedCategory by remember { mutableStateOf("") }
+    var pendingExportText by remember { mutableStateOf("") }
+    var pendingExportName by remember { mutableStateOf("document") }
 
     fun addStoredFile(file: File, mime: String, displayName: String, selectedCategory: String = category) {
         val relative = file.relativeTo(context.filesDir).path
@@ -264,6 +266,29 @@ private fun ProjectDocumentsScreen(project: String) {
     fun chosenName(extension: String): String {
         val base = safeFileName(documentName.ifBlank { "سند_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}" })
         return if (base.endsWith(extension, true)) base else "$base$extension"
+    }
+
+
+    val exportTxtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(pendingExportText) }
+                    ?: error("امکان نوشتن فایل خروجی وجود ندارد.")
+            }.onSuccess { notice = "نسخه متنی سند ذخیره شد." }
+                .onFailure { notice = "ساخت خروجی متنی ناموفق بود: ${it.message}" }
+        }
+    }
+    val exportCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            runCatching {
+                val rows = pendingExportText.lineSequence().mapIndexed { index, line ->
+                    "${index + 1},\"${line.replace("\"", "\"\"")}\""
+                }.joinToString("\n", "row,text\n")
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write("\uFEFF"); it.write(rows) }
+                    ?: error("امکان نوشتن فایل خروجی وجود ندارد.")
+            }.onSuccess { notice = "نسخه CSV سند ذخیره شد." }
+                .onFailure { notice = "ساخت خروجی CSV ناموفق بود: ${it.message}" }
+        }
     }
 
     val scannerOptions = remember {
@@ -285,13 +310,17 @@ private fun ProjectDocumentsScreen(project: String) {
                     saved++
                 }.onFailure { notice = "ذخیره PDF ناموفق بود: ${it.message}" }
             }
-            scan?.pages?.forEachIndexed { index, page ->
-                runCatching {
-                    val name = if ((scan.pdf) == null) chosenName("_${index + 1}.jpg") else chosenName("_${index + 1}.jpg")
-                    val file = copyIntoProject(context, project, page.imageUri, name)
-                    addStoredFile(file, "image/jpeg", name, "اسکن")
-                    saved++
-                }.onFailure { notice = "ذخیره تصویر صفحه ${index + 1} ناموفق بود: ${it.message}" }
+            // وقتی PDF چندصفحه‌ای موجود است، آن را سند اصلی نگه می‌داریم؛
+            // ثبت دوباره تک‌تک تصاویر باعث چندپارگی و تکرار یک سند در فهرست می‌شود.
+            if (scan?.pdf == null) {
+                scan?.pages?.forEachIndexed { index, page ->
+                    runCatching {
+                        val name = chosenName("_${index + 1}.jpg")
+                        val file = copyIntoProject(context, project, page.imageUri, name)
+                        addStoredFile(file, "image/jpeg", name, "اسکن")
+                        saved++
+                    }.onFailure { notice = "ذخیره تصویر صفحه ${index + 1} ناموفق بود: ${it.message}" }
+                }
             }
             documentName = ""
             if (saved > 0) notice = "اسکن واقعی انجام شد؛ $saved فایل با نام و در پرونده «$project» ذخیره شد."
@@ -402,7 +431,7 @@ private fun ProjectDocumentsScreen(project: String) {
                             camera.launch(providerUri(context, file))
                         } catch (e: Exception) { notice = "آماده‌سازی دوربین ناموفق بود: ${e.message}" }
                     }, modifier = Modifier.fillMaxWidth()) { Text("📷 عکس معمولی با دوربین") }
-                    OutlinedButton(onClick = { picker.launch(arrayOf("application/pdf", "image/*", "video/*")) },
+                    OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) },
                         modifier = Modifier.fillMaxWidth()) { Text("＋ انتخاب PDF، عکس یا فیلم") }
                     Text("اسکن هوشمند، لبه‌های صفحه را تشخیص می‌دهد و خروجی PDF چندصفحه‌ای یا تصویر اصلاح‌شده می‌سازد. فایل‌ها در فضای خصوصی برنامه و پوشه همین پروژه ذخیره می‌شوند؛ پشتیبان‌گیری منظم ضروری است.",
                         style = MaterialTheme.typography.bodySmall)
@@ -472,6 +501,20 @@ private fun ProjectDocumentsScreen(project: String) {
                         if (doc.extractedText.isNotBlank()) Text("متن استخراج‌شده ذخیره شده • ${doc.extractedText.length} نویسه", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         Text(SazehbanFormat.formatEpochMillisJalaliDateTime(doc.addedAt),
                             style = MaterialTheme.typography.labelSmall)
+                        if (doc.extractedText.isNotBlank()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = {
+                                    pendingExportText = doc.extractedText
+                                    pendingExportName = safeFileName(doc.name.substringBeforeLast('.', doc.name))
+                                    txtExportLauncher.launch("${pendingExportName}.txt")
+                                }, modifier = Modifier.weight(1f)) { Text("خروجی TXT") }
+                                OutlinedButton(onClick = {
+                                    pendingExportText = doc.extractedText
+                                    pendingExportName = safeFileName(doc.name.substringBeforeLast('.', doc.name))
+                                    csvExportLauncher.launch("${pendingExportName}.csv")
+                                }, modifier = Modifier.weight(1f)) { Text("خروجی CSV") }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (doc.mimeType.startsWith("image/") && doc.storedPath.isNotBlank()) {
                                 OutlinedButton(enabled = ocrBusyId == null, onClick = {
