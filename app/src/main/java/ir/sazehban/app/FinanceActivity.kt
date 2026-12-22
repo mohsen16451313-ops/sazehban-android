@@ -220,6 +220,35 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 }
             }
         }
+
+        // Import legacy expenses into Room with stable IDs. They remain explicitly
+        // unverified: old local approval labels are preserved as notes, never promoted
+        // into trusted server approvals or posted financial transactions.
+        expenses.forEach { legacyExpense ->
+            val createdAt = runCatching {
+                SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse(legacyExpense.date)?.time
+            }.getOrNull() ?: legacyExpense.id
+            val legacyStatusNote = "وضعیت ثبت‌شده در نسخه قدیمی (تأییدنشده): ${legacyExpense.status}"
+            val note = listOf(legacyExpense.note, legacyStatusNote)
+                .filter { it.isNotBlank() }.joinToString(" | ")
+            dao.insertExpenseIfAbsent(FinanceExpenseEntity(
+                id = "legacy-expense-${legacyExpense.id}",
+                organizationId = organizationId,
+                projectId = roomProjectId,
+                title = legacyExpense.title,
+                amount = legacyExpense.amount,
+                currency = "IRR",
+                employeeName = legacyExpense.employee,
+                vendorName = null,
+                note = note,
+                receiptUri = null,
+                approvalState = "LEGACY_LOCAL_UNVERIFIED",
+                createdBy = "local-legacy-import",
+                createdAt = createdAt,
+                updatedAt = createdAt
+            ))
+        }
+
     }
 
     var tab by remember(project) { mutableIntStateOf(0) }
