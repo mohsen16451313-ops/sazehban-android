@@ -38,6 +38,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import com.googlecode.tesseract.android.TessBaseAPI
 
 
@@ -65,7 +66,7 @@ private fun tesseractModelsReady(context: Context): Boolean {
     val directory = File(tesseractRoot(context), "tessdata")
     return persianArabicModels.all { model ->
         val file = File(directory, "${model.code}.traineddata")
-        file.isFile && file.length() in 1..model.maxBytes
+        file.isFile && file.length() in 1..model.maxBytes && runCatching { sha256(file) == model.sha256 }.getOrDefault(false)
     }
 }
 
@@ -128,8 +129,14 @@ private fun sha256(file: File): String {
 }
 
 private fun recognizePersianArabic(context: Context, imageFile: File): String {
-    val bitmap = BitmapFactory.decodeFile(imageFile.absolutePath)
-        ?: error("تصویر برای OCR قابل بازکردن نیست.")
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(imageFile.absolutePath, bounds)
+    var sampleSize = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 2400) sampleSize *= 2
+    val bitmap = BitmapFactory.decodeFile(
+        imageFile.absolutePath,
+        BitmapFactory.Options().apply { inSampleSize = sampleSize; inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
+    ) ?: error("تصویر برای OCR قابل بازکردن نیست.")
     val engine = TessBaseAPI()
     try {
         check(engine.init(tesseractRoot(context).absolutePath, "fas+ara")) {
@@ -443,7 +450,10 @@ private fun ProjectDocumentsScreen(project: String) {
                 shape = MaterialTheme.shapes.medium
             ) {
                 Text(
-                    "نکته درباره خواندن متن: موتور فعلی ML Kit برای متن لاتین است؛ خواندن فارسی و عربی هنوز تضمین‌شده نیست. متن استخراج‌شده را پیش از ذخیره حتماً بازبینی کنید. فایل اصلی بدون تغییر نگهداری می‌شود.",
+                    if (ocrModelsReady)
+                        "OCR فارسی و عربی با موتور آفلاین روی گوشی انجام می‌شود. نتیجه ممکن است خطا داشته باشد؛ پیش از ثبت، متن را بازبینی کنید. فایل اصلی بدون تغییر می‌ماند."
+                    else
+                        "در حالت فعلی فقط OCR لاتین فعال است. برای خواندن فارسی و عربی، مدل‌های آفلاین را با دکمه بالا دریافت کنید. متن استخراج‌شده باید بازبینی شود؛ فایل اصلی محفوظ می‌ماند.",
                     modifier = Modifier.padding(12.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
