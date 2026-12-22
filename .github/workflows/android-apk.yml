@@ -9,6 +9,7 @@ on:
       - fix/ops-team-search-project-ledger-v1
       - feature/voice-first-project-intelligence-v1
       - feature/document-center-conversion-v1
+      - feature/ux-simplification-workflows-v1
   push:
     branches:
       - main
@@ -25,6 +26,7 @@ on:
       - fix/employee-ai-search-v129
       - feature/document-center-conversion-v1
       - feature/ux-simplification-workflows-v1
+      - feature/receipt-invoice-extraction-v1
 # Every capability commit on this branch is built before release review.
 # UX simplification changes are validated on their exact head commit.
 permissions:
