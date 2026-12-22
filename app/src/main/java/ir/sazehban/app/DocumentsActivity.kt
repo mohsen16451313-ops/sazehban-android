@@ -191,8 +191,7 @@ private fun ProjectDocumentsScreen(project: String) {
         }
     }
 
-    MaterialTheme {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("مرکز اسناد پروژه", style = MaterialTheme.typography.headlineSmall)
             Text("پروژه فعال: $project", style = MaterialTheme.typography.titleMedium)
@@ -275,5 +274,4 @@ private fun ProjectDocumentsScreen(project: String) {
                 }
             }
         }
-    }
 }
