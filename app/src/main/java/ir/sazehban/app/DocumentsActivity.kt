@@ -138,7 +138,7 @@ private fun ProjectDocumentsScreen(project: String) {
             scan?.pdf?.let { pdf ->
                 runCatching {
                     val file = copyIntoProject(context, project, pdf.uri, chosenName(".pdf"))
-                    addStoredFile(file, "application/pdf", file.name, "اسکن")
+                    addStoredFile(file, "application/pdf", chosenName(".pdf"), "اسکن")
                     saved++
                 }.onFailure { notice = "ذخیره PDF ناموفق بود: ${it.message}" }
             }
@@ -146,7 +146,7 @@ private fun ProjectDocumentsScreen(project: String) {
                 runCatching {
                     val name = if ((scan.pdf) == null) chosenName("_${index + 1}.jpg") else chosenName("_${index + 1}.jpg")
                     val file = copyIntoProject(context, project, page.imageUri, name)
-                    addStoredFile(file, "image/jpeg", file.name, "اسکن")
+                    addStoredFile(file, "image/jpeg", name, "اسکن")
                     saved++
                 }.onFailure { notice = "ذخیره تصویر صفحه ${index + 1} ناموفق بود: ${it.message}" }
             }
@@ -163,7 +163,7 @@ private fun ProjectDocumentsScreen(project: String) {
         if (success && file != null && file.exists() && file.length() > 0L) {
             val targetName = chosenName(".jpg")
             val named = File(file.parentFile, "${System.currentTimeMillis()}_$targetName")
-            if (file.renameTo(named)) addStoredFile(named, "image/jpeg", named.name, category)
+            if (file.renameTo(named)) addStoredFile(named, "image/jpeg", targetName, category)
             else addStoredFile(file, "image/jpeg", file.name, category)
             documentName = ""
             notice = "عکس در پرونده پروژه ذخیره شد؛ برای اسکن چندصفحه‌ای از گزینه «اسکن هوشمند سند» استفاده کنید."
