@@ -127,11 +127,24 @@ private fun BuildingEstimatorScreen(projectName:String){
     val stages=listOf("مجوز و تجهیز کارگاه","خاکبرداری و فونداسیون","اسکلت و سقف‌ها","دیوارچینی و سفت‌کاری","تأسیسات برق و مکانیک","نما و پنجره","نازک‌کاری و کف","آزمایش و تحویل")
     val weights=listOf(8,12,25,15,15,10,12,3)
     val progress=remember{mutableStateMapOf<String,Float>().apply{stages.forEachIndexed{i,n->put(n,prefs.getFloat(scopedKey("est_progress_"+i),0f))}}}
-    fun n(s:String):Double=s.replace(',','.').filter{it.isDigit()||it=='.'}.toDoubleOrNull()?:0.0
-    val landN=n(land);val occ=n(occupancy).coerceIn(0.0,100.0);val floorN=n(floors).toInt().coerceAtLeast(0);val basementN=n(basement).toInt().coerceAtLeast(0)
+    fun n(s:String):Double = SazehbanFormat.parseDecimal(s, 6)?.toDouble()
+        ?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    val landN=n(land).coerceAtMost(1_000_000_000.0)
+    val occ=n(occupancy).coerceIn(0.0,100.0)
+    val floorN=(SazehbanFormat.parseRial(floors) ?: 0L).coerceIn(0L,200L).toInt()
+    val basementN=(SazehbanFormat.parseRial(basement) ?: 0L).coerceIn(0L,50L).toInt()
     val footprint=landN*occ/100.0;val above=footprint*floorN;val below=footprint*basementN;val total=above+below;val wasteN=n(waste).coerceIn(0.0,50.0)/100.0
-    val lines=estItems.map{item->val base=if(item.key=="roof")footprint else total;val qty=ceil(base*n(factors[item.key]?:item.factor.toString())*(1+wasteN)*100)/100;val price=n(prices[item.key]?:"0");Triple(item,qty,price)}
-    val sum=lines.sumOf{(_,q,p)->(q*p).toLong()}
+    val lines=estItems.map{item->
+        val base=if(item.key=="roof")footprint else total
+        val factor=n(factors[item.key]?:item.factor.toString()).coerceAtMost(1_000_000.0)
+        val qty=ceil(base*factor*(1+wasteN)*100)/100
+        val price=(SazehbanFormat.parseRial(prices[item.key]?:"0") ?: 0L).toDouble()
+        Triple(item,qty,price)
+    }
+    val sum=lines.fold(0L){acc,(_,q,p)->
+        runCatching { Math.addExact(acc,BigDecimal.valueOf(q).multiply(BigDecimal.valueOf(p)).setScale(0,RoundingMode.HALF_UP).longValueExact()) }
+            .getOrDefault(Long.MAX_VALUE)
+    }
     val overall=stages.mapIndexed{i,s->(progress[s]?:0f)*weights[i]}.sum()/100f
     fun save(){
         val e=prefs.edit().putString(scopedKey("est_project"),project).putString(scopedKey("est_city"),selectedCity).putString(scopedKey("est_land"),land).putString(scopedKey("est_occ"),occupancy).putString(scopedKey("est_floors"),floors).putString(scopedKey("est_basement"),basement).putString(scopedKey("est_waste"),waste).putString(scopedKey("est_height"),height).putString(scopedKey("est_structure"),structure)
@@ -156,12 +169,12 @@ private fun BuildingEstimatorScreen(projectName:String){
         OutlinedButton(onClick={if(newCity.trim().isNotEmpty()){save();selectedCity=newCity.trim();newCity="";cityMenu=false}},modifier=Modifier.fillMaxWidth()) { Text(tr("استفاده از شهر جدید")) }
         Text(tr("قیمت‌ها و دستمزدهای واردشده برای هر شهر جداگانه ذخیره می‌شوند."),style=MaterialTheme.typography.bodySmall)
         Text(tr("مشخصات زمین و ساختمان"),fontWeight=FontWeight.Bold)
-        OutlinedTextField(land,{land=it},label={Text(tr("مساحت زمین (مترمربع)"))},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(occupancy,{occupancy=it},label={Text(tr("درصد سطح اشغال"))},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(floors,{floors=it},label={Text(tr("تعداد طبقات روی زمین"))},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(basement,{basement=it},label={Text(tr("تعداد زیرزمین"))},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(height,{height=it},label={Text(tr("ارتفاع متوسط هر طبقه (متر)"))},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(waste,{waste=it},label={Text(tr("درصد پرت مصالح"))},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(land,{land=SazehbanFormat.normalizeNumericInput(it)},label={Text(tr("مساحت زمین (مترمربع)"))},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(occupancy,{occupancy=SazehbanFormat.normalizeNumericInput(it)},label={Text(tr("درصد سطح اشغال"))},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(floors,{floors=SazehbanFormat.normalizeNumericInput(it)},label={Text(tr("تعداد طبقات روی زمین"))},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(basement,{basement=SazehbanFormat.normalizeNumericInput(it)},label={Text(tr("تعداد زیرزمین"))},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(height,{height=SazehbanFormat.normalizeNumericInput(it)},label={Text(tr("ارتفاع متوسط هر طبقه (متر)"))},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(waste,{waste=SazehbanFormat.normalizeNumericInput(it)},label={Text(tr("درصد پرت مصالح"))},modifier=Modifier.fillMaxWidth())
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("بتنی","فلزی").forEach{FilterChip(selected=structure==it,onClick={structure=it},label={Text(tr(it))})}}
         Card{Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
             Text(tr("نتیجه زیربنا"),fontWeight=FontWeight.Bold)
@@ -205,12 +218,12 @@ private fun BuildingEstimatorScreen(projectName:String){
         },modifier=Modifier.fillMaxWidth()){Text(tr("به‌روزرسانی خودکار قیمت‌ها")) }
         lines.forEach{(item,qty,price)->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Text(tr(item.title),fontWeight=FontWeight.Bold);Text(tr(item.note),style=MaterialTheme.typography.bodySmall)
-            OutlinedTextField(factors[item.key]?:item.factor.toString(),{factors[item.key]=it},label={Text(tr("ضریب مصرف به ازای هر مترمربع"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
-            OutlinedTextField(prices[item.key]?:"0",{prices[item.key]=it;manualOverrides[item.key]=true},label={Text(tr("قیمت واحد (")+item.unit+") به ریال")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+            OutlinedTextField(factors[item.key]?:item.factor.toString(),{factors[item.key]=SazehbanFormat.normalizeNumericInput(it)},label={Text(tr("ضریب مصرف به ازای هر مترمربع"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+            OutlinedTextField(prices[item.key]?:"0",{prices[item.key]=SazehbanFormat.normalizeNumericInput(it);manualOverrides[item.key]=true},label={Text(tr("قیمت واحد (")+item.unit+") به ریال")},modifier=Modifier.fillMaxWidth(),singleLine=true)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(tr("قیمت‌گذاری دستی"));Switch(checked=manualOverrides[item.key]?:false,onCheckedChange={manualOverrides[item.key]=it;save()})}
             Text(if(manualOverrides[item.key]==true) tr("مبنای قیمت: دستی؛ به‌روزرسانی خودکار این قلم را تغییر نمی‌دهد.") else tr("مبنای قیمت: منبع خودکار؛ در صورت دریافت قیمت جدید جایگزین می‌شود."),style=MaterialTheme.typography.bodySmall)
             Text(tr("مقدار برآوردی: ")+String.format(Locale.US,"%.2f",qty)+" "+item.unit)
-            Text(tr("هزینه: ")+String.format(Locale.US,"%,d",(qty*price).toLong())+" ریال",fontWeight=FontWeight.SemiBold)
+            Text(tr("هزینه: ")+String.format(Locale.US,"%,d",runCatching { BigDecimal.valueOf(qty).multiply(BigDecimal.valueOf(price)).setScale(0,RoundingMode.HALF_UP).longValueExact() }.getOrDefault(Long.MAX_VALUE))+" ریال",fontWeight=FontWeight.SemiBold)
         }}}
         Card{Column(Modifier.padding(12.dp)){Text(tr("جمع اقلام قیمت‌گذاری‌شده"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%,d",sum)+" ریال",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary);Text(tr("اقلام با قیمت صفر در جمع وارد نمی‌شوند."),style=MaterialTheme.typography.bodySmall)}}
         Button(onClick={save();notice="ضرایب و قیمت‌های واردشده ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره ضرایب و قیمت‌ها"))}
