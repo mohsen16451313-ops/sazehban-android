@@ -104,6 +104,28 @@ private fun MediaStudioScreen(projectName: String) {
         status = if (selected == null) "انتخاب فایل صوتی لغو شد." else "فایل صوتی انتخاب شد."
     }
 
+    val saveVideoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("video/mp4")
+    ) { destination ->
+        val source = outputFile
+        if (destination == null) {
+            status = "ذخیره فایل لغو شد."
+        } else if (source == null || !source.exists() || source.length() <= 4096L) {
+            status = "فایل خروجی معتبر برای ذخیره پیدا نشد."
+        } else {
+            val copied = runCatching {
+                context.contentResolver.openOutputStream(destination, "w")?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("فضای ذخیره‌سازی در دسترس نیست.")
+            }
+            status = if (copied.isSuccess) {
+                "ویدئو در محل انتخابی شما ذخیره شد."
+            } else {
+                "ذخیره فایل ناموفق بود: ${copied.exceptionOrNull()?.message ?: "خطای نوشتن"}"
+            }
+        }
+    }
+
     fun createNarrationFile() {
         val text = narration.trim()
         if (text.isBlank()) {
@@ -321,6 +343,16 @@ private fun MediaStudioScreen(projectName: String) {
                     enabled = !exporting && outputFile != null,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("اشتراک‌گذاری فایل MP4") }
+                OutlinedButton(
+                    onClick = {
+                        val projectSlug = projectName.ifBlank { "sazehban" }
+                            .replace(Regex("[^\\p{L}\\p{N}_-]"), "_")
+                            .take(32)
+                        saveVideoLauncher.launch("${projectSlug}_video.mp4")
+                    },
+                    enabled = !exporting && outputFile != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("ذخیره دائمی در حافظه گوشی") }
                 Text(status, style = MaterialTheme.typography.bodySmall)
             }
         }
