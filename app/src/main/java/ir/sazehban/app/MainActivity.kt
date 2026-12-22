@@ -818,7 +818,7 @@ private fun SazehbanApp() {
                                     Text(tr("درباره سازه‌بان"), fontWeight = FontWeight.Bold, color = Navy)
                                     Text(tr("تیم سازنده: گروه فنی و مهندسی رایکا"), color = Ink)
                                     Text(tr("با کمک هوش مصنوعی ChatGPT"), color = Ink)
-                                    Text(tr("نسخه ۰.۷.۰ | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران"), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text(tr("نسخه " + BuildConfig.VERSION_NAME + " | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران"), color = Muted, style = MaterialTheme.typography.bodySmall)
                                     Text(tr("این فرم نمونه است و جایگزین بررسی و تنظیم حقوقی قرارداد متناسب با پروژه، قوانین کار، بیمه و مالیات نیست."), color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -890,7 +890,7 @@ private fun SazehbanApp() {
                     }
                     item {
                         Text(
-                            "نسخه ۰.۷.۰ آزمایشی: اطلاعات این نسخه روی همین گوشی ذخیره می‌شود؛ همگام‌سازی ابری و چندسازمانی هنوز فعال نیست.",
+                            "نسخه " + BuildConfig.VERSION_NAME + " آزمایشی: اطلاعات این نسخه روی همین گوشی ذخیره می‌شود؛ همگام‌سازی ابری و چندسازمانی هنوز فعال نیست.",
                             color = Muted,
                             style = MaterialTheme.typography.bodySmall
                         )
