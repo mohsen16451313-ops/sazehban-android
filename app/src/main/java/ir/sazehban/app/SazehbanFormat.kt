@@ -3,6 +3,9 @@ package ir.sazehban.app
 import java.time.LocalDate
 import java.util.Locale
 object SazehbanFormat {
+ /** Exact legacy unit conversion; throws rather than silently overflowing a stored amount. */
+ fun tomanToRialExact(value: Long): Long = Math.multiplyExact(value, 10L)
+
  fun normalizeDigits(value:String):String=buildString{value.forEach{c->append(when(c){in '۰'..'۹'->('0'.code+c.code-'۰'.code).toChar();in '٠'..'٩'->('0'.code+c.code-'٠'.code).toChar();else->c})}}
  fun groupDigits(value:String):String{val s=normalizeDigits(value).filter{it.isDigit()};return s.reversed().chunked(3).joinToString(",").reversed()}
  fun parseRial(value:String):Long? {
