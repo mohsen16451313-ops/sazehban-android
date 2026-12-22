@@ -100,9 +100,11 @@ object AiProviderRouter {
                 if (request.requiresHumanApproval && !request.humanApproved) {
                     add("این عملیات تا ثبت تأیید انسانی قابل اجرا نیست.")
                 }
-                if (request.maxEstimatedCostMicros != null && providers.any {
-                        it.enabled && request.capability in it.capabilities &&
-                            it.estimatedCostMicros == null || it.estimatedCostMicros > request.maxEstimatedCostMicros
+                val maximumCost = request.maxEstimatedCostMicros
+                if (maximumCost != null && providers.any { provider ->
+                        val estimated = provider.estimatedCostMicros
+                        provider.enabled && request.capability in provider.capabilities &&
+                            (estimated == null || estimated > maximumCost)
                     }) add("هزینه تخمینی موتورهای سازگار از سقف بیشتر است یا برآورد معتبر هزینه برای کنترل سقف موجود نیست.")
             }.ifEmpty { listOf("هیچ ارائه‌دهنده‌ای با سیاست درخواست سازگار نیست.") }
             return AiRouteDecision.Rejected(reasons.distinct())
