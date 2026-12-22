@@ -506,12 +506,12 @@ private fun ProjectDocumentsScreen(project: String) {
                                 OutlinedButton(onClick = {
                                     pendingExportText = doc.extractedText
                                     pendingExportName = safeFileName(doc.name.substringBeforeLast('.', doc.name))
-                                    txtExportLauncher.launch("${pendingExportName}.txt")
+                                    exportTxtLauncher.launch("${pendingExportName}.txt")
                                 }, modifier = Modifier.weight(1f)) { Text("خروجی TXT") }
                                 OutlinedButton(onClick = {
                                     pendingExportText = doc.extractedText
                                     pendingExportName = safeFileName(doc.name.substringBeforeLast('.', doc.name))
-                                    csvExportLauncher.launch("${pendingExportName}.csv")
+                                    exportCsvLauncher.launch("${pendingExportName}.csv")
                                 }, modifier = Modifier.weight(1f)) { Text("خروجی CSV") }
                             }
                         }
