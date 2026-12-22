@@ -43,9 +43,7 @@ private fun purchaseProjectId(name: String): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(name.trim().lowercase(Locale.ROOT).toByteArray())
     return bytes.take(16).joinToString("") { "%02x".format(it) }
 }
-private fun purchaseDate(s: String): Long? = runCatching {
-    LocalDate.parse(s.trim(), DateTimeFormatter.ISO_LOCAL_DATE).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-}.getOrNull()
+private fun purchaseDate(s: String): Long? = SazehbanFormat.parseDateInputToEpochMillis(s)
 private fun purchaseNumericInput(input: String): String {
     // Normalize Persian/Arabic digits and grouping separators without inserting
     // separators while typing. Keep invalid decimals visible so parsers reject them.
@@ -157,7 +155,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var notes by remember { mutableStateOf("") }
     var method by remember { mutableStateOf("TRANSFER") }
     var initialPaid by remember { mutableStateOf("0") }
-    var paidDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var paidDate by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
     var attachment by remember { mutableStateOf<String?>(null) }
     var attachmentName by remember { mutableStateOf("") }
     var receiptAttachment by remember { mutableStateOf<String?>(null) }
@@ -365,8 +363,8 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 OutlinedTextField(vendor, { vendor = it }, label = { Text(tr("نام فروشگاه / تأمین‌کننده", "اسم المتجر / المورد", "Store / supplier")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(section, { section = it }, label = { Text(tr("بخش پروژه", "قسم المشروع", "Project section")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(invoiceNo, { invoiceNo = it }, label = { Text(tr("شماره فاکتور", "رقم الفاتورة", "Invoice number")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(invoiceDate, { invoiceDate = it }, label = { Text(tr("تاریخ فاکتور شمسی YYYY/MM/DD", "تاريخ الفاتورة YYYY-MM-DD", "Invoice date YYYY-MM-DD")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(dueDate, { dueDate = it }, label = { Text(tr("تاریخ سررسید", "تاريخ الاستحقاق", "Due date")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(invoiceDate, { invoiceDate = it }, label = { Text(tr("تاریخ فاکتور شمسی YYYY/MM/DD", "تاريخ الفاتورة YYYY/MM/DD", "Invoice date YYYY/MM/DD")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(dueDate, { dueDate = it }, label = { Text(tr("تاریخ سررسید شمسی YYYY/MM/DD", "تاريخ الاستحقاق", "Due date YYYY/MM/DD")) }, modifier = Modifier.fillMaxWidth())
                 Text(tr("ریز اقلام فاکتور", "تفاصيل بنود الفاتورة", "Invoice line items"), style = MaterialTheme.typography.titleSmall)
                 lineDrafts.forEachIndexed { index, line ->
                     Card {
@@ -494,7 +492,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                 message = tr("خرید ثبت اولیه شد و برای بررسی حسابدار/مدیر در همین دستگاه نگهداری می‌شود؛ هنوز هزینه قطعی یا پرداخت تأییدشده نیست.",
                                     "تم تسجيل الشراء مبدئياً وحفظه على هذا الجهاز لمراجعة المحاسب/المدير؛ لم يصبح مصروفاً نهائياً أو دفعة معتمدة.",
                                     "Purchase submitted locally for accountant/manager review; it is not yet a final expense or approved payment.")
-                                vendor = ""; invoiceNo = ""; lineDrafts = listOf(PurchaseLineDraft()); discount = "0"; tax = "0"; terms = ""; notes = ""; initialPaid = "0"; attachment = null; attachmentName = ""; receiptAttachment = null; receiptAttachmentName = ""; voiceTranscript = ""; installmentDrafts = listOf(PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(30).toString()))
+                                vendor = ""; invoiceNo = ""; lineDrafts = listOf(PurchaseLineDraft()); discount = "0"; tax = "0"; terms = ""; notes = ""; initialPaid = "0"; attachment = null; attachmentName = ""; receiptAttachment = null; receiptAttachmentName = ""; voiceTranscript = ""; installmentDrafts = listOf(PurchaseInstallmentDraft(dueDate = SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000)))
                                 refresh()
                             } else message = tr("ثبت ناموفق: ", "فشل التسجيل: ", "Save failed: ") + (saved.exceptionOrNull()?.message ?: "")
                         }
@@ -575,7 +573,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         Text(purchaseMoney(p.amountMinor, p.currency) + " • " + SazehbanFormat.formatEpochMillisJalali(p.paidAt) + " • " + p.paymentMethod + (p.referenceNumber?.let { " • " + it } ?: ""))
                     }
                     OutlinedTextField(nextPayment, { nextPayment = purchaseMoneyInput(it, inv.currency) }, label = { Text(tr("مبلغ پرداخت جدید", "مبلغ الدفعة الجديدة", "New payment amount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ واقعی پرداخت", "تاريخ الدفع الفعلي", "Actual payment date")) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ واقعی پرداخت شمسی YYYY/MM/DD", "تاريخ الدفع الفعلي", "Actual payment date")) }, modifier = Modifier.fillMaxWidth())
                     var paymentMethodExpanded by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(expanded = paymentMethodExpanded, onExpandedChange = { paymentMethodExpanded = it }) {
                         OutlinedTextField(nextPaymentMethod, {}, readOnly = true, label = { Text(tr("روش این پرداخت", "طريقة هذه الدفعة", "Method for this payment")) }, modifier = Modifier.menuAnchor().fillMaxWidth())
