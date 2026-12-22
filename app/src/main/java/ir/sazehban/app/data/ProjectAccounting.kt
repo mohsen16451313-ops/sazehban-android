@@ -42,9 +42,6 @@ object AccountingNumber {
         }
     }.filterNot { it.isWhitespace() }.joinToString("")
 
-    private fun validGroupedInteger(value: String): Boolean =
-        value.matches(Regex("[0-9]{1,3}(?:[,،٬][0-9]{3})+"))
-
     private fun canonical(value: String): String =
         value.filterNot { it == ',' || it == '،' || it == '٬' }
 
@@ -53,7 +50,7 @@ object AccountingNumber {
         val normalized = normalize(input)
         val integer = "(?:[0-9]+|[0-9]{1,3}(?:[,،٬][0-9]{3})+)"
         val pattern = if (currency == AccountingCurrency.USD)
-            Regex("$integer(?:\\\\.[0-9]{1,2})?")
+            Regex("$integer(?:\\.[0-9]{1,2})?")
         else Regex(integer)
         require(pattern.matches(normalized)) { "مبلغ نامعتبر است." }
         val value = java.math.BigDecimal(canonical(normalized))
@@ -65,7 +62,7 @@ object AccountingNumber {
     fun parseQuantityMilli(input: String): Long? = runCatching {
         val normalized = normalize(input)
         val integer = "(?:[0-9]+|[0-9]{1,3}(?:[,،٬][0-9]{3})+)"
-        require(normalized.matches(Regex("$integer(?:\\\\.[0-9]{1,3})?")))
+        require(normalized.matches(Regex("$integer(?:\\.[0-9]{1,3})?")))
         val value = java.math.BigDecimal(canonical(normalized))
         require(value.signum() > 0)
         value.movePointRight(3).longValueExact()
