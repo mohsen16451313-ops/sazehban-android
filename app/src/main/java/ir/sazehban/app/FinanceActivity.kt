@@ -141,9 +141,9 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     if (!prefs.getBoolean(rialMigrationKey, false)) {
         val converted = runCatching {
             Triple(
-                contracts.map { it.copy(total = Math.multiplyExact(it.total, 10L)) },
-                payments.map { it.copy(amount = Math.multiplyExact(it.amount, 10L)) },
-                expenses.map { it.copy(amount = Math.multiplyExact(it.amount, 10L)) }
+                contracts.map { it.copy(total = SazehbanFormat.tomanToRialExact(it.total)) },
+                payments.map { it.copy(amount = SazehbanFormat.tomanToRialExact(it.amount)) },
+                expenses.map { it.copy(amount = SazehbanFormat.tomanToRialExact(it.amount)) }
             )
         }.getOrNull()
         if (converted != null) {
