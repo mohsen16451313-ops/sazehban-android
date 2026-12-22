@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanningOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import org.json.JSONArray
 import org.json.JSONObject
@@ -124,10 +124,10 @@ private fun ProjectDocumentsScreen(project: String) {
     }
 
     val scannerOptions = remember {
-        GmsDocumentScanningOptions.Builder()
+        GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
             .setPageLimit(50)
-            .setResultFormats(GmsDocumentScanningOptions.RESULT_FORMAT_PDF, GmsDocumentScanningOptions.RESULT_FORMAT_JPEG)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF, GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
             .build()
     }
     val scanner = remember { GmsDocumentScanning.getClient(scannerOptions) }
