@@ -325,6 +325,10 @@ interface FinanceDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertExpense(item: FinanceExpenseEntity)
 
+    /** Idempotent import path for legacy local expenses; never overwrite a reviewed row. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertExpenseIfAbsent(item: FinanceExpenseEntity): Long
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun appendApproval(item: FinanceApprovalEntity)
 
