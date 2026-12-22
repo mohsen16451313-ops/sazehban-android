@@ -50,13 +50,13 @@ import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
-private val Navy = Color(0xFF071D35)
-private val NavySoft = Color(0xFF123653)
-private val Teal = Color(0xFF0E9C91)
+private val Navy = Color(0xFF30284A)
+private val NavySoft = Color(0xFF51466F)
+private val Teal = Color(0xFF7565B2)
 private val Gold = Color(0xFFF2B84B)
-private val Canvas = Color(0xFFF3F6FA)
-private val Ink = Color(0xFF17283B)
-private val Muted = Color(0xFF718096)
+private val Canvas = Color(0xFFF7F5FB)
+private val Ink = Color(0xFF29243A)
+private val Muted = Color(0xFF746E82)
 
 private data class Expense(val title: String, val amount: Long, val project: String, val recordedBy: String = "")
 
@@ -155,7 +155,7 @@ class MainActivity : ComponentActivity() {
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "sazehban_daily_backup", ExistingPeriodicWorkPolicy.KEEP, backupRequest
         )
-        setContent { SazehbanApp() }
+        setContent { SazehbanTheme { SazehbanApp() } }
     }
 }
 
@@ -536,7 +536,7 @@ private fun SazehbanApp() {
                     item {
                         Column(
                             modifier = Modifier.fillMaxWidth()
-                                .background(Brush.linearGradient(listOf(Color(0xFF08243F), Color(0xFF14556A), Color(0xFF0C827C))), RoundedCornerShape(26.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFF31264D), Color(0xFF6653A6), Color(0xFF9385C7))), RoundedCornerShape(26.dp))
                                 .padding(20.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
