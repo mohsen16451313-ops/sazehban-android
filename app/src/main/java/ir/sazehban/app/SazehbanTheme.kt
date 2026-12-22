@@ -1,12 +1,12 @@
 package ir.sazehban.app
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Shapes
-import androidx.compose.ui.unit.dp
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 private val SazehbanShapes = Shapes(
     small = RoundedCornerShape(12.dp),
@@ -14,32 +14,32 @@ private val SazehbanShapes = Shapes(
     large = RoundedCornerShape(24.dp)
 )
 
+// Calm, high-contrast palette: deep teal/navy with restrained warm accent.
 private val SazehbanPalette = lightColorScheme(
-    primary = Color(0xFF6653A6),
+    primary = Color(0xFF145B62),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFEAE3FA),
-    onPrimaryContainer = Color(0xFF24164C),
-    secondary = Color(0xFF8274B8),
+    primaryContainer = Color(0xFFD8EEEC),
+    onPrimaryContainer = Color(0xFF083B40),
+    secondary = Color(0xFF526879),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFF0EBFA),
-    onSecondaryContainer = Color(0xFF30264F),
-    tertiary = Color(0xFF398A83),
+    secondaryContainer = Color(0xFFE5EDF2),
+    onSecondaryContainer = Color(0xFF233744),
+    tertiary = Color(0xFF9A7138),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFD8F1ED),
-    onTertiaryContainer = Color(0xFF103D39),
-    background = Color(0xFFF7F5FB),
-    onBackground = Color(0xFF242235),
-    surface = Color(0xFFFFFEFF),
-    onSurface = Color(0xFF242235),
-    surfaceVariant = Color(0xFFF0EDF6),
-    onSurfaceVariant = Color(0xFF625D70),
-    outline = Color(0xFFD5CFE2),
-    outlineVariant = Color(0xFFE8E3EF),
-    error = Color(0xFFB3261E),
+    tertiaryContainer = Color(0xFFF4E8D2),
+    onTertiaryContainer = Color(0xFF4B3516),
+    background = Color(0xFFF4F7F7),
+    onBackground = Color(0xFF182A2D),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF182A2D),
+    surfaceVariant = Color(0xFFEAF0F0),
+    onSurfaceVariant = Color(0xFF536568),
+    outline = Color(0xFFBAC9C9),
+    outlineVariant = Color(0xFFDCE5E4),
+    error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF)
 )
 
-/** Shared, calm lavender theme for all Sazehban Compose screens. */
 @Composable
 fun SazehbanTheme(content: @Composable () -> Unit) {
     MaterialTheme(
