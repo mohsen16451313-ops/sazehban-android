@@ -640,8 +640,8 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                     val methodLabel = when(e.paymentMethod) { "CASH" -> "نقدی"; "CARD_TO_CARD" -> "کارت‌به‌کارت"; "BANK_TRANSFER" -> "واریز بانکی"; "CHEQUE" -> "چکی"; "CREDIT" -> "نسیه"; "INSTALLMENT" -> "اقساطی"; else -> "تعیین‌نشده" }
                     Text("روش پرداخت: $methodLabel | پرداخت‌شده: ${financeMoney(e.paidAmount)} ریال | مانده: ${financeMoney((e.amount-e.paidAmount).coerceAtLeast(0L))} ریال")
                     if(e.paymentTerms.isNotBlank()) Text("شرایط: ${e.paymentTerms}")
-                    if(e.dueDate!=null) Text("سررسید: ${SazehbanFormat.formatJalaliDate(e.dueDate)}")
-                    if(!e.chequeNumber.isNullOrBlank()) Text("چک: ${e.chequeNumber} | سررسید: ${e.chequeDueDate?.let { SazehbanFormat.formatJalaliDate(it) } ?: "ثبت نشده"}")
+                    if(e.dueDate!=null) Text("سررسید: ${SazehbanFormat.formatEpochMillisJalali(e.dueDate)}")
+                    if(!e.chequeNumber.isNullOrBlank()) Text("چک: ${e.chequeNumber} | سررسید: ${e.chequeDueDate?.let { SazehbanFormat.formatEpochMillisJalali(it) } ?: "ثبت نشده"}")
                     Text(tr("وضعیت: ")+e.status)
                     Text(tr("تأیید یا رد نهایی این درخواست فقط پس از احراز هویت حسابدار و مدیر در سرور امکان‌پذیر است."),style=MaterialTheme.typography.bodySmall)
                     TextButton(onClick={notice="حذف درخواست هزینه از رابط محلی غیرفعال است؛ سوابق باید با مجوز و ردپای ممیزی اصلاح شوند."},enabled=false){Text(tr("حذف قفل است"))}
