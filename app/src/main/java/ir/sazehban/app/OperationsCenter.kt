@@ -30,7 +30,8 @@ import androidx.work.WorkManager
 private data class OpsProject(val id: Long, val name: String, val address: String, val budget: Long)
 private data class OpsEmployee(
     val id: Long, val name: String, val phone: String, val role: String, val project: String,
-    val payType: String, val basePay: Long, val expectedDays: Int, val dailyHours: Int, val overtimeFactor: Double
+    val payType: String, val basePay: Long, val expectedDays: Int, val dailyHours: Int, val overtimeFactor: Double,
+    val teamMemberId: String? = null, val active: Boolean = true
 )
 private data class OpsAttendance(val employeeId: Long, val employeeName: String, val date: String, val inAt: Long, val outAt: Long)
 private data class OpsCheck(val id: Long, val number: String, val bank: String, val amount: Long, val dueDate: String, val kind: String, val party: String, val settled: Boolean)
@@ -39,6 +40,11 @@ private fun opsScopedKey(base: String, project: String): String {
     val encoded = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
     return "${base}_project_$encoded"
 }
+private fun opsTeamEmployeeId(teamId:String):Long {
+    val raw=java.util.UUID.nameUUIDFromBytes(teamId.toByteArray(Charsets.UTF_8)).mostSignificantBits and Long.MAX_VALUE
+    return if(raw==0L) 1L else raw
+}
+
 
 
 private fun opsFormatInput(input: String): String =
@@ -107,8 +113,31 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
     val projects = remember { mutableStateListOf<OpsProject>().apply {
         try { val a=JSONArray(prefs.getString("ops_projects","[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsProject(o.optLong("id"),o.optString("name"),o.optString("address"),o.optLong("budget")))}} catch(_:Exception){clear()}
     } }
-    val employees = remember { mutableStateListOf<OpsEmployee>().apply {
-        try { val a=JSONArray(prefs.getString(opsScopedKey("ops_employees", activeProject), if (legacyOwner == activeProject) prefs.getString("ops_employees", "[]") else "[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsEmployee(o.optLong("id"),o.optString("name"),o.optString("phone"),o.optString("role"),o.optString("project"),o.optString("payType","ماهانه"),o.optLong("basePay"),o.optInt("expectedDays",26),o.optInt("dailyHours",8),o.optDouble("overtimeFactor",1.4)))}} catch(_:Exception){clear()}
+    val employees = remember(activeProject) { mutableStateListOf<OpsEmployee>().apply {
+        try {
+            val a=JSONArray(prefs.getString(opsScopedKey("ops_employees", activeProject), if (legacyOwner == activeProject) prefs.getString("ops_employees", "[]") else "[]") ?: "[]")
+            for(i in 0 until a.length()) {
+                val o=a.getJSONObject(i)
+                add(OpsEmployee(o.optLong("id"),o.optString("name"),o.optString("phone"),o.optString("role"),o.optString("project"),o.optString("payType","ماهانه"),o.optLong("basePay"),o.optInt("expectedDays",26),o.optInt("dailyHours",8),o.optDouble("overtimeFactor",1.4),o.optString("teamMemberId").takeIf{it.isNotBlank()},o.optBoolean("active",true)))
+            }
+        } catch(_:Exception) { clear() }
+        // Import employees previously registered in the project-team screen.
+        try {
+            val team=JSONArray(prefs.getString(opsScopedKey("team_members",activeProject),"[]")?:"[]")
+            for(i in 0 until team.length()) {
+                val row=team.optJSONObject(i)?:continue
+                val teamId=row.optString("id").takeIf{it.isNotBlank()}?:continue
+                val stableId=opsTeamEmployeeId(teamId)
+                val existing=indexOfFirst{it.teamMemberId==teamId || it.id==stableId}
+                val item=if(existing>=0) {
+                    val old=this[existing]
+                    old.copy(name=row.optString("name",old.name),phone=row.optString("phone",old.phone),role=row.optString("role",old.role),project=activeProject,teamMemberId=teamId,active=row.optBoolean("active",true))
+                } else {
+                    OpsEmployee(stableId,row.optString("name"),row.optString("phone"),row.optString("role"),activeProject,"ماهانه",0L,26,8,1.4,teamId,row.optBoolean("active",true))
+                }
+                if(existing>=0) this[existing]=item else add(item)
+            }
+        } catch(_:Exception) { }
     } }
     val attendance = remember { mutableStateListOf<OpsAttendance>().apply {
         try { val a=JSONArray(prefs.getString(opsScopedKey("ops_attendance", activeProject), if (legacyOwner == activeProject) prefs.getString("ops_attendance", "[]") else "[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsAttendance(o.optLong("employeeId"),o.optString("employeeName"),o.optString("date"),o.optLong("inAt"),o.optLong("outAt")))}} catch(_:Exception){clear()}
@@ -117,7 +146,35 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
         try { val a=JSONArray(prefs.getString(opsScopedKey("ops_checks", activeProject), if (legacyOwner == activeProject) prefs.getString("ops_checks", "[]") else "[]") ?: "[]"); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(OpsCheck(o.optLong("id"),o.optString("number"),o.optString("bank"),o.optLong("amount"),o.optString("dueDate"),o.optString("kind"),o.optString("party"),o.optBoolean("settled")))}} catch(_:Exception){clear()}
     } }
     fun saveProjects(){val a=JSONArray();projects.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("address",it.address).put("budget",it.budget))};prefs.edit().putString("ops_projects",a.toString()).apply()}
-    fun saveEmployees(){val a=JSONArray();employees.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("phone",it.phone).put("role",it.role).put("project",it.project).put("payType",it.payType).put("basePay",it.basePay).put("expectedDays",it.expectedDays).put("dailyHours",it.dailyHours).put("overtimeFactor",it.overtimeFactor))};prefs.edit().putString(opsScopedKey("ops_employees", activeProject),a.toString()).apply()}
+    fun saveEmployees(){
+        for(i in employees.indices) {
+            if(employees[i].teamMemberId.isNullOrBlank()) employees[i]=employees[i].copy(teamMemberId=java.util.UUID.randomUUID().toString())
+        }
+        val a=JSONArray()
+        employees.forEach{e->a.put(JSONObject().put("id",e.id).put("name",e.name).put("phone",e.phone).put("role",e.role).put("project",e.project).put("payType",e.payType).put("basePay",e.basePay).put("expectedDays",e.expectedDays).put("dailyHours",e.dailyHours).put("overtimeFactor",e.overtimeFactor).put("teamMemberId",e.teamMemberId).put("active",e.active))}
+        val opsKey=opsScopedKey("ops_employees",activeProject)
+        if(!prefs.edit().putString(opsKey,a.toString()).commit()) return
+        // Mirror the same identities into the access/team directory without overwriting existing permissions.
+        val teamKey=opsScopedKey("team_members",activeProject)
+        val team=runCatching{JSONArray(prefs.getString(teamKey,"[]")?:"[]")}.getOrElse{JSONArray()}
+        val activeTeamIds=employees.mapNotNull{it.teamMemberId}.toSet()
+        employees.forEach { e ->
+            val teamId=e.teamMemberId ?: return@forEach
+            var index=-1
+            for(i in 0 until team.length()) if(team.optJSONObject(i)?.optString("id")==teamId){index=i;break}
+            val row=if(index>=0) team.optJSONObject(index)!! else JSONObject()
+            row.put("id",teamId).put("name",e.name).put("phone",e.phone).put("role",e.role)
+                .put("active",e.active).put("opsEmployeeId",e.id)
+            if(index<0) row.put("department","کارگاه و اجرا").put("permissions",JSONArray().put("مشاهده پروژه")).put("testRecord",false)
+            if(index>=0) team.put(index,row) else team.put(row)
+        }
+        for(i in 0 until team.length()) {
+            val row=team.optJSONObject(i)?:continue
+            val id=row.optString("id")
+            if(id.isNotBlank() && row.has("opsEmployeeId") && id !in activeTeamIds) row.put("active",false)
+        }
+        prefs.edit().putString(teamKey,team.toString()).commit()
+    }
     fun saveAttendance(){val a=JSONArray();attendance.forEach{a.put(JSONObject().put("employeeId",it.employeeId).put("employeeName",it.employeeName).put("date",it.date).put("inAt",it.inAt).put("outAt",it.outAt))};prefs.edit().putString(opsScopedKey("ops_attendance", activeProject),a.toString()).apply()}
     fun saveChecks(){val a=JSONArray();checks.forEach{a.put(JSONObject().put("id",it.id).put("number",it.number).put("bank",it.bank).put("amount",it.amount).put("dueDate",it.dueDate).put("kind",it.kind).put("party",it.party).put("settled",it.settled))};prefs.edit().putString(opsScopedKey("ops_checks", activeProject),a.toString()).apply()}
 
@@ -187,8 +244,9 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                     if(eName.isBlank()||wage==null||wage<=0L||days==null||days !in 1L..31L||hours==null||hours !in 1L..24L||factor==null||factor !in 1.0..10.0) {
                         notice="نام، مبلغ معتبر، روز کاری ۱ تا ۳۱، ساعت روزانه ۱ تا ۲۴ و ضریب ۱ تا ۱۰ را دقیق وارد کنید."
                     } else {
-                        val item=OpsEmployee(editingEmployeeId ?: System.currentTimeMillis(),eName.trim(),ePhone.trim(),eRole.trim(),activeProject,payType,wage,days.toInt(),hours.toInt(),factor)
                         val existingIndex=employees.indexOfFirst{it.id==editingEmployeeId}
+                        val previous=if(existingIndex>=0) employees[existingIndex] else null
+                        val item=OpsEmployee(editingEmployeeId ?: System.currentTimeMillis(),eName.trim(),ePhone.trim(),eRole.trim(),activeProject,payType,wage,days.toInt(),hours.toInt(),factor,previous?.teamMemberId,previous?.active?:true)
                         if(existingIndex>=0) employees[existingIndex]=item else employees.add(item)
                         saveEmployees()
                         editingEmployeeId=null;eName="";ePhone="";eRole="";eProject="";basePay="";expectedDays="26";dailyHours="8";overtimeFactor="1.4"
@@ -197,10 +255,14 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 },modifier=Modifier.fillMaxWidth()){Text(if(editingEmployeeId==null)tr("ذخیره کارمند") else tr("ذخیره ویرایش کارمند"))}
                 Text(tr("کارمندان: ")+employees.size,fontWeight=FontWeight.Bold)
                 filteredEmployees.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){
-                    Text(e.name,fontWeight=FontWeight.Bold);Text(e.role+" | "+e.project);Text(tr(e.payType)+": "+opsFormat(e.basePay)+" ریال");Text(tr("تماس: ")+e.phone)
+                    Text(e.name,fontWeight=FontWeight.Bold);Text(e.role+" | "+e.project);Text(tr(e.payType)+": "+opsFormat(e.basePay)+" ریال")
+                    Text(if(e.active) "وضعیت: فعال" else "وضعیت: غیرفعال",color=if(e.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    if(e.basePay<=0L) Text("مبنای حقوق هنوز ثبت نشده است؛ برای محاسبه حقوق، کارمند را ویرایش و مبلغ قرارداد را وارد کنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
+                    Text(tr("تماس: ")+e.phone)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        TextButton(onClick={editingEmployeeId=e.id;eName=e.name;ePhone=e.phone;eRole=e.role;eProject=activeProject;payType=e.payType;basePay=e.basePay.toString();expectedDays=e.expectedDays.toString();dailyHours=e.dailyHours.toString();overtimeFactor=e.overtimeFactor.toString();notice="اطلاعات کارمند برای ویرایش بارگذاری شد."}){Text(tr("ویرایش"))}
-                        TextButton(onClick={employees.remove(e);saveEmployees();if(editingEmployeeId==e.id)editingEmployeeId=null;notice="کارمند حذف شد."}){Text(tr("حذف کارمند"))}
+                        TextButton(onClick={editingEmployeeId=e.id;eName=e.name;ePhone=e.phone;eRole=e.role;eProject=activeProject;payType=e.payType;basePay=if(e.basePay>0L)e.basePay.toString() else "";expectedDays=e.expectedDays.toString();dailyHours=e.dailyHours.toString();overtimeFactor=e.overtimeFactor.toString();notice="اطلاعات کارمند برای ویرایش بارگذاری شد."}){Text(tr("ویرایش"))}
+                        TextButton(onClick={val index=employees.indexOfFirst{it.id==e.id};if(index>=0){employees[index]=e.copy(active=!e.active);saveEmployees();notice=if(e.active)"کارمند غیرفعال شد؛ سوابق حفظ شدند." else "کارمند فعال شد."}}){Text(if(e.active)tr("غیرفعال‌سازی") else tr("فعال‌سازی"))}
+                        TextButton(onClick={employees.remove(e);saveEmployees();if(editingEmployeeId==e.id)editingEmployeeId=null;notice="کارمند از فهرست فعال خارج شد؛ سوابق حفظ شدند."}){Text(tr("حذف از فهرست فعال"))}
                     }
                 }}}
             }
@@ -210,7 +272,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 OutlinedTextField(attendanceName,{attendanceName=it},label={Text(tr("نام دقیق کارمند"))},modifier=Modifier.fillMaxWidth())
                 Text(tr("تاریخ امروز: ")+today)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    Button(onClick={val e=employees.firstOrNull{it.name.equals(attendanceName.trim(),true)};if(e==null)notice="کارمند پیدا نشد." else if(attendance.any{it.employeeId==e.id&&it.date==today})notice="ورود امروز قبلاً ثبت شده." else{attendance.add(OpsAttendance(e.id,e.name,today,System.currentTimeMillis(),0L));saveAttendance();notice="ورود ثبت شد."}},modifier=Modifier.weight(1f)){Text(tr("ثبت ورود"))}
+                    Button(onClick={val e=employees.firstOrNull{it.active && it.name.equals(attendanceName.trim(),true)};if(e==null)notice="کارمند پیدا نشد." else if(attendance.any{it.employeeId==e.id&&it.date==today})notice="ورود امروز قبلاً ثبت شده." else{attendance.add(OpsAttendance(e.id,e.name,today,System.currentTimeMillis(),0L));saveAttendance();notice="ورود ثبت شد."}},modifier=Modifier.weight(1f)){Text(tr("ثبت ورود"))}
                     Button(onClick={val e=employees.firstOrNull{it.name.equals(attendanceName.trim(),true)};val i=attendance.indexOfLast{it.employeeId==e?.id&&it.date==today&&it.outAt==0L};if(i<0)notice="ورود باز پیدا نشد." else{attendance[i]=attendance[i].copy(outAt=System.currentTimeMillis());saveAttendance();notice="خروج ثبت شد."}},modifier=Modifier.weight(1f)){Text(tr("ثبت خروج"))}
                 }
                 Text(tr("سوابق حضور و غیاب"),fontWeight=FontWeight.Bold)
