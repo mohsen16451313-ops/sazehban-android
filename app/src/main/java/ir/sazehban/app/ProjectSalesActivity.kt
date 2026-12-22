@@ -54,7 +54,7 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
     var total by remember { mutableStateOf("") }
     var downPayment by remember { mutableStateOf("0") }
     var contractDate by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
-    var dueDate by remember { mutableStateOf("") }
+    var installmentPlan by remember { mutableStateOf("") }
     var saleType by remember { mutableStateOf("CASH") }
     var saleNotes by remember { mutableStateOf("") }
 
@@ -151,7 +151,7 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
         OutlinedTextField(contractDate, { contractDate = it }, label = { Text("تاریخ قرارداد شمسی") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(total, { total = it }, label = { Text("مبلغ کل قرارداد (ریال)") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(downPayment, { downPayment = it }, label = { Text("پیش‌پرداخت (ریال)") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(dueDate, { dueDate = it }, label = { Text("سررسید مانده / قسط اول (شمسی)") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(installmentPlan, { installmentPlan = it }, label = { Text("برنامه اقساط؛ هر خط: مبلغ ریال | تاریخ شمسی") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = saleType == "CASH", onClick = { saleType = "CASH" }, label = { Text("نقدی") })
             FilterChip(selected = saleType == "INSTALLMENT", onClick = { saleType = "INSTALLMENT" }, label = { Text("اقساطی") })
@@ -169,13 +169,11 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                         val down = SazehbanFormat.parseRial(downPayment) ?: error("پیش‌پرداخت نامعتبر است.")
                         require(buyerName.isNotBlank() && number.isNotBlank()) { "نام خریدار و شماره قرارداد الزامی است." }
                         require(amount > 0L && down in 0..amount) { "مبلغ قرارداد یا پیش‌پرداخت نامعتبر است." }
+                        if (saleType == "CASH") require(down == amount) { "در فروش نقدی، مبلغ پیش‌پرداخت باید برابر کل قرارداد باشد." }
                         require(selectedUnitId.isNotBlank()) { "واحد مورد معامله را انتخاب کنید." }
                         val contractEpoch = SazehbanFormat.parseDateInputToEpochMillis(contractDate)
                             ?: error("تاریخ قرارداد شمسی معتبر نیست.")
                         val outstanding = amount - down
-                        require(withContext(Dispatchers.IO) {
-                            salesDao.duplicateContractCount(org, projectId, number)
-                        } == 0) { "شماره قرارداد قبلاً در این پروژه ثبت شده است." }
                         val now = System.currentTimeMillis()
                         val saleId = UUID.randomUUID().toString()
                         val sale = UnitSaleEntity(
@@ -187,18 +185,36 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                             status = if (outstanding == 0L) "PAID" else "ACTIVE",
                             notes = saleNotes.trim(), createdAt = now, updatedAt = now
                         )
-                        val dueEpoch = dueDate.trim().takeIf { it.isNotBlank() }?.let {
-                            SazehbanFormat.parseDateInputToEpochMillis(it) ?: error("سررسید واردشده معتبر نیست.")
+                        val installmentRows = if (outstanding == 0L) emptyList() else {
+                            require(saleType == "INSTALLMENT") { "برای مانده قرارداد، نوع فروش اقساطی را انتخاب کنید." }
+                            val parsed = installmentPlan.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.map { line ->
+                                val parts = line.split("|", limit = 2)
+                                require(parts.size == 2) { "هر قسط را در یک خط با قالب مبلغ | تاریخ شمسی وارد کنید." }
+                                val installmentAmount = SazehbanFormat.parseRial(parts[0].trim())
+                                    ?: error("مبلغ یکی از اقساط نامعتبر است.")
+                                val installmentDate = SazehbanFormat.parseDateInputToEpochMillis(parts[1].trim())
+                                    ?: error("تاریخ یکی از اقساط معتبر نیست.")
+                                require(installmentAmount > 0L) { "مبلغ هر قسط باید مثبت باشد." }
+                                installmentAmount to installmentDate
+                            }.toList()
+                            require(parsed.isNotEmpty()) { "برنامه اقساط را وارد کنید." }
+                            require(parsed.sumOf { it.first } == outstanding) {
+                                "جمع اقساط باید دقیقاً برابر مانده قرارداد پس از پیش‌پرداخت باشد."
+                            }
+                            parsed.map { (installmentAmount, installmentDate) ->
+                                UnitSaleInstallmentEntity(
+                                    id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
+                                    saleId = saleId, amountMinor = installmentAmount, currency = "IRR",
+                                    dueDate = installmentDate, createdAt = now, updatedAt = now
+                                )
+                            }
                         }
                         db.withTransaction {
-                            salesDao.insertSale(sale)
-                            if (outstanding > 0L) {
-                                salesDao.insertInstallments(listOf(UnitSaleInstallmentEntity(
-                                    id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
-                                    saleId = saleId, amountMinor = outstanding, currency = "IRR",
-                                    dueDate = dueEpoch, createdAt = now, updatedAt = now
-                                )))
+                            require(salesDao.duplicateContractCount(org, projectId, number) == 0) {
+                                "شماره قرارداد قبلاً در این پروژه ثبت شده است."
                             }
+                            salesDao.insertSale(sale)
+                            if (installmentRows.isNotEmpty()) salesDao.insertInstallments(installmentRows)
                             if (down > 0L) {
                                 salesDao.insertPayment(UnitSalePaymentEntity(
                                     id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
