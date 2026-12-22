@@ -134,6 +134,9 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     fun saveExpenses(){val a=JSONArray();expenses.forEach{a.put(JSONObject().put("id",it.id).put("title",it.title).put("amount",it.amount).put("employee",it.employee).put("note",it.note).put("status",it.status).put("accountant",it.accountant).put("manager",it.manager).put("date",it.date))};prefs.edit().putString(financeKey("fin_expenses",project),a.toString()).apply()}
 
     // One-time compatibility conversion: legacy entries were entered in toman.
+    // Persist all converted ledgers and the completion marker in ONE synchronous
+    // SharedPreferences commit. Separate apply() calls could leave converted values
+    // on disk without the marker after process death, multiplying them by ten again.
     val rialMigrationKey = financeKey("finance_legacy_toman_to_rial_v1", project)
     if (!prefs.getBoolean(rialMigrationKey, false)) {
         val converted = runCatching {
@@ -144,11 +147,39 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             )
         }.getOrNull()
         if (converted != null) {
-            contracts.clear(); contracts.addAll(converted.first)
-            payments.clear(); payments.addAll(converted.second)
-            expenses.clear(); expenses.addAll(converted.third)
-            saveContracts(); savePayments(); saveExpenses()
-            prefs.edit().putBoolean(rialMigrationKey, true).apply()
+            val contractJson = JSONArray().apply {
+                converted.first.forEach { item ->
+                    put(JSONObject().put("id", item.id).put("name", item.name)
+                        .put("trade", item.trade).put("total", item.total))
+                }
+            }.toString()
+            val paymentJson = JSONArray().apply {
+                converted.second.forEach { item ->
+                    put(JSONObject().put("id", item.id).put("contractorId", item.contractorId)
+                        .put("name", item.name).put("amount", item.amount)
+                        .put("note", item.note).put("date", item.date))
+                }
+            }.toString()
+            val expenseJson = JSONArray().apply {
+                converted.third.forEach { item ->
+                    put(JSONObject().put("id", item.id).put("title", item.title)
+                        .put("amount", item.amount).put("employee", item.employee)
+                        .put("note", item.note).put("status", item.status)
+                        .put("accountant", item.accountant).put("manager", item.manager)
+                        .put("date", item.date))
+                }
+            }.toString()
+            val committed = prefs.edit()
+                .putString(financeKey("fin_contracts", project), contractJson)
+                .putString(financeKey("fin_payments", project), paymentJson)
+                .putString(financeKey("fin_expenses", project), expenseJson)
+                .putBoolean(rialMigrationKey, true)
+                .commit()
+            if (committed) {
+                contracts.clear(); contracts.addAll(converted.first)
+                payments.clear(); payments.addAll(converted.second)
+                expenses.clear(); expenses.addAll(converted.third)
+            }
         }
     }
 
