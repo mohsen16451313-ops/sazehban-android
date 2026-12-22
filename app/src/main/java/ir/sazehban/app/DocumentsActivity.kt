@@ -1,6 +1,7 @@
 package ir.sazehban.app
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -31,6 +32,116 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.googlecode.tesseract.android.TessBaseAPI
+
+
+private data class OcrModel(val code: String, val url: String, val sha256: String, val maxBytes: Long)
+
+private val persianArabicModels = listOf(
+    OcrModel(
+        "fas",
+        "https://huggingface.co/pisar/tessdata_fast/resolve/b0bfda0b9456a8a6862ba4915d04d9d3536b94e1/fas.traineddata",
+        "db1c0a91208aff00d3cf1ed2c1d23f76419afd5f024688b4f71adc3f2ce4a505",
+        2_000_000L
+    ),
+    OcrModel(
+        "ara",
+        "https://huggingface.co/pisar/tessdata_fast/resolve/b0bfda0b9456a8a6862ba4915d04d9d3536b94e1/ara.traineddata",
+        "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729",
+        3_000_000L
+    )
+)
+
+private fun tesseractRoot(context: Context): File =
+    File(context.filesDir, "sazehban-ocr").apply { mkdirs() }
+
+private fun tesseractModelsReady(context: Context): Boolean {
+    val directory = File(tesseractRoot(context), "tessdata")
+    return persianArabicModels.all { model ->
+        val file = File(directory, "${model.code}.traineddata")
+        file.isFile && file.length() in 1..model.maxBytes
+    }
+}
+
+private suspend fun downloadPersianArabicModels(context: Context) = withContext(Dispatchers.IO) {
+    val tessdata = File(tesseractRoot(context), "tessdata").apply { mkdirs() }
+    persianArabicModels.forEach { model ->
+        val target = File(tessdata, "${model.code}.traineddata")
+        if (target.isFile && sha256(target) == model.sha256) return@forEach
+        val temporary = File(tessdata, "${model.code}.traineddata.part")
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(model.url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "Sazehban-Android-OCR/1.0")
+            }
+            check(connection.responseCode == HttpURLConnection.HTTP_OK) {
+                "دریافت مدل ${model.code} ناموفق بود (HTTP ${connection.responseCode})."
+            }
+            val declaredLength = connection.contentLengthLong
+            check(declaredLength in 1..model.maxBytes) { "اندازه مدل ${model.code} معتبر نیست." }
+            connection.inputStream.use { input ->
+                temporary.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        check(total <= model.maxBytes) { "حجم مدل ${model.code} بیش از حد مجاز است." }
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            check(temporary.length() == declaredLength) { "دریافت مدل ${model.code} ناقص است." }
+            check(sha256(temporary) == model.sha256) { "اعتبارسنجی امنیتی مدل ${model.code} ناموفق بود." }
+            check(temporary.renameTo(target)) { "ذخیره مدل ${model.code} ناموفق بود." }
+        } catch (error: Exception) {
+            temporary.delete()
+            throw error
+        } finally {
+            connection?.disconnect()
+        }
+    }
+}
+
+private fun sha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input ->
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+private fun recognizePersianArabic(context: Context, imageFile: File): String {
+    val bitmap = BitmapFactory.decodeFile(imageFile.absolutePath)
+        ?: error("تصویر برای OCR قابل بازکردن نیست.")
+    val engine = TessBaseAPI()
+    try {
+        check(engine.init(tesseractRoot(context).absolutePath, "fas+ara")) {
+            "موتور فارسی و عربی آماده نشد؛ مدل‌های زبانی را دوباره دریافت کنید."
+        }
+        engine.setImage(bitmap)
+        return engine.getUTF8Text().orEmpty().trim()
+    } finally {
+        engine.recycle()
+        bitmap.recycle()
+    }
+}
 
 private data class ProjectDocument(
     val id: String, val name: String, val uri: String, val mimeType: String,
@@ -127,6 +238,9 @@ private fun ProjectDocumentsScreen(project: String) {
     var documentName by remember { mutableStateOf("") }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var ocrBusyId by remember { mutableStateOf<String?>(null) }
+    var ocrModelsReady by remember { mutableStateOf(tesseractModelsReady(context)) }
+    var ocrModelBusy by remember { mutableStateOf(false) }
+    val documentScope = rememberCoroutineScope()
     var reviewDocument by remember { mutableStateOf<ProjectDocument?>(null) }
     var reviewedText by remember { mutableStateOf("") }
     var reviewedName by remember { mutableStateOf("") }
@@ -295,6 +409,36 @@ private fun ProjectDocumentsScreen(project: String) {
             if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
             Text("تعداد اسناد: ${documents.size}", style = MaterialTheme.typography.titleMedium)
             Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (ocrModelsReady) "موتور آفلاین فارسی و عربی آماده است."
+                        else "برای خواندن فارسی و عربی، مدل‌های زبانی یک‌بار دریافت می‌شوند؛ حجم مجموع حدود ۲ مگابایت است.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    if (!ocrModelsReady) {
+                        Button(
+                            enabled = !ocrModelBusy,
+                            onClick = {
+                                ocrModelBusy = true
+                                notice = "در حال دریافت و اعتبارسنجی مدل‌های OCR…"
+                                documentScope.launch {
+                                    val result = runCatching { downloadPersianArabicModels(context) }
+                                    ocrModelsReady = result.isSuccess && tesseractModelsReady(context)
+                                    ocrModelBusy = false
+                                    notice = if (ocrModelsReady) "مدل‌های فارسی و عربی با موفقیت نصب شدند؛ از این پس OCR آن‌ها آفلاین است."
+                                    else "دریافت مدل‌ها کامل نشد: ${result.exceptionOrNull()?.message ?: "خطای اعتبارسنجی"}"
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (ocrModelBusy) "در حال دریافت مدل‌ها…" else "آماده‌سازی OCR فارسی و عربی") }
+                    }
+                }
+            }
+            Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 shape = MaterialTheme.shapes.medium
             ) {
@@ -323,31 +467,46 @@ private fun ProjectDocumentsScreen(project: String) {
                                     if (!file.exists()) notice = "فایل تصویر در حافظه پروژه پیدا نشد."
                                     else {
                                         ocrBusyId = doc.id
-                                        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                                        runCatching {
-                                            val image = InputImage.fromFilePath(context, providerUri(context, file))
-                                            recognizer.process(image)
-                                                .addOnSuccessListener { result ->
-                                                    recognizer.close()
-                                                    ocrBusyId = null
-                                                    val raw = result.text.trim()
-                                                    if (raw.isBlank()) notice = "متنی از تصویر خوانده نشد؛ تصویر واضح‌تری انتخاب کنید."
-                                                    else {
-                                                        reviewedText = raw
-                                                        reviewedName = doc.name
-                                                        reviewedCategory = when {
-                                                            raw.contains("invoice", true) || raw.contains("receipt", true) || raw.contains("فاکتور") || raw.contains("رسید") -> "فاکتور و رسید"
-                                                            raw.contains("contract", true) || raw.contains("قرارداد") -> "قرارداد"
-                                                            raw.contains("permit", true) || raw.contains("مجوز") -> "مجوز"
-                                                            raw.contains("plan", true) || raw.contains("نقشه") -> "نقشه"
-                                                            else -> doc.category
+                                        documentScope.launch {
+                                            val result = runCatching {
+                                                if (ocrModelsReady) {
+                                                    withContext(Dispatchers.IO) { recognizePersianArabic(context, file) }
+                                                } else {
+                                                    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                                                    try {
+                                                        val image = InputImage.fromFilePath(context, providerUri(context, file))
+                                                        kotlinx.coroutines.suspendCancellableCoroutine<String> { continuation ->
+                                                            recognizer.process(image)
+                                                                .addOnSuccessListener { value -> if (continuation.isActive) continuation.resume(value.text.trim()) }
+                                                                .addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWith(Result.failure(error)) }
                                                         }
-                                                        reviewDocument = doc
-                                                        notice = "متن تصویر آماده بازبینی است."
+                                                    } finally {
+                                                        recognizer.close()
                                                     }
                                                 }
-                                                .addOnFailureListener { recognizer.close(); ocrBusyId = null; notice = "خواندن متن تصویر ناموفق بود؛ فایل اصلی محفوظ است." }
-                                        }.onFailure { recognizer.close(); ocrBusyId = null; notice = "پردازش تصویر شروع نشد؛ فایل اصلی محفوظ است." }
+                                            }
+                                            ocrBusyId = null
+                                            val raw = result.getOrNull().orEmpty()
+                                            if (result.isFailure) {
+                                                notice = "خواندن متن ناموفق بود؛ فایل اصلی محفوظ است. ${result.exceptionOrNull()?.message.orEmpty()}"
+                                            } else if (raw.isBlank()) {
+                                                notice = if (ocrModelsReady) "متنی از تصویر خوانده نشد؛ وضوح و جهت تصویر را بررسی کنید."
+                                                else "متنی خوانده نشد. برای اسناد فارسی و عربی ابتدا مدل‌های آفلاین را آماده کنید."
+                                            } else {
+                                                reviewedText = raw
+                                                reviewedName = doc.name
+                                                reviewedCategory = when {
+                                                    raw.contains("invoice", true) || raw.contains("receipt", true) || raw.contains("فاکتور") || raw.contains("رسید") -> "فاکتور و رسید"
+                                                    raw.contains("contract", true) || raw.contains("قرارداد") -> "قرارداد"
+                                                    raw.contains("permit", true) || raw.contains("مجوز") -> "مجوز"
+                                                    raw.contains("plan", true) || raw.contains("نقشه") -> "نقشه"
+                                                    else -> doc.category
+                                                }
+                                                reviewDocument = doc
+                                                notice = if (ocrModelsReady) "متن فارسی و عربی آماده بازبینی است؛ پیش از ثبت، آن را بررسی کنید."
+                                                else "متن لاتین استخراج شد؛ برای OCR فارسی و عربی مدل‌های آفلاین را آماده کنید."
+                                            }
+                                        }
                                     }
                                 }) { Text(if (ocrBusyId == doc.id) "در حال خواندن…" else if (doc.extractedText.isBlank()) "خواندن متن" else "بازبینی متن") }
                             }
