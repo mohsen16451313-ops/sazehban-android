@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -218,7 +219,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                             }
                             InfoLine("تعداد قراردادهای مالی", d.contractCount.toString())
                             InfoLine("تعداد تراکنش‌های پرداخت", d.paymentCount.toString())
-                            Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             Text("دفتر خریدها و فاکتورها", fontWeight = FontWeight.Bold)
                             InfoLine("تعداد فاکتورهای تأییدشده", d.purchaseInvoiceCount.toString())
                             InfoLine("پیش‌نویس / منتظر بررسی", d.pendingPurchaseInvoiceCount.toString())
