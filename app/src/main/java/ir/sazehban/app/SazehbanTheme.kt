@@ -2,8 +2,17 @@ package ir.sazehban.app
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+
+private val SazehbanShapes = Shapes(
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp)
+)
 
 private val SazehbanPalette = lightColorScheme(
     primary = Color(0xFF6653A6),
@@ -35,6 +44,7 @@ private val SazehbanPalette = lightColorScheme(
 fun SazehbanTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = SazehbanPalette,
+        shapes = SazehbanShapes,
         content = content
     )
 }
