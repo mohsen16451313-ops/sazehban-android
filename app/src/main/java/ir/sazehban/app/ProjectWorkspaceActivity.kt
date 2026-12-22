@@ -56,8 +56,10 @@ private data class WorkspaceData(
     val owners: List<ProjectOwnerEntity>,
     val units: List<ProjectUnitEntity>,
     val expenseCount: Int,
+    val pendingExpenseCount: Int,
     val expenseTotalsByCurrency: Map<String, Triple<Long, Long, Long>>,
     val purchaseInvoiceCount: Int,
+    val pendingPurchaseInvoiceCount: Int,
     val purchaseTotalsByCurrency: Map<String, Triple<Long, Long, Long>>,
     val contractCount: Int,
     val paymentCount: Int
@@ -93,15 +95,19 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                 val invoices = accounting.invoices(org, projectId)
                 val owners = profileDao.owners(org, projectId)
                 val units = profileDao.units(org, projectId)
-                val expenseTotals = expenses.groupBy { it.currency.uppercase(Locale.ROOT) }.mapValues { (_, rows) ->
+                val approvedExpenses = expenses.filter { it.approvalState == "APPROVED" }
+                val expenseTotals = approvedExpenses.groupBy { it.currency.uppercase(Locale.ROOT) }.mapValues { (_, rows) ->
                     val total = rows.sumOf { it.amount.coerceAtLeast(0L) }
                     val paid = rows.sumOf { it.paidAmount.coerceIn(0L, it.amount.coerceAtLeast(0L)) }
                     Triple(total, paid, (total - paid).coerceAtLeast(0L))
                 }
-                val purchaseTotals = invoices.groupBy { it.currency }.mapValues { (currency, rows) ->
+                val finalizedInvoices = invoices.filter { it.status in setOf("APPROVED", "PARTIALLY_PAID", "PAID") }
+                val purchaseTotals = finalizedInvoices.groupBy { it.currency }.mapValues { (currency, rows) ->
                     val total = rows.sumOf { it.totalMinor.coerceAtLeast(0L) }
-                    val paid = accounting.projectPaid(org, projectId, currency)
-                    val payable = accounting.projectPayable(org, projectId, currency)
+                    val schedules = rows.flatMap { accounting.paymentSchedule(org, projectId, it.id) }
+                    val paid = schedules.filter { it.status in setOf("PAID", "PARTIALLY_PAID") }.sumOf { it.paidMinor.coerceAtLeast(0L) }
+                    val payable = schedules.filter { it.status in setOf("PLANNED", "PARTIALLY_PAID", "OVERDUE") }
+                        .sumOf { (it.amountMinor - it.paidMinor).coerceAtLeast(0L) }
                     Triple(total, paid, payable)
                 }
                 WorkspaceData(
@@ -109,8 +115,10 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                     owners = owners,
                     units = units,
                     expenseCount = expenses.size,
+                    pendingExpenseCount = expenses.count { it.approvalState != "APPROVED" && it.approvalState != "REJECTED" },
                     expenseTotalsByCurrency = expenseTotals,
-                    purchaseInvoiceCount = invoices.size,
+                    purchaseInvoiceCount = finalizedInvoices.size,
+                    pendingPurchaseInvoiceCount = invoices.count { it.status in setOf("DRAFT", "SUBMITTED") },
                     purchaseTotalsByCurrency = purchaseTotals,
                     contractCount = contracts.size,
                     paymentCount = payments.size
@@ -200,7 +208,8 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                     item {
                         SectionCard("۴. خلاصه دفتر مالی و خریدها") {
                             Text("دفتر هزینه‌ها و قراردادها", fontWeight = FontWeight.Bold)
-                            InfoLine("تعداد هزینه‌ها", d.expenseCount.toString())
+                            InfoLine("تعداد کل رکوردهای هزینه", d.expenseCount.toString())
+                            InfoLine("هزینه‌های منتظر تأیید یا تأییدنشده", d.pendingExpenseCount.toString())
                             if (d.expenseTotalsByCurrency.isEmpty()) Text("هزینه‌ای در دفتر مالی ثبت نشده است.")
                             d.expenseTotalsByCurrency.toSortedMap().forEach { (currency, totals) ->
                                 InfoLine("جمع هزینه‌ها ($currency)", money.format(totals.first))
@@ -211,7 +220,8 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                             InfoLine("تعداد تراکنش‌های پرداخت", d.paymentCount.toString())
                             Divider(color = MaterialTheme.colorScheme.outlineVariant)
                             Text("دفتر خریدها و فاکتورها", fontWeight = FontWeight.Bold)
-                            InfoLine("تعداد فاکتورهای معتبر", d.purchaseInvoiceCount.toString())
+                            InfoLine("تعداد فاکتورهای تأییدشده", d.purchaseInvoiceCount.toString())
+                            InfoLine("پیش‌نویس / منتظر بررسی", d.pendingPurchaseInvoiceCount.toString())
                             if (d.purchaseTotalsByCurrency.isEmpty()) Text("فاکتور خریدی در دفتر خریدها ثبت نشده است.")
                             d.purchaseTotalsByCurrency.toSortedMap().forEach { (currency, totals) ->
                                 InfoLine("جمع فاکتورها ($currency)", purchaseMoneyLabel(totals.first, currency))
