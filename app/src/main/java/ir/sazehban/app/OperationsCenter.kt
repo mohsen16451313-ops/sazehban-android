@@ -128,7 +128,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 val row=team.optJSONObject(i)?:continue
                 val teamId=row.optString("id").takeIf{it.isNotBlank()}?:continue
                 val stableId=opsTeamEmployeeId(teamId)
-                val existing=indexOfFirst{it.teamMemberId==teamId || it.id==stableId}
+                val existing=indexOfFirst{it.teamMemberId==teamId || it.id==stableId || (row.optString("phone").isNotBlank() && it.phone==row.optString("phone") && it.name.equals(row.optString("name"),true))}
                 val item=if(existing>=0) {
                     val old=this[existing]
                     old.copy(name=row.optString("name",old.name),phone=row.optString("phone",old.phone),role=row.optString("role",old.role),project=activeProject,teamMemberId=teamId,active=row.optBoolean("active",true))
