@@ -432,7 +432,7 @@ private fun ProjectDocumentsScreen(project: String) {
                         } catch (e: Exception) { notice = "آماده‌سازی دوربین ناموفق بود: ${e.message}" }
                     }, modifier = Modifier.fillMaxWidth()) { Text("📷 عکس معمولی با دوربین") }
                     OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) },
-                        modifier = Modifier.fillMaxWidth()) { Text("＋ انتخاب PDF، عکس یا فیلم") }
+                        modifier = Modifier.fillMaxWidth()) { Text("＋ انتخاب فایل در قالب‌های مختلف") }
                     Text("اسکن هوشمند، لبه‌های صفحه را تشخیص می‌دهد و خروجی PDF چندصفحه‌ای یا تصویر اصلاح‌شده می‌سازد. فایل‌ها در فضای خصوصی برنامه و پوشه همین پروژه ذخیره می‌شوند؛ پشتیبان‌گیری منظم ضروری است.",
                         style = MaterialTheme.typography.bodySmall)
                 }
