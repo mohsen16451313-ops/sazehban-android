@@ -105,4 +105,4 @@ class SazehbanFormatTest {
         assertEquals("1403/12/30", SazehbanFormat.formatEpochMillisJalali(leapDay))
         assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۲/۱۲/۳۰"))
     }
-
+}
