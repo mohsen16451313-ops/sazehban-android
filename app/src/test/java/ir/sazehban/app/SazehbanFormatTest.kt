@@ -99,4 +99,10 @@ class SazehbanFormatTest {
         assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۳/۰۱"))
     }
 
-}
+
+    @Test fun acceptsLeapDayOnlyInAValidJalaliYear() {
+        val leapDay = SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۳/۱۲/۳۰")!!
+        assertEquals("1403/12/30", SazehbanFormat.formatEpochMillisJalali(leapDay))
+        assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۲/۱۲/۳۰"))
+    }
+
