@@ -95,7 +95,7 @@ class SazehbanFormatTest {
     @Test fun rejectsInvalidJalaliDatesAndMalformedInput() {
         assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۳/۱۳/۰۱"))
         assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۳/۰۷/۳۲"))
-        assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۳/۱۲/۳۰"))
+        assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۲/۱۲/۳۰"))
         assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۳/۰۱"))
     }
 
