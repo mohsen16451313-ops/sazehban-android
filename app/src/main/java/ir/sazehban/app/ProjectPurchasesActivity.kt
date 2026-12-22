@@ -47,23 +47,13 @@ private fun purchaseDate(s: String): Long? = runCatching {
     LocalDate.parse(s.trim(), DateTimeFormatter.ISO_LOCAL_DATE).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 }.getOrNull()
 private fun purchaseNumericInput(input: String, allowDecimal: Boolean, maxDecimals: Int): String {
+    // Normalize Persian/Arabic digits and grouping marks, but never silently drop
+    // invalid decimal places: the parser must reject malformed values, not change their value.
     val normalized = AccountingNumber.normalize(input).replace("٫", ".")
-    val output = StringBuilder()
-    var decimalSeen = false
-    var decimalCount = 0
-    normalized.forEach { ch ->
-        when {
-            ch in '0'..'9' -> {
-                if (!decimalSeen || decimalCount < maxDecimals) output.append(ch)
-                if (decimalSeen) decimalCount++
-            }
-            ch == '.' && allowDecimal && !decimalSeen -> {
-                output.append(ch)
-                decimalSeen = true
-            }
-        }
-    }
-    return output.toString()
+    val valid = if (allowDecimal) {
+        Regex("[0-9]*(?:\\.[0-9]{0,$maxDecimals})?")
+    } else Regex("[0-9]*")
+    return if (valid.matches(normalized)) normalized else normalized
 }
 private fun purchaseMoneyInput(input: String, currency: String): String =
     purchaseNumericInput(input, currency == AccountingCurrency.USD, if (currency == AccountingCurrency.USD) 2 else 0)
