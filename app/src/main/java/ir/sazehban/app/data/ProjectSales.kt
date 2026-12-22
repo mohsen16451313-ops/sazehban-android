@@ -150,6 +150,9 @@ interface ProjectSalesDao {
     @Query("SELECT * FROM unit_sales WHERE id = :sale AND organizationId = :org AND projectId = :project LIMIT 1")
     suspend fun sale(org: String, project: String, sale: String): UnitSaleEntity?
 
+    @Query("SELECT COUNT(*) FROM unit_sales WHERE organizationId = :org AND projectId = :project AND TRIM(contractNumber) = TRIM(:number)")
+    suspend fun duplicateContractCount(org: String, project: String, number: String): Int
+
     @Query("SELECT * FROM unit_sale_installments WHERE organizationId = :org AND projectId = :project AND saleId = :sale ORDER BY CASE WHEN dueDate IS NULL THEN 1 ELSE 0 END, dueDate, createdAt")
     suspend fun installments(org: String, project: String, sale: String): List<UnitSaleInstallmentEntity>
 
@@ -197,7 +200,9 @@ interface ProjectSalesDao {
             }
         }
         insertPayment(payment)
-        val remaining = current.sumOf { it.amountMinor - it.paidMinor } - payment.amountMinor
+        val remaining = current.asSequence()
+            .filter { it.status in setOf("PLANNED", "PARTIALLY_PAID", "OVERDUE") }
+            .sumOf { it.amountMinor - it.paidMinor } - payment.amountMinor
         if (remaining == 0L) check(updateSaleStatus(saleId, org, project, "PAID", now) == 1)
         else if (payment.amountMinor > 0L) check(updateSaleStatus(saleId, org, project, "PARTIALLY_PAID", now) == 1)
     }
