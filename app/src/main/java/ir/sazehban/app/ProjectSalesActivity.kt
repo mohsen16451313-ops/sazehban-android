@@ -68,6 +68,9 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
     var message by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var directionFilter by remember { mutableStateOf("") }
+    var searchText by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<ProjectSearchResult>>(emptyList()) }
+    var searchBusy by remember { mutableStateOf(false) }
 
     suspend fun reload() {
         val loaded = withContext(Dispatchers.IO) {
@@ -90,6 +93,35 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
     ) {
         Text("فروش واحدها و دفتر چک", style = MaterialTheme.typography.headlineSmall)
         Text("پروژه: $projectName", style = MaterialTheme.typography.bodyMedium)
+        Text("جست‌وجوی سراسری پرونده پروژه", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(
+            value = searchText, onValueChange = { searchText = it },
+            label = { Text("نام، تلفن، شماره قرارداد، چک، فاکتور، فروشنده، واحد یا مبلغ") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true
+        )
+        Button(
+            enabled = !searchBusy && searchText.isNotBlank(),
+            onClick = {
+                scope.launch {
+                    searchBusy = true
+                    try {
+                        val q = SazehbanFormat.normalizeDigits(searchText).trim().lowercase(Locale.ROOT)
+                        searchResults = withContext(Dispatchers.IO) { db.globalSearch().searchProject(org, projectId, q, 200) }
+                    } catch (e: Exception) { message = e.message ?: "جست‌وجو انجام نشد." }
+                    finally { searchBusy = false }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (searchBusy) "در حال جست‌وجو..." else "جست‌وجو در همه بخش‌ها") }
+        searchResults.forEach { result ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp)) {
+                    Text("${result.kind} ـ ${result.title}", style = MaterialTheme.typography.titleSmall)
+                    Text(result.subtitle, style = MaterialTheme.typography.bodySmall)
+                    if (result.amountMinor > 0L) Text(SazehbanFormat.formatRial(result.amountMinor))
+                }
+            }
+        }
         Text("قرارداد فروش", style = MaterialTheme.typography.titleLarge)
 
         if (units.isEmpty()) {
