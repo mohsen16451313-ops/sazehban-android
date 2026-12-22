@@ -231,6 +231,9 @@ interface ProjectProfileDao {
     @Query("SELECT * FROM project_unit_owners WHERE organizationId = :organizationId AND projectId = :projectId AND unitId = :unitId ORDER BY ownerId")
     suspend fun unitOwners(organizationId: String, projectId: String, unitId: String): List<ProjectUnitOwnerEntity>
 
+    @Query("SELECT COUNT(*) FROM project_units WHERE id = :unitId AND organizationId = :organizationId AND projectId = :projectId AND archived = 0")
+    suspend fun activeUnitCount(organizationId: String, projectId: String, unitId: String): Int
+
     @Query("DELETE FROM project_unit_owners WHERE organizationId = :organizationId AND projectId = :projectId AND unitId = :unitId")
     suspend fun deleteUnitOwners(organizationId: String, projectId: String, unitId: String): Int
 
@@ -244,10 +247,16 @@ interface ProjectProfileDao {
         unitId: String,
         owners: List<ProjectUnitOwnerEntity>
     ) {
+        require(activeUnitCount(organizationId, projectId, unitId) == 1) { "واحد فعال در این پروژه پیدا نشد." }
         require(owners.all { it.organizationId == organizationId && it.projectId == projectId && it.unitId == unitId }) {
             "مالکیت واحد به پروژه یا سازمان دیگری تعلق دارد."
         }
         validateUnitOwnershipShares(owners.map { UnitOwnerShare(it.ownerId, it.shareBasisPoints) })
+        owners.forEach { owner ->
+            require(activeOwner(organizationId, projectId, owner.ownerId) != null) {
+                "یکی از مالکان انتخاب‌شده در این پروژه وجود ندارد یا بایگانی شده است."
+            }
+        }
         deleteUnitOwners(organizationId, projectId, unitId)
         if (owners.isNotEmpty()) insertUnitOwners(owners)
     }
