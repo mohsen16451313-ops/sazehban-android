@@ -46,17 +46,12 @@ private fun purchaseProjectId(name: String): String {
 private fun purchaseDate(s: String): Long? = runCatching {
     LocalDate.parse(s.trim(), DateTimeFormatter.ISO_LOCAL_DATE).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 }.getOrNull()
-private fun purchaseNumericInput(input: String, allowDecimal: Boolean, maxDecimals: Int): String {
-    // Normalize Persian/Arabic digits and grouping marks, but never silently drop
-    // invalid decimal places: the parser must reject malformed values, not change their value.
-    val normalized = AccountingNumber.normalize(input).replace("٫", ".")
-    val valid = if (allowDecimal) {
-        Regex("[0-9]*(?:\\.[0-9]{0,$maxDecimals})?")
-    } else Regex("[0-9]*")
-    return if (valid.matches(normalized)) normalized else normalized
+private fun purchaseNumericInput(input: String): String {
+    // Normalize Persian/Arabic digits and grouping separators without inserting
+    // separators while typing. Keep invalid decimals visible so parsers reject them.
+    return AccountingNumber.normalize(input).replace("٫", ".")
 }
-private fun purchaseMoneyInput(input: String, currency: String): String =
-    purchaseNumericInput(input, currency == AccountingCurrency.USD, if (currency == AccountingCurrency.USD) 2 else 0)
+private fun purchaseMoneyInput(input: String, currency: String): String = purchaseNumericInput(input)
 private fun purchaseMinor(s: String, currency: String): Long? =
     AccountingNumber.parseMoneyMinor(s, currency)
 private fun purchaseMoney(n: Long, currency: String) =
@@ -376,7 +371,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                             Text(tr("ردیف ", "البند ", "Line ") + (index + 1))
                             OutlinedTextField(line.description, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(description = v) } }, label = { Text(tr("شرح کالا / خدمات", "وصف السلعة / الخدمة", "Item / service")) }, modifier = Modifier.fillMaxWidth())
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(line.quantity, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(quantity = purchaseNumericInput(v, true, 3)) } }, label = { Text(tr("تعداد", "الكمية", "Quantity")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                                OutlinedTextField(line.quantity, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(quantity = purchaseNumericInput(v)) } }, label = { Text(tr("تعداد", "الكمية", "Quantity")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                                 OutlinedTextField(line.unit, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(unit = v) } }, label = { Text(tr("واحد", "الوحدة", "Unit")) }, modifier = Modifier.weight(1f))
                             }
                             OutlinedTextField(line.unitPrice, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(unitPrice = purchaseMoneyInput(v, currency)) } }, label = { Text(tr("قیمت واحد", "سعر الوحدة", "Unit price")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
@@ -454,7 +449,10 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                     }
                                     dao.insertInvoice(PurchaseInvoiceEntity(
                                         invoiceId, PURCHASE_ORG, projectId, sectionId, vendorId, vendor.trim(), invoiceNo.trim(),
-                                        issue, due, subtotal, discountMinor, taxMinor, total, currency, terms.trim(), notes.trim(),
+                                        issue, due, subtotal, discountMinor, taxMinor, total, currency, terms.trim(),
+                                        listOf(notes.trim(), "پروژه: $projectName",
+                                            "اقلام: " + parsedLines.joinToString("، ") { it.first.description.trim() })
+                                            .filter { it.isNotBlank() }.joinToString(" | "),
                                         if (attachment == null) "MANUAL" else if (attachment!!.endsWith(".pdf")) "SCAN_PDF" else "SCAN_IMAGE",
                                         attachment, "SUBMITTED",
                                         employeeName.trim(), now, now
@@ -506,7 +504,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     }
                 }
             }
-            items(invoices.filter { SazehbanSearch.matchesAny(query, it.vendorNameSnapshot, it.invoiceNumber, it.createdBy, it.notes, it.paymentTerms) }) { inv ->
+            items(invoices.filter { SazehbanSearch.matchesAny(query, it.vendorNameSnapshot, it.invoiceNumber, it.createdBy, it.notes, it.paymentTerms, it.totalMinor.toString(), it.issueDate.toString(), it.dueDate?.toString().orEmpty()) }) { inv ->
                 Card {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
                         Text(inv.vendorNameSnapshot, style = MaterialTheme.typography.titleMedium)
