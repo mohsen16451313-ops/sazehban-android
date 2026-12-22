@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -12,6 +13,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,7 +81,10 @@ private fun UnifiedAiStudioScreen(
                 ).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("✦", color = Color(0xFFFFDFA8), style = MaterialTheme.typography.headlineMedium)
+                Box(Modifier.fillMaxWidth().height(38.dp)) {
+                    PersianGeometryMark(Modifier.align(Alignment.TopEnd).size(38.dp))
+                    Text("چه کاری انجام دهیم؟", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
                 Text("چه کاری انجام دهیم؟", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
                     "سؤال بپرسید، اطلاعات را بررسی کنید یا برای پروژه گزارش تهیه کنید.",
@@ -135,5 +145,36 @@ private fun UnifiedAiStudioScreen(
                 )
             }
         }
+    }
+}
+
+
+@Composable
+private fun PersianGeometryMark(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val centerX = size.width / 2f
+        val centerY = size.height / 2f
+        val outerRadius = size.minDimension * 0.44f
+        val innerRadius = outerRadius * 0.48f
+        val path = Path()
+        for (index in 0 until 16) {
+            val angle = -PI / 2.0 + index * PI / 8.0
+            val radius = if (index % 2 == 0) outerRadius else innerRadius
+            val x = centerX + cos(angle).toFloat() * radius
+            val y = centerY + sin(angle).toFloat() * radius
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(
+            path = path,
+            color = Color(0xFFFFE7B8).copy(alpha = 0.52f),
+            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+        )
+        drawCircle(
+            color = Color(0xFFFFE7B8).copy(alpha = 0.42f),
+            radius = outerRadius * 0.16f,
+            center = androidx.compose.ui.geometry.Offset(centerX, centerY),
+            style = Stroke(width = 1.dp.toPx())
+        )
     }
 }
