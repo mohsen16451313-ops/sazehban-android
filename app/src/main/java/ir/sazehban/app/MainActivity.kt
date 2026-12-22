@@ -185,8 +185,8 @@ private fun SazehbanApp() {
     var projectPermitNumber by remember { mutableStateOf("") }
     var projectOwnersText by remember { mutableStateOf("") }
     var projectDetailsSaving by remember { mutableStateOf(false) }
+    var showProjectAdvancedFields by remember { mutableStateOf(false) }
     var projectSearch by remember { mutableStateOf("") }
-    var projectSearchApplied by remember { mutableStateOf("") }
     var projectMessage by remember { mutableStateOf("") }
     var projectToRemove by remember { mutableStateOf<String?>(null) }
     var projectUnits by remember(project) { mutableStateOf<List<ir.sazehban.app.data.ProjectUnitEntity>>(emptyList()) }
@@ -343,7 +343,6 @@ private fun SazehbanApp() {
     var amount by remember { mutableStateOf("") }
     var expenseRecorder by remember { mutableStateOf("") }
     var expenseSearch by remember { mutableStateOf("") }
-    var expenseSearchApplied by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var contractDraft by remember { mutableStateOf(ContractorContract()) }
@@ -680,37 +679,43 @@ private fun SazehbanApp() {
                                         label = { Text(tr("نام پروژه جدید")) }, placeholder = { Text(tr("مثلاً ساختمان مسکونی آفتاب")) },
                                         modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
                                     OutlinedTextField(value = projectAddress, onValueChange = { projectAddress = it }, label = { Text("نشانی کامل پروژه") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
-                                    OutlinedTextField(value = projectDeedNumber, onValueChange = { projectDeedNumber = it }, label = { Text("شماره سند / پلاک ثبتی") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
-                                    OutlinedTextField(value = projectPermitNumber, onValueChange = { projectPermitNumber = it }, label = { Text("شماره پروانه ساخت") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(value = projectLandArea, onValueChange = { projectLandArea = it }, label = { Text("مساحت زمین (متر)") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                                        OutlinedTextField(value = projectGrossArea, onValueChange = { projectGrossArea = it }, label = { Text("زیربنای کل (متر)") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                                    OutlinedButton(onClick={showProjectAdvancedFields=!showProjectAdvancedFields},modifier=Modifier.fillMaxWidth()) {
+                                        Text(if(showProjectAdvancedFields) "بستن مشخصات تکمیلی پروژه" else "مشخصات تکمیلی پروژه · سند، مجوز، متراژ، واحدها و مالکین")
                                     }
-                                    OutlinedTextField(value = projectNetArea, onValueChange = { projectNetArea = it }, label = { Text("زیربنای مفید (متر)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(value = projectBuildings, onValueChange = { projectBuildings = it }, label = { Text("تعداد ساختمان") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                        OutlinedTextField(value = projectFloorsAbove, onValueChange = { projectFloorsAbove = it }, label = { Text("طبقات روی زمین") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                        OutlinedTextField(value = projectFloorsBelow, onValueChange = { projectFloorsBelow = it }, label = { Text("زیرزمین") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                    if(showProjectAdvancedFields) {
+                                        OutlinedTextField(value = projectDeedNumber, onValueChange = { projectDeedNumber = it }, label = { Text("شماره سند / پلاک ثبتی") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
+                                        OutlinedTextField(value = projectPermitNumber, onValueChange = { projectPermitNumber = it }, label = { Text("شماره پروانه ساخت") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(value = projectLandArea, onValueChange = { projectLandArea = it }, label = { Text("مساحت زمین (متر)") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                                            OutlinedTextField(value = projectGrossArea, onValueChange = { projectGrossArea = it }, label = { Text("زیربنای کل (متر)") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                                        }
+                                        OutlinedTextField(value = projectNetArea, onValueChange = { projectNetArea = it }, label = { Text("زیربنای مفید (متر)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(value = projectBuildings, onValueChange = { projectBuildings = it }, label = { Text("تعداد ساختمان") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                            OutlinedTextField(value = projectFloorsAbove, onValueChange = { projectFloorsAbove = it }, label = { Text("طبقات روی زمین") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                            OutlinedTextField(value = projectFloorsBelow, onValueChange = { projectFloorsBelow = it }, label = { Text("زیرزمین") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                        }
+                                        Text("تعداد واحدها بر اساس کاربری", fontWeight = FontWeight.SemiBold, color = Ink)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(value = projectResidentialUnits, onValueChange = { projectResidentialUnits = it }, label = { Text("مسکونی") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                            OutlinedTextField(value = projectCommercialUnits, onValueChange = { projectCommercialUnits = it }, label = { Text("تجاری") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                            OutlinedTextField(value = projectOfficeUnits, onValueChange = { projectOfficeUnits = it }, label = { Text("اداری") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(value = projectParking, onValueChange = { projectParking = it }, label = { Text("پارکینگ") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                            OutlinedTextField(value = projectStorage, onValueChange = { projectStorage = it }, label = { Text("انباری") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                        }
+                                        OutlinedTextField(
+                                            value = projectOwnersText,
+                                            onValueChange = { projectOwnersText = it },
+                                            label = { Text("مالکین و سهم هرکدام") },
+                                            placeholder = { Text("هر مالک در یک خط: نام | سهم درصد | آورده به ریال\nمثال: علی رضایی | 60 | 5000000000") },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            minLines = 3,
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+    
                                     }
-                                    Text("تعداد واحدها بر اساس کاربری", fontWeight = FontWeight.SemiBold, color = Ink)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(value = projectResidentialUnits, onValueChange = { projectResidentialUnits = it }, label = { Text("مسکونی") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                        OutlinedTextField(value = projectCommercialUnits, onValueChange = { projectCommercialUnits = it }, label = { Text("تجاری") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                        OutlinedTextField(value = projectOfficeUnits, onValueChange = { projectOfficeUnits = it }, label = { Text("اداری") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(value = projectParking, onValueChange = { projectParking = it }, label = { Text("پارکینگ") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                        OutlinedTextField(value = projectStorage, onValueChange = { projectStorage = it }, label = { Text("انباری") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                    }
-                                    OutlinedTextField(
-                                        value = projectOwnersText,
-                                        onValueChange = { projectOwnersText = it },
-                                        label = { Text("مالکین و سهم هرکدام") },
-                                        placeholder = { Text("هر مالک در یک خط: نام | سهم درصد | آورده به ریال\nمثال: علی رضایی | 60 | 5000000000") },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        minLines = 3,
-                                        shape = RoundedCornerShape(14.dp)
-                                    )
                                     Text("جمع سهم مالکین باید دقیقاً ۱۰۰٪ باشد. واحدها با شماره اولیه خودکار ساخته می‌شوند و بعداً قابل ویرایش خواهند بود.", color = Muted, style = MaterialTheme.typography.bodySmall)
                                     Button(
                                         enabled = !projectDetailsSaving,
@@ -761,6 +766,7 @@ private fun SazehbanApp() {
                                                 else -> null
                                             }
                                             if (validationError != null) {
+                                                showProjectAdvancedFields = true
                                                 projectMessage = validationError
                                             } else {
                                                 projectDetailsSaving = true
@@ -857,6 +863,7 @@ private fun SazehbanApp() {
                                                         project = name
                                                         persistProjects()
                                                         newProjectName = ""
+                                                        showProjectAdvancedFields = false
                                                         projectMessage = "پرونده پروژه، مالکین و ${totalUnits} واحد اولیه با موفقیت ذخیره شد."
                                                         context.startActivity(Intent(context, ProjectWorkspaceActivity::class.java).putExtra("project_name", name))
                                                     } catch (error: Exception) {
@@ -877,12 +884,8 @@ private fun SazehbanApp() {
                                     )
                                     Divider()
                                     Text(tr("فهرست پروژه‌های ذخیره‌شده (${projects.size})"), fontWeight = FontWeight.Bold, color = Ink)
-                                    OutlinedTextField(projectSearch,{projectSearch=it},label={Text(tr("جست‌وجوی نام پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
-                                        Button(onClick={projectSearchApplied=projectSearch.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
-                                        OutlinedButton(onClick={projectSearch="";projectSearchApplied=""}){Text(tr("پاک‌کردن"))}
-                                    }
-                                    projects.filter { SazehbanSearch.matches(it, projectSearchApplied) }.forEach { savedProject ->
+                                    OutlinedTextField(projectSearch,{projectSearch=it},label={Text(tr("جست‌وجوی نام پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={if(projectSearch.isNotBlank()) TextButton(onClick={projectSearch=""}){Text("پاک")}})
+                                    projects.filter { SazehbanSearch.matches(it, projectSearch) }.forEach { savedProject ->
                                         Card(colors = CardDefaults.cardColors(containerColor = if (savedProject == project) MaterialTheme.colorScheme.primaryContainer else Canvas),
                                             shape = RoundedCornerShape(14.dp)) {
                                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1152,13 +1155,9 @@ private fun SazehbanApp() {
                         )
                     }
                     item {
-                        OutlinedTextField(expenseSearch,{expenseSearch=it},label={Text(tr("جست‌وجوی هزینه با شرح، نام ثبت‌کننده، مبلغ یا پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
-                            Button(onClick={expenseSearchApplied=expenseSearch.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
-                            OutlinedButton(onClick={expenseSearch="";expenseSearchApplied=""}){Text(tr("پاک‌کردن"))}
-                        }
+                        OutlinedTextField(expenseSearch,{expenseSearch=it},label={Text(tr("جست‌وجوی هزینه با شرح، نام ثبت‌کننده، مبلغ یا پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={if(expenseSearch.isNotBlank()) TextButton(onClick={expenseSearch=""}){Text("پاک")}})
                     }
-                    val visibleExpenses = expenses.filter { SazehbanSearch.matchesAny(expenseSearchApplied,it.title,it.amount.toString(),it.project,it.recordedBy) }
+                    val visibleExpenses = expenses.filter { SazehbanSearch.matchesAny(expenseSearch,it.title,it.amount.toString(),it.project,it.recordedBy) }
                     if (visibleExpenses.isEmpty()) {
                         item {
                             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {

@@ -330,16 +330,15 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     var selectedContract by remember(project) { mutableStateOf<Long?>(null) }; var payAmount by remember(project) { mutableStateOf("") }; var payNote by remember(project) { mutableStateOf("") }
     var paymentRecorder by remember(project) { mutableStateOf("") }
     var search by remember(project) { mutableStateOf("") }
-    var appliedSearch by remember(project) { mutableStateOf("") }
     var expenseTitle by remember(project) { mutableStateOf("") }; var expenseAmount by remember(project) { mutableStateOf("") }; var employeeName by remember(project) { mutableStateOf("") }; var expenseNote by remember(project) { mutableStateOf("") }
     var expensePaymentMethod by remember(project) { mutableStateOf("CASH") }
     var expensePaymentTerms by remember(project) { mutableStateOf("") }
     var expenseDueDate by remember(project) { mutableStateOf("") }
     var expenseChequeNumber by remember(project) { mutableStateOf("") }
     var expenseChequeDueDate by remember(project) { mutableStateOf("") }
-    var expensePaidAmount by remember(project) { mutableStateOf("0") }
+    var expensePaidAmount by remember(project) { mutableStateOf("") }
+    var showExpenseDetails by remember(project) { mutableStateOf(false) }
     var expenseSearch by remember(project) { mutableStateOf("") }
-    var appliedExpenseSearch by remember(project) { mutableStateOf("") }
     var voiceTarget by remember(project) { mutableStateOf("title") }
     var pendingVoiceTarget by remember(project) { mutableStateOf("title") }
     var voicePreview by remember(project) { mutableStateOf("") }
@@ -452,9 +451,9 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             speechRecognizer?.destroy()
         }
     }
-    val filteredContracts=contracts.filter{SazehbanSearch.matchesAny(appliedSearch,it.name,it.trade,it.total.toString())}
-    val filteredPayments=payments.filter{SazehbanSearch.matchesAny(appliedSearch,it.name,it.note,it.amount.toString(),it.date)}
-    val filteredExpenses=expenses.filter{SazehbanSearch.matchesAny(appliedExpenseSearch,it.title,it.employee,it.note,it.status,it.amount.toString(),it.date)}
+    val filteredContracts=contracts.filter{SazehbanSearch.matchesAny(search,it.name,it.trade,it.total.toString())}
+    val filteredPayments=payments.filter{SazehbanSearch.matchesAny(search,it.name,it.note,it.amount.toString(),it.date)}
+    val filteredExpenses=expenses.filter{SazehbanSearch.matchesAny(expenseSearch,it.title,it.employee,it.note,it.status,it.amount.toString(),it.date)}
     val totalPaid=payments.filter { it.settled }.fold(BigInteger.ZERO){sum,item->sum.add(BigInteger.valueOf(item.amount))}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text(tr("حسابداری و پرداخت‌های پروژه"),style=MaterialTheme.typography.headlineSmall)
@@ -558,12 +557,8 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                         }
                     },modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پیش‌نویس پرداخت"))}
                 }
-                OutlinedTextField(search,{search=it},label={Text(tr("جست‌وجوی استادکار با نام"))},modifier=Modifier.fillMaxWidth())
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()){
-                    Button(onClick={appliedSearch=search.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
-                    OutlinedButton(onClick={search="";appliedSearch=""}){Text(tr("پاک‌کردن"))}
-                }
-                Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium)
+                OutlinedTextField(search,{search=it},label={Text(tr("جست‌وجوی استادکار، قرارداد یا پرداخت"))},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={if(search.isNotBlank()) TextButton(onClick={search=""}){Text("پاک")}})
+Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium)
                 filteredPayments.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(p.name+" | "+financeMoney(p.amount)+" ریال");Text(if(p.settled) "تسویه‌شده" else "پیش‌نویس / تأییدنشده");Text(financeDisplayDate(p.date)+" — "+p.note);TextButton(onClick={notice="حذف سابقه پرداخت فقط از مسیر سند اصلاحی و با تأیید مجاز انجام می‌شود."},enabled=false){Text(tr("حذف قفل است"))}}}}
                 Text(tr("جمع پرداخت‌های این پروژه: ")+financeMoney(totalPaid)+" ریال")
             }
@@ -575,22 +570,33 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 OutlinedTextField(expenseAmount,{expenseAmount=financeFormatInput(it)},label={Text(tr("مبلغ به ریال"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("amount")}){Text(tr("🎙"))}})
                 OutlinedTextField(expenseNote,{expenseNote=it},label={Text(tr("فروشنده، فاکتور یا توضیح"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("note")}){Text(tr("🎙"))}})
                 Text(tr("روش پرداخت هزینه"))
-                Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()) {
-                    listOf("CASH" to "نقدی","CARD_TO_CARD" to "کارت‌به‌کارت","BANK_TRANSFER" to "واریز بانکی","CHEQUE" to "چکی","CREDIT" to "نسیه","INSTALLMENT" to "اقساطی").forEach { (key,label) ->
-                        FilterChip(selected=expensePaymentMethod==key,onClick={expensePaymentMethod=key},label={Text(label)})
-                    }
+                Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    listOf("CASH" to "نقدی","CARD_TO_CARD" to "کارت‌به‌کارت","BANK_TRANSFER" to "واریز بانکی","CHEQUE" to "چکی","CREDIT" to "نسیه","INSTALLMENT" to "اقساطی")
+                        .chunked(3).forEach { rowOptions ->
+                            Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()) {
+                                rowOptions.forEach { (key,label) ->
+                                    FilterChip(modifier=Modifier.weight(1f),selected=expensePaymentMethod==key,onClick={expensePaymentMethod=key},label={Text(label)})
+                                }
+                            }
+                        }
                 }
-                OutlinedTextField(expensePaymentTerms,{expensePaymentTerms=it},label={Text(tr("شرایط پرداخت / توافق با فروشنده"))},modifier=Modifier.fillMaxWidth())
-                OutlinedTextField(expensePaidAmount,{expensePaidAmount=financeFormatInput(it)},label={Text(tr("مبلغ پرداخت‌شده تا این لحظه (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
-                if(expensePaymentMethod in setOf("CREDIT","INSTALLMENT")) OutlinedTextField(expenseDueDate,{expenseDueDate=it},label={Text(tr("سررسید / تاریخ تسویه (شمسی)"))},modifier=Modifier.fillMaxWidth())
-                if(expensePaymentMethod=="CHEQUE") {
-                    OutlinedTextField(expenseChequeNumber,{expenseChequeNumber=it},label={Text(tr("شماره چک پرداختی"))},modifier=Modifier.fillMaxWidth())
-                    OutlinedTextField(expenseChequeDueDate,{expenseChequeDueDate=it},label={Text(tr("تاریخ سررسید چک (شمسی)"))},modifier=Modifier.fillMaxWidth())
+                Text("برای پرداخت نقدی، کارت‌به‌کارت یا واریز بانکی، مبلغ کل به‌صورت پیش‌فرض پرداخت‌شده ثبت می‌شود. برای پرداخت ناقص یا سررسید، جزئیات را باز کنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick={showExpenseDetails=!showExpenseDetails}) {
+                    Text(if(showExpenseDetails) "بستن جزئیات پرداخت" else "جزئیات پرداخت و سررسید · اختیاری")
+                }
+                if(showExpenseDetails || expensePaymentMethod!="CASH") {
+                    OutlinedTextField(expensePaidAmount,{expensePaidAmount=financeFormatInput(it)},label={Text(tr("مبلغ پرداخت‌شده تا این لحظه (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
+                    OutlinedTextField(expensePaymentTerms,{expensePaymentTerms=it},label={Text(tr("شرایط پرداخت / توافق با فروشنده"))},modifier=Modifier.fillMaxWidth())
+                    if(expensePaymentMethod in setOf("CREDIT","INSTALLMENT")) OutlinedTextField(expenseDueDate,{expenseDueDate=it},label={Text(tr("سررسید / تاریخ تسویه (شمسی)"))},modifier=Modifier.fillMaxWidth())
+                    if(expensePaymentMethod=="CHEQUE") {
+                        OutlinedTextField(expenseChequeNumber,{expenseChequeNumber=it},label={Text(tr("شماره چک پرداختی"))},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(expenseChequeDueDate,{expenseChequeDueDate=it},label={Text(tr("تاریخ سررسید چک (شمسی)"))},modifier=Modifier.fillMaxWidth())
+                    }
                 }
                 Text(tr("روش پرداخت، مبلغ پرداخت‌شده و تعهد باقی‌مانده همراه هزینه در پرونده مالی پروژه ثبت می‌شوند؛ ثبت محلی به معنی تأیید نهایی نیست."),style=MaterialTheme.typography.bodySmall)
                 Button(onClick={
                     val amount=financeDigits(expenseAmount)
-                    val paid=if(expensePaidAmount.isBlank()) 0L else financeDigits(expensePaidAmount)
+                    val paid=if(expensePaidAmount.isBlank()) { if(expensePaymentMethod in setOf("CASH","CARD_TO_CARD","BANK_TRANSFER")) amount else 0L } else financeDigits(expensePaidAmount)
                     val due=if(expenseDueDate.isNotBlank()) SazehbanFormat.parseDateInputToEpochMillis(expenseDueDate) else null
                     val chequeDue=if(expenseChequeDueDate.isNotBlank()) SazehbanFormat.parseDateInputToEpochMillis(expenseChequeDueDate) else null
                     val employee=employeeName.trim()
@@ -618,7 +624,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                                 ))
                             }.onSuccess {
                                 expenses.add(FinExpense(id,title,amount,employee,expenseNote.trim(),"در انتظار حسابدار","","",financeDate(),expensePaymentMethod,expensePaymentTerms.trim(),paid,if(paid==amount) "PAID" else if(paid>0L) "PARTIALLY_PAID" else "UNPAID",due,expenseChequeNumber.trim().ifBlank { null },chequeDue))
-                                expenseTitle="";expenseAmount="";expenseNote="";expensePaymentTerms="";expenseDueDate="";expenseChequeNumber="";expenseChequeDueDate="";expensePaidAmount="0";expensePaymentMethod="CASH"
+                                expenseTitle="";expenseAmount="";expenseNote="";expensePaymentTerms="";expenseDueDate="";expenseChequeNumber="";expenseChequeDueDate="";expensePaidAmount="";expensePaymentMethod="CASH";showExpenseDetails=false
                                 notice="هزینه و شرایط پرداخت در پرونده مالی همین پروژه ثبت شد؛ هنوز به حسابدار سرور ارسال یا تأیید نشده است."
                             }.onFailure { notice="ثبت هزینه ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
                         }
@@ -628,12 +634,8 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             else->{
                 Text(tr("گردش تأیید هزینه‌ها"),style=MaterialTheme.typography.titleMedium)
                 Text(tr("حسابدار ابتدا بررسی می‌کند؛ سپس مدیر تأیید نهایی می‌دهد."))
-                OutlinedTextField(expenseSearch,{expenseSearch=it},label={Text(tr("جست‌وجوی هزینه با شرح، نام ثبت‌کننده، مبلغ یا تاریخ"))},modifier=Modifier.fillMaxWidth())
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()){
-                    Button(onClick={appliedExpenseSearch=expenseSearch.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
-                    OutlinedButton(onClick={expenseSearch="";appliedExpenseSearch=""}){Text(tr("پاک‌کردن"))}
-                }
-                filteredExpenses.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                OutlinedTextField(expenseSearch,{expenseSearch=it},label={Text(tr("جست‌وجوی هزینه با شرح، نام، مبلغ یا تاریخ"))},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={if(expenseSearch.isNotBlank()) TextButton(onClick={expenseSearch=""}){Text("پاک")}})
+filteredExpenses.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text(e.title+" — "+financeMoney(e.amount)+" ریال",style=MaterialTheme.typography.titleSmall)
                     Text(tr("ثبت‌کننده: ")+e.employee+" | "+financeDisplayDate(e.date));Text(tr("شرح: ")+e.note)
                     val methodLabel = when(e.paymentMethod) { "CASH" -> "نقدی"; "CARD_TO_CARD" -> "کارت‌به‌کارت"; "BANK_TRANSFER" -> "واریز بانکی"; "CHEQUE" -> "چکی"; "CREDIT" -> "نسیه"; "INSTALLMENT" -> "اقساطی"; else -> "تعیین‌نشده" }

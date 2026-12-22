@@ -75,7 +75,7 @@ private fun buildOperationsEmployeeSnapshot(prefs:android.content.SharedPreferen
   val k="team_audit_"+teamKey(project);val log=JSONArray(prefs.getString(k,"[]")?:"[]");log.put(JSONObject().put("at",System.currentTimeMillis()).put("action","team_changed").put("count",members.size));while(log.length()>300)log.remove(0);prefs.edit().putString(k,log.toString()).apply()
   return true
  }
- var name by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var department by remember{mutableStateOf("مدیریت پروژه")};var role by remember{mutableStateOf("کارمند")};var testRecord by remember{mutableStateOf(false)};var pendingDeleteId by remember{mutableStateOf<String?>(null)};var editingMemberId by remember{mutableStateOf<String?>(null)};var selectedPermissions by remember{mutableStateOf(setOf("مشاهده پروژه"))};var confirmClean by remember{mutableStateOf(false)};var teamSearch by remember{mutableStateOf("")};var appliedTeamSearch by remember{mutableStateOf("")}
+ var name by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var department by remember{mutableStateOf("مدیریت پروژه")};var role by remember{mutableStateOf("کارمند")};var testRecord by remember{mutableStateOf(false)};var pendingDeleteId by remember{mutableStateOf<String?>(null)};var editingMemberId by remember{mutableStateOf<String?>(null)};var selectedPermissions by remember{mutableStateOf(setOf("مشاهده پروژه"))};var confirmClean by remember{mutableStateOf(false)};var teamSearch by remember{mutableStateOf("")};var showTeamAdvanced by remember{mutableStateOf(false)}
  val departments=listOf("مدیریت پروژه","دفتر فنی و مهندسی","حسابداری و مالی","خرید و تدارکات","انبار","کارگاه و اجرا","ایمنی و HSE","کنترل کیفیت","منابع انسانی")
  val roles=listOf("مدیر پروژه","معاون مدیر پروژه","حسابدار","مهندس ناظر","مهندس اجرا","مسئول خرید","انباردار","مسئول HSE","سرپرست کارگاه","استادکار","کارمند")
  val permissions=listOf("مشاهده پروژه","ثبت اطلاعات","ویرایش اطلاعات","ثبت هزینه","مشاهده مالی","تأیید هزینه","مدیریت خرید","مدیریت اسناد","گزارش‌گیری","مدیریت کارکنان","حذف اطلاعات")
@@ -86,14 +86,18 @@ private fun buildOperationsEmployeeSnapshot(prefs:android.content.SharedPreferen
   Text("پروژه: ${project.ifBlank{"انتخاب نشده"}}",style=MaterialTheme.typography.titleMedium)
   Text("این فهرست محلی و مخصوص همین پروژه است. احراز هویت سازمانی و همگام‌سازی چنددستگاهی هنوز به سرور متصل نیست؛ بنابراین این گزینه‌ها فعلاً تنظیم دسترسی داخلی‌اند، نه امنیت حساب کاربری واقعی.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
   OutlinedTextField(name,{name=it},label={Text("نام و نام خانوادگی")},modifier=Modifier.fillMaxWidth())
-  OutlinedTextField(phone,{phone=it},label={Text("شماره تماس اختیاری")},modifier=Modifier.fillMaxWidth())
+  OutlinedButton(onClick={showTeamAdvanced=!showTeamAdvanced},modifier=Modifier.fillMaxWidth()){Text(if(showTeamAdvanced)"بستن تنظیمات تکمیلی" else "اطلاعات تماس و دسترسی‌ها · اختیاری")}
   var deptOpen by remember{mutableStateOf(false)}
   ExposedDropdownMenuBox(expanded=deptOpen,onExpandedChange={deptOpen=!deptOpen}){OutlinedTextField(department,{},readOnly=true,label={Text("واحد سازمانی")},modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(expanded=deptOpen,onDismissRequest={deptOpen=false}){departments.forEach{DropdownMenuItem(text={Text(it)},onClick={department=it;deptOpen=false})}}}
   var roleOpen by remember{mutableStateOf(false)}
   ExposedDropdownMenuBox(expanded=roleOpen,onExpandedChange={roleOpen=!roleOpen}){OutlinedTextField(role,{},readOnly=true,label={Text("سمت")},modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(expanded=roleOpen,onDismissRequest={roleOpen=false}){roles.forEach{DropdownMenuItem(text={Text(it)},onClick={role=it;roleOpen=false})}}}
-  Text("دسترسی‌های موردنیاز")
-  permissions.forEach{p->Row{Checkbox(checked=p in selectedPermissions,onCheckedChange={v->selectedPermissions=if(v)selectedPermissions+p else selectedPermissions-p});Text(p,modifier=Modifier.padding(top=12.dp))}}
-  Row{Checkbox(checked=testRecord,onCheckedChange={testRecord=it});Text("ثبت آزمایشی",modifier=Modifier.padding(top=12.dp))}
+  if(showTeamAdvanced){
+      OutlinedTextField(phone,{phone=it},label={Text("شماره تماس اختیاری")},modifier=Modifier.fillMaxWidth())
+      Text("دسترسی‌های موردنیاز")
+      permissions.forEach{p->Row{Checkbox(checked=p in selectedPermissions,onCheckedChange={v->selectedPermissions=if(v)selectedPermissions+p else selectedPermissions-p});Text(p,modifier=Modifier.padding(top=12.dp))}}
+      Row{Checkbox(checked=testRecord,onCheckedChange={testRecord=it});Text("ثبت آزمایشی",modifier=Modifier.padding(top=12.dp))}
+    
+  }
   Button(onClick={
    if(project.isBlank()||name.isBlank()) notice="نام پروژه و کارمند الزامی است."
    else if(members.any{it.id!=editingMemberId&&it.name.equals(name.trim(),true)&&it.active}) notice="کارمند فعال دیگری با همین نام در این پروژه وجود دارد."
@@ -103,16 +107,15 @@ private fun buildOperationsEmployeeSnapshot(prefs:android.content.SharedPreferen
     val item=TeamMember(editingMemberId?:java.util.UUID.randomUUID().toString(),name.trim(),phone.trim(),department,role,selectedPermissions,testRecord,preserveActive)
     val before=members.toList()
     if(existing>=0) members[existing]=item else members.add(item)
-    if(persist()) { editingMemberId=null;name="";phone="";testRecord=false;selectedPermissions=setOf("مشاهده پروژه");notice="اطلاعات کارمند در پروژه «$project» ذخیره شد." }
+    if(persist()) { editingMemberId=null;name="";phone="";testRecord=false;selectedPermissions=setOf("مشاهده پروژه");showTeamAdvanced=false;notice="اطلاعات کارمند در پروژه «$project» ذخیره شد." }
     else { members.clear();members.addAll(before) }
    }
   },modifier=Modifier.fillMaxWidth()){Text(if(editingMemberId==null)"افزودن کارمند" else "ذخیره ویرایش کارمند")}
   OutlinedButton(onClick={confirmClean=true},modifier=Modifier.fillMaxWidth()){Text("پاک‌سازی ثبت‌های آزمایشی (${members.count{it.testRecord}})")}
   if(notice.isNotBlank())Text(notice,color=MaterialTheme.colorScheme.primary)
   Text("کارکنان پروژه: ${members.size}",style=MaterialTheme.typography.titleMedium)
-  OutlinedTextField(teamSearch,{teamSearch=it;appliedTeamSearch=""},label={Text("جست‌وجوی نام، سمت، واحد یا شماره تماس")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { Button(onClick={appliedTeamSearch=teamSearch.trim();notice="جست‌وجوی کارکنان تأیید و اجرا شد."},modifier=Modifier.weight(1f)){Text("تأیید جست‌وجو")};OutlinedButton(onClick={teamSearch="";appliedTeamSearch=""}){Text("پاک‌کردن")} }
-  val visibleMembers=members.filter{appliedTeamSearch.isBlank()||SazehbanSearch.matchesAny(appliedTeamSearch,it.name,it.phone,it.department,it.role)}
-  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){visibleMembers.forEach{m->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text(m.name,style=MaterialTheme.typography.titleMedium);Text("${m.department} | ${m.role}");if(m.phone.isNotBlank())Text(m.phone);Text("دسترسی: ${m.permissions.joinToString("، ")}",style=MaterialTheme.typography.bodySmall);Text(if(m.testRecord)"آزمایشی" else "واقعی");Row{TextButton(onClick={val i=members.indexOfFirst{it.id==m.id};if(i>=0){val before=members.toList();members[i]=m.copy(active=!m.active);if(!persist()){members.clear();members.addAll(before)}}}){Text(if(m.active)"غیرفعال‌سازی" else "فعال‌سازی")};TextButton(onClick={editingMemberId=m.id;name=m.name;phone=m.phone;department=m.department;role=m.role;selectedPermissions=m.permissions;testRecord=m.testRecord;notice="اطلاعات برای ویرایش بارگذاری شد."}){Text("ویرایش")};TextButton(onClick={pendingDeleteId=m.id}){Text("حذف")}}}}}}
+  OutlinedTextField(teamSearch,{teamSearch=it},label={Text("جست‌وجوی نام، سمت، واحد یا شماره تماس")},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={if(teamSearch.isNotBlank()) TextButton(onClick={teamSearch=""}){Text("پاک")}})
+val visibleMembers=members.filter{teamSearch.isBlank()||SazehbanSearch.matchesAny(teamSearch,it.name,it.phone,it.department,it.role)}
+  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){visibleMembers.forEach{m->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text(m.name,style=MaterialTheme.typography.titleMedium);Text("${m.department} | ${m.role}");if(m.phone.isNotBlank())Text(m.phone);Text("دسترسی: ${m.permissions.joinToString("، ")}",style=MaterialTheme.typography.bodySmall);Text(if(m.testRecord)"آزمایشی" else "واقعی");Row{TextButton(onClick={val i=members.indexOfFirst{it.id==m.id};if(i>=0){val before=members.toList();members[i]=m.copy(active=!m.active);if(!persist()){members.clear();members.addAll(before)}}}){Text(if(m.active)"غیرفعال‌سازی" else "فعال‌سازی")};TextButton(onClick={editingMemberId=m.id;name=m.name;phone=m.phone;department=m.department;role=m.role;selectedPermissions=m.permissions;testRecord=m.testRecord;showTeamAdvanced=true;notice="اطلاعات برای ویرایش بارگذاری شد."}){Text("ویرایش")};TextButton(onClick={pendingDeleteId=m.id}){Text("حذف")}}}}}}
  }
 }

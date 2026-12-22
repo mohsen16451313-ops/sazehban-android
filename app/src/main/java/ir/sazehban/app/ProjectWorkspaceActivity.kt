@@ -144,6 +144,59 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                         }
                     }
                 }
+                item {
+                    SectionCard("دسترسی سریع به بخش‌های پروژه") {
+                        Text("بخش موردنیاز را مستقیم باز کن؛ اطلاعات و سوابق پایین‌تر قرار دارند.", style = MaterialTheme.typography.bodySmall)
+                        var financeOpen by remember { mutableStateOf(false) }
+                        var peopleOpen by remember { mutableStateOf(false) }
+                        var siteOpen by remember { mutableStateOf(false) }
+                        WorkspaceButton("مالی و خرید", "Finance") {
+                            context.startActivity(Intent(context, FinanceActivity::class.java).putExtra("project_name", projectName))
+                        }
+                        WorkspaceButton("ثبت و پیگیری خریدها", "Purchases") {
+                            context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", projectName))
+                        }
+                        WorkspaceButton("فروش واحدها", "Sales") {
+                            context.startActivity(Intent(context, ProjectSalesActivity::class.java).putExtra("project_name", projectName))
+                        }
+                        OutlinedButton(onClick = { peopleOpen = !peopleOpen }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (peopleOpen) "بستن امور قرارداد و کارکنان" else "قراردادها و کارکنان  ·  بیشتر")
+                        }
+                        if (peopleOpen) {
+                            WorkspaceButton("قراردادها و استادکاران", "Contractors") {
+                                context.startActivity(Intent(context, ContractorDirectoryActivity::class.java).putExtra("project_name", projectName))
+                            }
+                            WorkspaceButton("تیم و کارکنان", "Team") {
+                                context.startActivity(Intent(context, ProjectTeamActivity::class.java).putExtra("project_name", projectName))
+                            }
+                        }
+                        OutlinedButton(onClick = { siteOpen = !siteOpen }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (siteOpen) "بستن امور کارگاه و نقشه" else "کارگاه و نقشه  ·  بیشتر")
+                        }
+                        if (siteOpen) {
+                            WorkspaceButton("عملیات و حضور و غیاب", "Operations") {
+                                context.startActivity(Intent(context, OperationsActivity::class.java).putExtra("project_name", projectName))
+                            }
+                            WorkspaceButton("متره و برآورد", "Estimate") {
+                                context.startActivity(Intent(context, BuildingEstimatorActivity::class.java).putExtra("project_name", projectName))
+                            }
+                            WorkspaceButton("نقشه و اندازه‌گیری", "Plans") {
+                                context.startActivity(Intent(context, PlanMeasurementActivity::class.java).putExtra("project_name", projectName))
+                            }
+                        }
+                        OutlinedButton(onClick = { financeOpen = !financeOpen }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (financeOpen) "بستن اسناد و دستیار" else "اسناد و دستیار هوشمند  ·  بیشتر")
+                        }
+                        if (financeOpen) {
+                            WorkspaceButton("اسناد و مجوزها", "Documents") {
+                                context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", projectName))
+                            }
+                            WorkspaceButton("دستیار هوشمند پروژه", "AI") {
+                                context.startActivity(Intent(context, UnifiedAiStudioActivity::class.java).putExtra("project_name", projectName))
+                            }
+                        }
+                    }
+                }
                 if (data == null && loadError.isBlank()) {
                     item { CircularProgressIndicator() }
                 }
@@ -233,59 +286,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                         }
                     }
                 }
-                item {
-                    SectionCard("۵. کارهای پروژه") {
-                        Text("کار موردنظرت را انتخاب کن. همه بخش‌ها به همین پروژه متصل‌اند.", style = MaterialTheme.typography.bodySmall)
-                        var financeOpen by remember { mutableStateOf(false) }
-                        var peopleOpen by remember { mutableStateOf(false) }
-                        var siteOpen by remember { mutableStateOf(false) }
-                        WorkspaceButton("مالی و خرید", "Finance") {
-                            context.startActivity(Intent(context, FinanceActivity::class.java).putExtra("project_name", projectName))
-                        }
-                        WorkspaceButton("ثبت و پیگیری خریدها", "Purchases") {
-                            context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", projectName))
-                        }
-                        WorkspaceButton("فروش واحدها", "Sales") {
-                            context.startActivity(Intent(context, ProjectSalesActivity::class.java).putExtra("project_name", projectName))
-                        }
-                        OutlinedButton(onClick = { peopleOpen = !peopleOpen }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (peopleOpen) "بستن امور قرارداد و کارکنان" else "قراردادها و کارکنان  ·  بیشتر")
-                        }
-                        if (peopleOpen) {
-                            WorkspaceButton("قراردادها و استادکاران", "Contractors") {
-                                context.startActivity(Intent(context, ContractorDirectoryActivity::class.java).putExtra("project_name", projectName))
-                            }
-                            WorkspaceButton("تیم و کارکنان", "Team") {
-                                context.startActivity(Intent(context, ProjectTeamActivity::class.java).putExtra("project_name", projectName))
-                            }
-                        }
-                        OutlinedButton(onClick = { siteOpen = !siteOpen }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (siteOpen) "بستن امور کارگاه و نقشه" else "کارگاه و نقشه  ·  بیشتر")
-                        }
-                        if (siteOpen) {
-                            WorkspaceButton("عملیات و حضور و غیاب", "Operations") {
-                                context.startActivity(Intent(context, OperationsActivity::class.java).putExtra("project_name", projectName))
-                            }
-                            WorkspaceButton("متره و برآورد", "Estimate") {
-                                context.startActivity(Intent(context, BuildingEstimatorActivity::class.java).putExtra("project_name", projectName))
-                            }
-                            WorkspaceButton("نقشه و اندازه‌گیری", "Plans") {
-                                context.startActivity(Intent(context, PlanMeasurementActivity::class.java).putExtra("project_name", projectName))
-                            }
-                        }
-                        OutlinedButton(onClick = { financeOpen = !financeOpen }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (financeOpen) "بستن اسناد و دستیار" else "اسناد و دستیار هوشمند  ·  بیشتر")
-                        }
-                        if (financeOpen) {
-                            WorkspaceButton("اسناد و مجوزها", "Documents") {
-                                context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", projectName))
-                            }
-                            WorkspaceButton("دستیار هوشمند پروژه", "AI") {
-                                context.startActivity(Intent(context, UnifiedAiStudioActivity::class.java).putExtra("project_name", projectName))
-                            }
-                        }
-                    }
-                }
+
             }
         }
 }
