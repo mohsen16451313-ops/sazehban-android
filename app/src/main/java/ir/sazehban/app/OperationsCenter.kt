@@ -188,9 +188,9 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
     var opsSearch by remember(activeProject) { mutableStateOf("") }
     var editingEmployeeId by remember(activeProject) { mutableStateOf<Long?>(null) }
     val filteredProjects=projects.filter{SazehbanSearch.matchesAny(opsSearch,it.name,it.address,it.budget.toString())}
-    val filteredEmployees=employees.filter{SazehbanSearch.matchesAny(appliedOpsSearch,it.name,it.phone,it.role,it.project,it.basePay.toString())}
-    val filteredAttendance=attendance.filter{SazehbanSearch.matchesAny(appliedOpsSearch,it.employeeName,it.date)}
-    val filteredChecks=checks.filter{SazehbanSearch.matchesAny(appliedOpsSearch,it.number,it.bank,it.amount.toString(),it.dueDate,it.kind,it.party)}
+    val filteredEmployees=employees.filter{SazehbanSearch.matchesAny(opsSearch,it.name,it.phone,it.role,it.project,it.basePay.toString())}
+    val filteredAttendance=attendance.filter{SazehbanSearch.matchesAny(opsSearch,it.employeeName,it.date)}
+    val filteredChecks=checks.filter{SazehbanSearch.matchesAny(opsSearch,it.number,it.bank,it.amount.toString(),it.dueDate,it.kind,it.party)}
     val today=opsToday(); val month=today.take(7)
     val dueSoon=checks.filter{c->!c.settled && runCatching{val due=SazehbanFormat.parseDateInputToEpochMillis(c.dueDate) ?: Long.MAX_VALUE;val now=SazehbanFormat.parseDateInputToEpochMillis(today) ?: System.currentTimeMillis();due>=now && due-now<=259200000L}.getOrDefault(false)}
 
@@ -202,13 +202,8 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
         Text(tr("پروژه فعال و محل ثبت سوابق: $activeProject"),style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.Bold)
         if(dueSoon.isNotEmpty()) Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.errorContainer)){Column(Modifier.padding(12.dp)){Text(tr("هشدار: چک نزدیک سررسید"),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onErrorContainer);dueSoon.forEach{Text(tr("شماره ")+it.number+" | "+it.dueDate+" | "+opsFormat(it.amount)+" ریال")}}}
         ScrollableTabRow(selectedTabIndex=tab){listOf("پروژه‌ها","کارمندان","حضور و غیاب","چک‌ها","حقوق").forEachIndexed{i,label->Tab(selected=tab==i,onClick={tab=i},text={Text(tr(label))})}}
-        OutlinedTextField(opsSearch,{opsSearch=it},label={Text(tr("جست‌وجوی سراسری: پروژه، کارمند، حضور، چک، مبلغ، تاریخ و طرف حساب"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp), modifier=Modifier.fillMaxWidth()) {
-            Button(onClick={appliedOpsSearch=opsSearch.trim();notice=if(appliedOpsSearch.isBlank())"فیلتر جست‌وجو پاک شد؛ همه موارد نمایش داده می‌شوند." else "جست‌وجو تأیید و اجرا شد."},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
-            OutlinedButton(onClick={opsSearch="";appliedOpsSearch="";notice="جست‌وجو پاک شد."}){Text(tr("پاک‌کردن"))}
-        }
-        if(appliedOpsSearch.isNotBlank()) Text(tr("فیلتر فعال: $appliedOpsSearch"),style=MaterialTheme.typography.bodySmall)
-        when(tab){
+        OutlinedTextField(opsSearch,{opsSearch=it},label={Text(tr("جست‌وجوی پروژه، کارمند، حضور یا چک"))},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={if(opsSearch.isNotBlank()) TextButton(onClick={opsSearch=""}){Text("پاک")}})
+when(tab){
             0->{
                 Text(tr("افزودن پروژه"),fontWeight=FontWeight.Bold)
                 OutlinedTextField(pName,{pName=it},label={Text(tr("نام پروژه"))},modifier=Modifier.fillMaxWidth())
