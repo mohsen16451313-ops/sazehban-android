@@ -187,6 +187,21 @@ private fun SazehbanApp() {
     var projectSearchApplied by remember { mutableStateOf("") }
     var projectMessage by remember { mutableStateOf("") }
     var projectToRemove by remember { mutableStateOf<String?>(null) }
+    var projectUnits by remember(project) { mutableStateOf<List<ir.sazehban.app.data.ProjectUnitEntity>>(emptyList()) }
+    var selectedUnit by remember { mutableStateOf<ir.sazehban.app.data.ProjectUnitEntity?>(null) }
+    var unitBuilding by remember { mutableStateOf("") }
+    var unitNumber by remember { mutableStateOf("") }
+    var unitFloor by remember { mutableStateOf("") }
+    var unitUseType by remember { mutableStateOf("RESIDENTIAL") }
+    var unitArea by remember { mutableStateOf("") }
+    var unitParking by remember { mutableStateOf("") }
+    var unitStorage by remember { mutableStateOf("") }
+    var unitOwnerId by remember { mutableStateOf("") }
+    var unitSaleStatus by remember { mutableStateOf("UNASSIGNED") }
+    var unitSalePrice by remember { mutableStateOf("") }
+    var unitNotes by remember { mutableStateOf("") }
+    var unitMessage by remember { mutableStateOf("") }
+    var unitSaving by remember { mutableStateOf(false) }
     val projects = remember {
         mutableStateListOf<String>().apply {
             try {
@@ -420,6 +435,17 @@ private fun SazehbanApp() {
                 error = "بازیابی ناموفق بود: ${e.message ?: "فایل نامعتبر است."}"
             }
         }
+    }
+    LaunchedEffect(project) {
+        projectUnits = emptyList()
+        val scopedProjectId = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+            .take(16).joinToString("") { "%02x".format(it) }
+        projectUnits = runCatching {
+            withContext(Dispatchers.IO) {
+                SazehbanDatabase.get(context).projectProfiles().units("local-default-organization", scopedProjectId)
+            }
+        }.getOrDefault(emptyList())
     }
     val total = expenses.sumOf { it.amount }
     var financeDashboardRows by remember(project) {
@@ -900,7 +926,35 @@ private fun SazehbanApp() {
                                             }
                                         }
                                     }
-                                    Text(tr("توجه: این تغییر، فهرست پروژه‌ها و انتخاب پروژه را ذخیره می‌کند؛ اتصال کامل تمام اسناد و ماژول‌ها به شناسه مستقل هر پروژه مرحله بعدی است."),
+                                    Divider()
+                                    Text("واحدهای پروژه فعال: " + projectUnits.size, fontWeight = FontWeight.Bold, color = Navy)
+                                    projectUnits.forEach { unit ->
+                                        Card(colors = CardDefaults.cardColors(containerColor = Canvas), shape = RoundedCornerShape(12.dp)) {
+                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text("واحد " + unit.unitNumber, fontWeight = FontWeight.SemiBold, color = Ink)
+                                                    Text("ساختمان " + unit.buildingNumber + " | طبقه " + unit.floorNumber + " | " + unit.useType, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                                    Text(if (unit.areaSqm > 0.0) "متراژ: " + unit.areaSqm + " مترمربع" else "متراژ ثبت نشده", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                TextButton(onClick = {
+                                                    selectedUnit = unit
+                                                    unitBuilding = unit.buildingNumber.toString()
+                                                    unitNumber = unit.unitNumber
+                                                    unitFloor = unit.floorNumber.toString()
+                                                    unitUseType = unit.useType
+                                                    unitArea = if (unit.areaSqm > 0.0) unit.areaSqm.toString() else ""
+                                                    unitParking = unit.parkingNumber.orEmpty()
+                                                    unitStorage = unit.storageNumber.orEmpty()
+                                                    unitOwnerId = unit.ownerId.orEmpty()
+                                                    unitSaleStatus = unit.saleStatus
+                                                    unitSalePrice = if (unit.salePriceRial > 0L) unit.salePriceRial.toString() else ""
+                                                    unitNotes = unit.notes
+                                                    unitMessage = ""
+                                                }) { Text("ویرایش") }
+                                            }
+                                        }
+                                    }
+                                    Text("ویرایش واحدها فقط اطلاعات همان پروژه را تغییر می‌دهد؛ سوابق مالی و اسناد مستقل حفظ می‌شوند.",
                                         color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -1132,6 +1186,77 @@ private fun SazehbanApp() {
             }
         }
     }
+        if (selectedUnit != null) {
+            AlertDialog(
+                onDismissRequest = { if (!unitSaving) selectedUnit = null },
+                title = { Text("ویرایش واحد " + selectedUnit?.unitNumber.orEmpty()) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.heightIn(max = 520.dp)) {
+                        OutlinedTextField(unitNumber, { unitNumber = it }, label = { Text("شماره واحد") }, singleLine = true)
+                        OutlinedTextField(unitBuilding, { unitBuilding = it }, label = { Text("شماره ساختمان") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(unitFloor, { unitFloor = it }, label = { Text("طبقه") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(unitArea, { unitArea = it }, label = { Text("متراژ مترمربع") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                        OutlinedTextField(unitUseType, { unitUseType = it.trim().uppercase(Locale.ROOT) }, label = { Text("کاربری: RESIDENTIAL / COMMERCIAL / OFFICE / OTHER") }, singleLine = true)
+                        OutlinedTextField(unitParking, { unitParking = it }, label = { Text("شماره پارکینگ") }, singleLine = true)
+                        OutlinedTextField(unitStorage, { unitStorage = it }, label = { Text("شماره انباری") }, singleLine = true)
+                        OutlinedTextField(unitOwnerId, { unitOwnerId = it }, label = { Text("شناسه مالک (اختیاری)") }, singleLine = true)
+                        OutlinedTextField(unitSaleStatus, { unitSaleStatus = it.trim().uppercase(Locale.ROOT) }, label = { Text("وضعیت: UNASSIGNED / AVAILABLE / RESERVED / SOLD / NOT_FOR_SALE") }, singleLine = true)
+                        OutlinedTextField(unitSalePrice, { unitSalePrice = it }, label = { Text("قیمت فروش به ریال") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(unitNotes, { unitNotes = it }, label = { Text("توضیحات") }, minLines = 2)
+                        if (unitMessage.isNotBlank()) Text(unitMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !unitSaving, onClick = {
+                        val target = selectedUnit ?: return@TextButton
+                        val building = unitBuilding.toIntOrNull()
+                        val floor = unitFloor.toIntOrNull()
+                        val area = runCatching { java.math.BigDecimal(normalizeDigits(unitArea).replace("٫", ".")).toDouble() }.getOrNull()
+                        val normalizedPrice = normalizeDigits(unitSalePrice).replace(",", "").replace("٬", "").trim()
+                        val price = if (normalizedPrice.isBlank()) 0L else normalizedPrice.toLongOrNull() ?: -1L
+                        val validTypes = setOf("RESIDENTIAL", "COMMERCIAL", "OFFICE", "OTHER")
+                        val validStatuses = setOf("UNASSIGNED", "AVAILABLE", "RESERVED", "SOLD", "NOT_FOR_SALE")
+                        when {
+                            unitNumber.isBlank() -> unitMessage = "شماره واحد الزامی است."
+                            building == null || building <= 0 || floor == null -> unitMessage = "شماره ساختمان و طبقه معتبر وارد کنید."
+                            area == null || area < 0.0 || !area.isFinite() -> unitMessage = "متراژ باید عدد معتبر و غیرمنفی باشد."
+                            unitUseType !in validTypes -> unitMessage = "کاربری نامعتبر است."
+                            unitSaleStatus !in validStatuses -> unitMessage = "وضعیت فروش نامعتبر است."
+                            price < 0L -> unitMessage = "قیمت فروش نامعتبر است."
+                            projectUnits.any { it.id != target.id && it.unitNumber.equals(unitNumber.trim(), true) } -> unitMessage = "شماره واحد در این پروژه تکراری است."
+                            else -> {
+                                unitSaving = true
+                                projectRenameScope.launch {
+                                    try {
+                                        val projectId = java.security.MessageDigest.getInstance("SHA-256")
+                                            .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                                            .take(16).joinToString("") { "%02x".format(it) }
+                                        withContext(Dispatchers.IO) {
+                                            val changed = SazehbanDatabase.get(context).projectProfiles().updateUnit(
+                                                "local-default-organization", projectId, target.id, building!!,
+                                                unitNumber.trim(), floor!!, unitUseType, area!!,
+                                                unitParking.trim().ifBlank { null }, unitStorage.trim().ifBlank { null },
+                                                unitOwnerId.trim().ifBlank { null }, unitSaleStatus, price, unitNotes.trim(),
+                                                System.currentTimeMillis()
+                                            )
+                                            check(changed == 1) { "واحد پیدا نشد یا بایگانی شده است." }
+                                        }
+                                        projectUnits = withContext(Dispatchers.IO) {
+                                            SazehbanDatabase.get(context).projectProfiles().units("local-default-organization", projectId)
+                                        }
+                                        selectedUnit = null
+                                        projectMessage = "مشخصات واحد با موفقیت ذخیره شد."
+                                    } catch (e: Exception) {
+                                        unitMessage = e.message ?: "ذخیره واحد ناموفق بود."
+                                    } finally { unitSaving = false }
+                                }
+                            }
+                        }
+                    }) { Text(if (unitSaving) "در حال ذخیره..." else "ذخیره تغییرات") }
+                },
+                dismissButton = { TextButton(enabled = !unitSaving, onClick = { selectedUnit = null }) { Text("انصراف") } }
+            )
+        }
         if (showRenameProjectDialog) {
             AlertDialog(
                 onDismissRequest = { showRenameProjectDialog = false },
