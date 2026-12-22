@@ -161,6 +161,7 @@ private fun SazehbanApp() {
     var language by remember { mutableStateOf(SazehbanLanguage.load(context)) }
     var project by remember { mutableStateOf(prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه") }
     var newProjectName by remember { mutableStateOf("") }
+    var projectSearch by remember { mutableStateOf("") }
     var projectMessage by remember { mutableStateOf("") }
     var projectToRemove by remember { mutableStateOf<String?>(null) }
     val projects = remember {
@@ -555,7 +556,8 @@ private fun SazehbanApp() {
                                     if (projectMessage.isNotBlank()) Text(projectMessage, color = Teal, style = MaterialTheme.typography.bodySmall)
                                     Divider()
                                     Text(tr("فهرست پروژه‌های ذخیره‌شده (${projects.size})"), fontWeight = FontWeight.Bold, color = Ink)
-                                    projects.forEach { savedProject ->
+                                    OutlinedTextField(projectSearch,{projectSearch=it},label={Text(tr("جست‌وجوی نام پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                                    projects.filter { SazehbanSearch.matches(it, projectSearch) }.forEach { savedProject ->
                                         Card(colors = CardDefaults.cardColors(containerColor = if (savedProject == project) Color(0xFFE8F5F3) else Canvas),
                                             shape = RoundedCornerShape(14.dp)) {
                                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
