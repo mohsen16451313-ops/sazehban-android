@@ -74,12 +74,23 @@ private fun projectFolder(context: Context, project: String): File {
     return File(context.filesDir, "project-documents/$key").apply { mkdirs() }
 }
 private fun copyIntoProject(context: Context, project: String, source: Uri, displayName: String): File {
-    val target = File(projectFolder(context, project), "${System.currentTimeMillis()}_${safeFileName(displayName)}")
-    context.contentResolver.openInputStream(source).use { input ->
-        requireNotNull(input) { "امکان خواندن فایل انتخاب‌شده وجود ندارد." }
-        target.outputStream().use { output -> input.copyTo(output) }
+    val folder = projectFolder(context, project)
+    val uniqueName = "${System.currentTimeMillis()}_${java.util.UUID.randomUUID()}_${safeFileName(displayName)}"
+    val target = File(folder, uniqueName)
+    val temporary = File(folder, "$uniqueName.part")
+    try {
+        context.contentResolver.openInputStream(source).use { input ->
+            requireNotNull(input) { "امکان خواندن فایل انتخاب‌شده وجود ندارد." }
+            temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+        }
+        check(temporary.length() > 0L) { "فایل انتخاب‌شده خالی است." }
+        check(temporary.renameTo(target)) { "ذخیره نهایی فایل انجام نشد." }
+        return target
+    } catch (error: Exception) {
+        temporary.delete()
+        target.delete()
+        throw error
     }
-    return target
 }
 private fun providerUri(context: Context, file: File): Uri =
     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -303,7 +314,7 @@ private fun ProjectDocumentsScreen(project: String) {
                                         ocrBusyId = doc.id
                                         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                                         runCatching {
-                                            val image = InputImage.fromFilePath(context, Uri.fromFile(file))
+                                            val image = InputImage.fromFilePath(context, providerUri(context, file))
                                             recognizer.process(image)
                                                 .addOnSuccessListener { result ->
                                                     recognizer.close()
