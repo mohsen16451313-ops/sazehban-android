@@ -85,7 +85,6 @@ private fun UnifiedAiStudioScreen(
                     PersianGeometryMark(Modifier.align(Alignment.TopEnd).size(38.dp))
                     Text("چه کاری انجام دهیم؟", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
-                Text("چه کاری انجام دهیم؟", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
                     "سؤال بپرسید، اطلاعات را بررسی کنید یا برای پروژه گزارش تهیه کنید.",
                     color = Color(0xFFE2F1EF),
