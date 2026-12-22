@@ -128,7 +128,8 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     val payments = remember(project) { mutableStateListOf<FinPayment>().apply {
         runCatching { val a=JSONArray(prefs.getString(financeKey("fin_payments",project),"[]")); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(FinPayment(o.optLong("id"),o.optLong("contractorId"),o.optString("name"),o.optLong("amount"),o.optString("note"),o.optString("date"))) } }
     } }
-    val expenses = remember { mutableStateListOf<FinExpense>().apply {
+    // Keep the expense ledger scoped to the selected project, matching contracts and payments.
+    val expenses = remember(project) { mutableStateListOf<FinExpense>().apply {
         runCatching { val a=JSONArray(prefs.getString(financeKey("fin_expenses",project),"[]")); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(FinExpense(o.optLong("id"),o.optString("title"),o.optLong("amount"),o.optString("employee"),o.optString("note"),o.optString("status","در انتظار حسابدار"),o.optString("accountant"),o.optString("manager"),o.optString("date"))) } }
     } }
     fun saveContracts(){val a=JSONArray();contracts.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("trade",it.trade).put("total",it.total))};prefs.edit().putString(financeKey("fin_contracts",project),a.toString()).apply()}
