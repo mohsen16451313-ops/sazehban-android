@@ -139,8 +139,10 @@ jobs:
           test -x "$APKSIGNER"
 
           BADGING="$("$AAPT" dump badging "$APK")"
-          printf '%s\n' "$BADGING" | grep -Fq "package: name='ir.sazehban.mobile' versionCode='130' versionName='1.30.0'"
-          echo "Package ID and strictly increased release version verified (129 -> 130)."
+          EXPECTED_VERSION_CODE="$GITHUB_RUN_NUMBER"
+          test "$EXPECTED_VERSION_CODE" -gt 129
+          printf '%s\n' "$BADGING" | grep -Fq "package: name='ir.sazehban.mobile' versionCode='$EXPECTED_VERSION_CODE' versionName='1.30.0'"
+          echo "Package ID and unique monotonic versionCode $EXPECTED_VERSION_CODE verified (greater than 129)."
 
           SIGNATURE="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
           printf '%s\n' "$SIGNATURE"
