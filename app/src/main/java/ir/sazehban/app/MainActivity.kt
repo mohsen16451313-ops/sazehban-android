@@ -52,7 +52,7 @@ private val Canvas = Color(0xFFF3F6FA)
 private val Ink = Color(0xFF17283B)
 private val Muted = Color(0xFF718096)
 
-private data class Expense(val title: String, val amount: Long, val project: String)
+private data class Expense(val title: String, val amount: Long, val project: String, val recordedBy: String = "")
 
 
 /** Convert legacy main-dashboard amounts (historically stored as Toman) once.
@@ -230,6 +230,8 @@ private fun SazehbanApp() {
     }
     var title by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
+    var expenseRecorder by remember { mutableStateOf("") }
+    var expenseSearch by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var contractDraft by remember { mutableStateOf(ContractorContract()) }
@@ -269,7 +271,7 @@ private fun SazehbanApp() {
                 val array = JSONArray(raw)
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
-                    add(Expense(item.optString("title"), item.optLong("amount"), item.optString("project")))
+                    add(Expense(item.optString("title"), item.optLong("amount"), item.optString("project"), item.optString("recordedBy")))
                 }
             } catch (_: Exception) { clear() }
         }
@@ -301,7 +303,7 @@ private fun SazehbanApp() {
                     val rawValue = item.optLong("amount", -1L)
                     val value = if (format == "sazehban-backup-v2") rawValue else runCatching { Math.multiplyExact(rawValue, 10L) }.getOrDefault(-1L)
                     require(value > 0L) { "مبلغ یکی از هزینه‌ها معتبر نیست." }
-                    restored.add(Expense(item.optString("title"), value, item.optString("project")))
+                    restored.add(Expense(item.optString("title"), value, item.optString("project"), item.optString("recordedBy")))
                 }
                 val extraKeys = listOf("contractor_contracts", "ops_projects", "ops_employees", "ops_attendance", "ops_checks")
                 extraKeys.forEach { key ->
@@ -609,9 +611,18 @@ private fun SazehbanApp() {
                                         singleLine = true,
                                         shape = RoundedCornerShape(14.dp)
                                     )
+                                    Text(tr("پروژه فعال: $project"), color = Teal, fontWeight = FontWeight.SemiBold)
+                                    OutlinedTextField(
+                                        value = expenseRecorder,
+                                        onValueChange = { expenseRecorder = it },
+                                        label = { Text(tr("نام ثبت‌کننده (اجباری)")) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
                                     OutlinedTextField(
                                         value = amount,
-                                        onValueChange = { amount = formatGroupedAmount(it); error = "" },
+                                        onValueChange = { amount = SazehbanFormat.normalizeDigits(it); error = "" },
                                         label = { Text(tr("مبلغ به ریال")) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.fillMaxWidth(),
@@ -621,14 +632,16 @@ private fun SazehbanApp() {
                                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                                     Button(
                                         onClick = {
-                                            val value = amount.replace(",", "").toLongOrNull()
-                                            if (title.isBlank() || value == null || value <= 0L) {
-                                                error = "شرح و مبلغ معتبر را وارد کنید."
+                                            val value = SazehbanFormat.parseRial(amount)
+                                            val activeProjectName = project.trim()
+                                            if (title.isBlank() || expenseRecorder.isBlank() || activeProjectName.isBlank() || value == null || value <= 0L) {
+                                                error = "نام ثبت‌کننده، پروژه، شرح و مبلغ معتبر را وارد کنید."
                                             } else {
-                                                expenses.add(0, Expense(title.trim(), value, project.trim().ifBlank { "بدون نام" }))
-                                                saveExpenses(prefs, expenses, project)
+                                                expenses.add(0, Expense(title.trim(), value, activeProjectName, expenseRecorder.trim()))
+                                                saveExpenses(prefs, expenses, activeProjectName)
                                                 title = ""
                                                 amount = ""
+                                                expenseRecorder = ""
                                                 error = ""
                                             }
                                         },
@@ -762,14 +775,18 @@ private fun SazehbanApp() {
                             color = Ink
                         )
                     }
-                    if (expenses.isEmpty()) {
+                    item {
+                        OutlinedTextField(expenseSearch,{expenseSearch=it},label={Text(tr("جست‌وجوی هزینه با شرح، نام ثبت‌کننده، مبلغ یا پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                    }
+                    val visibleExpenses = expenses.filter { SazehbanSearch.matchesAny(expenseSearch,it.title,it.amount.toString(),it.project,it.recordedBy) }
+                    if (visibleExpenses.isEmpty()) {
                         item {
                             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Text(tr("هنوز هزینه‌ای ثبت نشده است."), modifier = Modifier.fillMaxWidth().padding(18.dp), color = Muted)
                             }
                         }
                     } else {
-                        items(expenses.take(if (selectedTab == 0) 3 else expenses.size)) { expense ->
+                        items(visibleExpenses.take(if (selectedTab == 0) 3 else visibleExpenses.size)) { expense ->
                             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -780,6 +797,7 @@ private fun SazehbanApp() {
                                     Column(Modifier.weight(1f)) {
                                         Text(expense.title, fontWeight = FontWeight.SemiBold, color = Ink)
                                         Text(expense.project, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                        Text(tr("ثبت‌کننده: ")+expense.recordedBy, color = Muted, style = MaterialTheme.typography.bodySmall)
                                     }
                                     Text(formatAmountWithCommas(expense.amount), color = Teal, fontWeight = FontWeight.Bold)
                                 }
@@ -951,6 +969,7 @@ private fun saveExpenses(prefs: android.content.SharedPreferences, expenses: Lis
                 .put("title", expense.title)
                 .put("amount", expense.amount)
                 .put("project", expense.project)
+                .put("recordedBy", expense.recordedBy)
         )
     }
     prefs.edit().putString(projectDataKey("expenses", project), array.toString()).apply()
@@ -959,7 +978,7 @@ private fun saveExpenses(prefs: android.content.SharedPreferences, expenses: Lis
 private fun backupJson(project: String, expenses: List<Expense>, prefs: android.content.SharedPreferences): String {
     val items = JSONArray()
     expenses.forEach { e ->
-        items.put(JSONObject().put("title", e.title).put("amount", e.amount).put("project", e.project))
+        items.put(JSONObject().put("title", e.title).put("amount", e.amount).put("project", e.project).put("recordedBy", e.recordedBy))
     }
     val backup = JSONObject().put("format", "sazehban-backup-v2").put("currency", "IRR")
         .put("createdAt", System.currentTimeMillis())
@@ -971,12 +990,13 @@ private fun backupJson(project: String, expenses: List<Expense>, prefs: android.
 }
 
 private fun expensesCsv(expenses: List<Expense>): String {
-    val out = StringBuilder("\uFEFFشرح هزینه,مبلغ به ریال,پروژه\r\n")
+    val out = StringBuilder("\uFEFFشرح هزینه,مبلغ به ریال,پروژه,ثبت‌کننده\r\n")
     expenses.forEach { e ->
         val title = e.title.replace("\"", "\"\"")
         val project = e.project.replace("\"", "\"\"")
+        val recorder = e.recordedBy.replace("\"", "\"\"")
         out.append("\"").append(title).append("\",")
-            .append(e.amount).append(",\"").append(project).append("\"\r\n")
+            .append(e.amount).append(",\"").append(project).append("\",\"").append(recorder).append("\"\r\n")
     }
     return out.toString()
 }
