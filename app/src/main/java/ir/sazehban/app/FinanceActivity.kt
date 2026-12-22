@@ -214,8 +214,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
         val legacyImportKey = financeKey("finance_legacy_json_to_room_v1", project)
         if (!prefs.getBoolean(legacyImportKey, false)) {
             val dao = database.finance()
-            database.withTransaction {
-        // Import contracts, payments and expenses atomically. Every legacy row uses a
+            // Import contracts, payments and expenses atomically. Every legacy row uses a
         // deterministic ID and IGNORE semantics, so retries cannot overwrite reviewed data.
         database.withTransaction {
             contracts.forEach { legacy ->
