@@ -50,4 +50,22 @@ class UnitOwnershipTest {
             validateUnitOwnershipShares(listOf(UnitOwnerShare(" ", 10_000)))
         }
     }
+
+    @Test fun parsesPersianAndArabicPercentageDigits() {
+        org.junit.Assert.assertEquals(6_025, percentTextToBasisPoints("۶۰٫۲۵"))
+        org.junit.Assert.assertEquals(3_975, percentTextToBasisPoints("٣٩.٧٥"))
+    }
+
+    @Test fun percentageParserRejectsExcessPrecisionAndOutOfRangeValues() {
+        assertThrows(IllegalArgumentException::class.java) { percentTextToBasisPoints("12.345") }
+        assertThrows(IllegalArgumentException::class.java) { percentTextToBasisPoints("100.01") }
+        assertThrows(IllegalArgumentException::class.java) { percentTextToBasisPoints("-1") }
+    }
+
+    @Test fun percentageParserSupportsZeroForDraftEntryButOwnershipValidationRejectsIt() {
+        org.junit.Assert.assertEquals(0, percentTextToBasisPoints("۰"))
+        assertThrows(IllegalArgumentException::class.java) {
+            validateUnitOwnershipShares(listOf(UnitOwnerShare("owner-1", percentTextToBasisPoints("۰")), UnitOwnerShare("owner-2", 10_000)))
+        }
+    }
 }
