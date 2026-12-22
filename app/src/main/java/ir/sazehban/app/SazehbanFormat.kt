@@ -6,11 +6,12 @@ object SazehbanFormat {
  fun normalizeDigits(value:String):String=buildString{value.forEach{c->append(when(c){in '۰'..'۹'->('0'.code+c.code-'۰'.code).toChar();in '٠'..'٩'->('0'.code+c.code-'٠'.code).toChar();else->c})}}
  fun groupDigits(value:String):String{val s=normalizeDigits(value).filter{it.isDigit()};return s.reversed().chunked(3).joinToString(",").reversed()}
  fun parseRial(value:String):Long? {
-  val normalized=normalizeDigits(value).filterNot { it.isWhitespace() || it=='\u00A0' }
-  if(normalized.isEmpty()) return null
-  val digits=normalized.filterNot { it==',' || it=='،' || it=='٬' }
-  if(digits.isEmpty() || digits.any { !it.isDigit() }) return null
-  return digits.toLongOrNull()
+  val compact=normalizeDigits(value).filterNot { it.isWhitespace() || it=='\u00A0' }
+  if(compact.isEmpty()) return null
+  val plain=compact.matches(Regex("[0-9]+"))
+  val grouped=compact.matches(Regex("[0-9]{1,3}([,،٬][0-9]{3})+"))
+  if(!plain && !grouped) return null
+  return compact.filterNot { it==',' || it=='،' || it=='٬' }.toLongOrNull()
  }
  fun formatRial(value:Long)=String.format(Locale.US,"%,d",value)+" ریال"
  fun jalaliDateTime(year:Int,month:Int,day:Int,hour:Int,minute:Int):String {
