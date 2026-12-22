@@ -393,6 +393,32 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                                 }
                             }) { Text(when(next) { "DEPOSITED" -> "ثبت در بانک"; "DELIVERED" -> "تحویل شد"; else -> "تسویه شد" }) }
                         }
+                        val canReturn = (cheque.direction == "RECEIVED" && cheque.status in setOf("PENDING", "DEPOSITED")) ||
+                            (cheque.direction == "ISSUED" && cheque.status == "DELIVERED")
+                        if (canReturn) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            chequeDao.transition(org, projectId, cheque.id, "RETURNED", System.currentTimeMillis())
+                                        }
+                                        reload()
+                                    }.onFailure { message = it.message ?: "ثبت برگشت چک ناموفق بود." }
+                                }
+                            }) { Text("برگشت خورد") }
+                        }
+                        if (cheque.status == "PENDING") {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            chequeDao.transition(org, projectId, cheque.id, "CANCELLED", System.currentTimeMillis())
+                                        }
+                                        reload()
+                                    }.onFailure { message = it.message ?: "لغو چک ناموفق بود." }
+                                }
+                            }) { Text("لغو") }
+                        }
                     }
                 }
             }
