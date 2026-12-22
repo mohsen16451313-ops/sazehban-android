@@ -174,15 +174,15 @@ private fun PlanMeasurementScreen(project: String) {
             }
             OutlinedTextField(
                 value = knownDistance,
-                onValueChange = { knownDistance = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
+                onValueChange = { knownDistance = SazehbanFormat.normalizeDigits(it).replace("٫", ".") },
                 label = { Text("فاصله واقعی بین دو نقطه انتخابی (متر)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth()
             )
             Button(
-                enabled = currentDistancePx != null && currentDistancePx > 0 && knownDistance.replace(",", ".").toDoubleOrNull()?.let { it > 0 } == true,
+                enabled = currentDistancePx != null && currentDistancePx > 0 && SazehbanFormat.parseDecimal(knownDistance, 6)?.toDouble()?.let { it.isFinite() && it > 0 } == true,
                 onClick = {
-                    val real = knownDistance.replace(",", ".").toDoubleOrNull()
+                    val real = SazehbanFormat.parseDecimal(knownDistance, 6)?.toDouble()?.takeIf { it.isFinite() }
                     if (real != null && currentDistancePx != null && currentDistancePx > 0) {
                         metersPerPixel = real / currentDistancePx
                         message = "مقیاس نقشه تنظیم شد. اکنون طول‌های دیگر را اندازه بگیرید."
