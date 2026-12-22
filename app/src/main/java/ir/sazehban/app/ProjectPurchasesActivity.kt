@@ -604,12 +604,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                         val payableSchedules = currentSchedules.filter {
                                             it.status in setOf("PLANNED", "PARTIALLY_PAID", "OVERDUE")
                                         }
-                                        val outstanding = payableSchedules.sumOf {
-                                            require(it.amountMinor >= 0L && it.paidMinor >= 0L && it.paidMinor <= it.amountMinor) {
-                                                "اطلاعات مبلغ یکی از اقساط نامعتبر است؛ ابتدا اطلاعات قسط را اصلاح کنید."
-                                            }
-                                            it.amountMinor - it.paidMinor
-                                        }
+                                        val outstanding = outstandingInstallmentBalance(payableSchedules)
                                         require(payableSchedules.isNotEmpty() && amount <= outstanding) {
                                             "مبلغ از مانده اقساط فعال بیشتر است یا قسط فعالی برای پرداخت وجود ندارد."
                                         }
