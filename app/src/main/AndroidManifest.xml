@@ -18,6 +18,9 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Sazehban">
         <activity
+            android:name=".MediaStudioActivity"
+            android:exported="false" />
+        <activity
             android:name=".AiAssistantActivity"
             android:exported="false" />
         <activity
