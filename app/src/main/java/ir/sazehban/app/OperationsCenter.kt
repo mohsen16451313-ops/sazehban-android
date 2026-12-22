@@ -186,9 +186,8 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
     var cNumber by remember { mutableStateOf("") }; var cBank by remember { mutableStateOf("") }; var cAmount by remember { mutableStateOf("") }; var cDate by remember { mutableStateOf("") }; var cKind by remember { mutableStateOf("پرداختی") }; var cParty by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var opsSearch by remember(activeProject) { mutableStateOf("") }
-    var appliedOpsSearch by remember(activeProject) { mutableStateOf("") }
     var editingEmployeeId by remember(activeProject) { mutableStateOf<Long?>(null) }
-    val filteredProjects=projects.filter{SazehbanSearch.matchesAny(appliedOpsSearch,it.name,it.address,it.budget.toString())}
+    val filteredProjects=projects.filter{SazehbanSearch.matchesAny(opsSearch,it.name,it.address,it.budget.toString())}
     val filteredEmployees=employees.filter{SazehbanSearch.matchesAny(appliedOpsSearch,it.name,it.phone,it.role,it.project,it.basePay.toString())}
     val filteredAttendance=attendance.filter{SazehbanSearch.matchesAny(appliedOpsSearch,it.employeeName,it.date)}
     val filteredChecks=checks.filter{SazehbanSearch.matchesAny(appliedOpsSearch,it.number,it.bank,it.amount.toString(),it.dueDate,it.kind,it.party)}
