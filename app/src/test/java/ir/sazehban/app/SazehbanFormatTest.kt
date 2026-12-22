@@ -28,6 +28,17 @@ class SazehbanFormatTest {
         assertEquals(null, SazehbanFormat.parseRial("۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹"))
     }
 
+    @Test fun convertsLegacyTomanToRialWithoutPrecisionLoss() {
+        assertEquals(123450L, SazehbanFormat.tomanToRialExact(12345L))
+        assertEquals(0L, SazehbanFormat.tomanToRialExact(0L))
+    }
+
+    @Test fun rejectsLegacyTomanConversionOnLongOverflow() {
+        org.junit.Assert.assertThrows(ArithmeticException::class.java) {
+            SazehbanFormat.tomanToRialExact(Long.MAX_VALUE)
+        }
+    }
+
     @Test fun formatsJalaliDateTimeWithZeroPaddedTime() {
         assertEquals("1403/01/01 08:05", SazehbanFormat.jalaliDateTime(2024, 3, 20, 8, 5))
     }
