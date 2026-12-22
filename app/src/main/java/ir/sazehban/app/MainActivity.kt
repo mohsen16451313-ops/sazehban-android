@@ -53,7 +53,7 @@ import kotlin.math.roundToInt
 private val Navy = Color(0xFF30284A)
 private val NavySoft = Color(0xFF51466F)
 private val Teal = Color(0xFF7565B2)
-private val Gold = Color(0xFFF2B84B)
+private val Gold = Color(0xFFE7DDFB)
 private val Canvas = Color(0xFFF7F5FB)
 private val Ink = Color(0xFF29243A)
 private val Muted = Color(0xFF746E82)
@@ -597,7 +597,7 @@ private fun SazehbanApp() {
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 MetricCard("پروژه‌های ثبت‌شده", formatter.format(projects.size), "🏢", Teal, Modifier.weight(1f))
-                                MetricCard("تعداد هزینه‌ها", formatter.format(expenses.size), "🧾", Color(0xFF2874D0), Modifier.weight(1f))
+                                MetricCard("تعداد هزینه‌ها", formatter.format(expenses.size), "🧾", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                             }
                         }
                         item {
@@ -610,7 +610,7 @@ private fun SazehbanApp() {
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text("خلاصه مالی پروژه", color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        DashboardMoneyMetric("مجموع هزینه‌ها", "${formatAmountWithCommas(dashboardRegisteredTotal)}", Color(0xFF465A78), Modifier.weight(1f))
+                                        DashboardMoneyMetric("مجموع هزینه‌ها", "${formatAmountWithCommas(dashboardRegisteredTotal)}", MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
                                         DashboardMoneyMetric(
                                             "پرداخت‌شده",
                                             if (financeDashboardRows == null) "…" else if (financeDashboardRows!!.isEmpty()) "ثبت نشده" else "${formatAmountWithCommas(dashboardPaidTotal)}",
@@ -620,7 +620,7 @@ private fun SazehbanApp() {
                                         DashboardMoneyMetric(
                                             "مانده پرداخت",
                                             if (financeDashboardRows == null) "…" else if (financeDashboardRows!!.isEmpty()) "ثبت نشده" else "${formatAmountWithCommas(dashboardRemainingTotal)}",
-                                            Color(0xFFB7791F),
+                                            MaterialTheme.colorScheme.tertiary,
                                             Modifier.weight(1f)
                                         )
                                     }
@@ -869,7 +869,7 @@ private fun SazehbanApp() {
                                         OutlinedButton(onClick={projectSearch="";projectSearchApplied=""}){Text(tr("پاک‌کردن"))}
                                     }
                                     projects.filter { SazehbanSearch.matches(it, projectSearchApplied) }.forEach { savedProject ->
-                                        Card(colors = CardDefaults.cardColors(containerColor = if (savedProject == project) Color(0xFFE8F5F3) else Canvas),
+                                        Card(colors = CardDefaults.cardColors(containerColor = if (savedProject == project) MaterialTheme.colorScheme.primaryContainer else Canvas),
                                             shape = RoundedCornerShape(14.dp)) {
                                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
