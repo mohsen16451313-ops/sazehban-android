@@ -10,19 +10,17 @@ object SazehbanFormat {
  fun groupDigits(value:String):String{val s=normalizeDigits(value).filter{it.isDigit()};return s.reversed().chunked(3).joinToString(",").reversed()}
  /** Normalize user-entered numeric text without changing its numeric meaning. */
  fun normalizeNumericInput(value:String):String = normalizeDigits(value)
-  .replace("\\u00A0", "")
-  .replace("٬", "")
-  .replace("،", "")
-  .replace(",", "")
   .replace("٫", ".")
-  .replace(" ", "")
- /** Strict non-negative decimal parser for dimensions, factors and ratios. */
+  .filterNot { it.isWhitespace() }
+ /** Strict non-negative decimal parser with validated thousands grouping. */
  fun parseDecimal(value:String, maxFractionDigits:Int=6):BigDecimal? {
   if(maxFractionDigits<0) return null
   val normalized=normalizeNumericInput(value)
-  val pattern=Regex("(?:[0-9]+(?:\\\\.[0-9]{0,$maxFractionDigits})?|\\\\.[0-9]{1,$maxFractionDigits})")
+  val integerPart="(?:[0-9]+|[0-9]{1,3}(?:[,،٬][0-9]{3})+)"
+  val pattern=Regex("$integerPart(?:\\\\.[0-9]{0,$maxFractionDigits})?")
   if(!pattern.matches(normalized)) return null
-  return runCatching { BigDecimal(normalized) }.getOrNull()
+  val canonical=normalized.filterNot { it==',' || it=='،' || it=='٬' }
+  return runCatching { BigDecimal(canonical) }.getOrNull()
  }
  fun parseRial(value:String):Long? {
   val compact=normalizeDigits(value).filterNot { it.isWhitespace() || it=='\u00A0' }
