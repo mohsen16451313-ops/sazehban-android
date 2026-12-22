@@ -14,6 +14,18 @@ class SazehbanFormatTest {
         assertEquals("1,234,567", SazehbanFormat.groupDigits("۱۲۳۴۵۶۷"))
     }
 
+    @Test fun parsesRialWithPersianArabicDigitsAndGroupingSeparators() {
+        assertEquals(1234567L, SazehbanFormat.parseRial("۱,۲۳۴,۵۶۷"))
+        assertEquals(1234567L, SazehbanFormat.parseRial("١٬٢٣٤٬٥٦٧"))
+        assertEquals(1234567L, SazehbanFormat.parseRial("1،234،567"))
+    }
+
+    @Test fun rejectsInvalidOrOverflowingRialInput() {
+        assertEquals(null, SazehbanFormat.parseRial(""))
+        assertEquals(null, SazehbanFormat.parseRial("۱۲۳ ریال"))
+        assertEquals(null, SazehbanFormat.parseRial("۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹"))
+    }
+
     @Test fun formatsJalaliDateTimeWithZeroPaddedTime() {
         assertEquals("1403/01/01 08:05", SazehbanFormat.jalaliDateTime(2024, 3, 20, 8, 5))
     }
