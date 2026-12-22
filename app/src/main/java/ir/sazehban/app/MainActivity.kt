@@ -177,9 +177,55 @@ private fun SazehbanApp() {
             if (isEmpty()) add("پروژه نمونه")
         }
     }
+    var showRenameProjectDialog by remember { mutableStateOf(false) }
+    var renameProjectName by remember { mutableStateOf(project) }
     fun persistProjects() {
         prefs.edit().putString("projects_list", JSONArray(projects).toString())
             .putString("project_name", project).apply()
+    }
+    fun renameActiveProject(newNameInput: String) {
+        val oldName = project.trim()
+        val newName = newNameInput.trim()
+        require(oldName.isNotBlank() && newName.isNotBlank()) { "نام پروژه نمی‌تواند خالی باشد." }
+        require(!projects.any { it != oldName && it.equals(newName, ignoreCase = true) }) {
+            "پروژه‌ای با این نام از قبل وجود دارد."
+        }
+        if (oldName == newName) return
+        val oldEncoded = android.util.Base64.encodeToString(oldName.toByteArray(Charsets.UTF_8),
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+        val newEncoded = android.util.Base64.encodeToString(newName.toByteArray(Charsets.UTF_8),
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+        val editor = prefs.edit()
+        prefs.all.keys.toList().forEach { key ->
+            val oldSuffix = "_project_$oldEncoded"
+            when {
+                key.endsWith(oldSuffix) -> {
+                    val newKey = key.removeSuffix(oldSuffix) + "_project_$newEncoded"
+                    if (!prefs.contains(newKey)) prefs.all[key]?.let { value ->
+                        when (value) {
+                            is String -> editor.putString(newKey, value)
+                            is Int -> editor.putInt(newKey, value)
+                            is Long -> editor.putLong(newKey, value)
+                            is Boolean -> editor.putBoolean(newKey, value)
+                            is Float -> editor.putFloat(newKey, value)
+                            is Set<*> -> editor.putStringSet(newKey, value.filterIsInstance<String>().toSet())
+                        }
+                    }
+                    editor.remove(key)
+                }
+                key == "project_documents_$oldEncoded" -> {
+                    val newKey = "project_documents_$newEncoded"
+                    if (!prefs.contains(newKey)) prefs.getString(key, null)?.let { editor.putString(newKey, it) }
+                    editor.remove(key)
+                }
+            }
+        }
+        val index = projects.indexOf(oldName)
+        if (index >= 0) projects[index] = newName else projects.add(newName)
+        project = newName
+        editor.putString("projects_list", JSONArray(projects).toString())
+            .putString("project_name", newName).apply()
+        projectMessage = "نام پروژه تغییر کرد؛ اطلاعات ذخیره‌شده پروژه به نام جدید منتقل شد."
     }
     var title by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
@@ -392,18 +438,25 @@ private fun SazehbanApp() {
                     }
                     if (selectedTab == 0) {
                         item {
-                            OutlinedTextField(
-                                value = project,
-                                onValueChange = {
-                                    project = it
-                                    prefs.edit().putString("project_name", it).apply()
-                                },
-                                label = { Text(tr("نام پروژه فعال")) },
-                                leadingIcon = { Text(tr("🏢")) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
                                 shape = RoundedCornerShape(16.dp)
-                            )
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(tr("پروژه فعال"), color = Muted, style = MaterialTheme.typography.labelSmall)
+                                        Text(project, color = Navy, fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleMedium)
+                                    }
+                                    OutlinedButton(onClick = {
+                                        renameProjectName = project
+                                        showRenameProjectDialog = true
+                                    }) { Text(tr("✏️ تغییر نام")) }
+                                }
+                            }
                         }
                     }
                     if (selectedTab == 0) {
@@ -900,6 +953,34 @@ private fun expensesCsv(expenses: List<Expense>): String {
 private fun writeUri(context: Context, uri: Uri, content: String) {
     context.contentResolver.openOutputStream(uri)?.use { stream ->
         OutputStreamWriter(stream, StandardCharsets.UTF_8).use { it.write(content) }
+        if (showRenameProjectDialog) {
+            AlertDialog(
+                onDismissRequest = { showRenameProjectDialog = false },
+                title = { Text(tr("تغییر نام پروژه")) },
+                text = {
+                    OutlinedTextField(
+                        value = renameProjectName,
+                        onValueChange = { renameProjectName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(tr("نام جدید پروژه")) }
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        try {
+                            renameActiveProject(renameProjectName)
+                            showRenameProjectDialog = false
+                        } catch (e: Exception) {
+                            projectMessage = e.message ?: "تغییر نام انجام نشد."
+                        }
+                    }) { Text(tr("ذخیره تغییرات")) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRenameProjectDialog = false }) { Text(tr("انصراف")) }
+                }
+            )
+        }
     }
 }
 
