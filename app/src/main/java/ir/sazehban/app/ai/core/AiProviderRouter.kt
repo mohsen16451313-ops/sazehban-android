@@ -71,6 +71,10 @@ object AiProviderRouter {
                 request.capability in provider.capabilities &&
                 (!request.requiresOffline || provider.mode == AiExecutionMode.ON_DEVICE) &&
                 (provider.mode != AiExecutionMode.REMOTE || request.remoteDataConsent) &&
+                (provider.mode != AiExecutionMode.REMOTE ||
+                    request.dataClass !in setOf(AiDataClass.FINANCIAL, AiDataClass.PERSONAL, AiDataClass.CONFIDENTIAL) ||
+                    request.humanApproved) &&
+                (!request.requiresHumanApproval || request.humanApproved) &&
                 (request.maxEstimatedCostMicros == null ||
                     provider.estimatedCostMicros <= request.maxEstimatedCostMicros)
         }
@@ -88,6 +92,14 @@ object AiProviderRouter {
                         it.enabled && request.capability in it.capabilities &&
                             it.mode == AiExecutionMode.REMOTE
                     }) add("ارسال داده به سرویس بیرونی بدون رضایت صریح مجاز نیست.")
+                if (request.dataClass in setOf(AiDataClass.FINANCIAL, AiDataClass.PERSONAL, AiDataClass.CONFIDENTIAL) &&
+                    !request.humanApproved && providers.any {
+                        it.enabled && request.capability in it.capabilities &&
+                            it.mode == AiExecutionMode.REMOTE
+                    }) add("ارسال داده حساس به سرویس بیرونی به تأیید انسانی جداگانه نیاز دارد.")
+                if (request.requiresHumanApproval && !request.humanApproved) {
+                    add("این عملیات تا ثبت تأیید انسانی قابل اجرا نیست.")
+                }
                 if (request.maxEstimatedCostMicros != null && providers.any {
                         it.enabled && request.capability in it.capabilities &&
                             it.estimatedCostMicros > request.maxEstimatedCostMicros
