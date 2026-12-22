@@ -855,6 +855,7 @@ private fun SazehbanApp() {
                                                         persistProjects()
                                                         newProjectName = ""
                                                         projectMessage = "پرونده پروژه، مالکین و ${totalUnits} واحد اولیه با موفقیت ذخیره شد."
+                                                        context.startActivity(Intent(context, ProjectWorkspaceActivity::class.java).putExtra("project_name", name))
                                                     } catch (error: Exception) {
                                                         projectMessage = "ذخیره پروژه انجام نشد: ${error.message ?: "خطای پایگاه داده"}"
                                                     } finally {
