@@ -601,11 +601,19 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                             "وضعیت فعلی فاکتور اجازه ثبت پرداخت نمی‌دهد."
                                         }
                                         val currentSchedules = dao.paymentSchedule(PURCHASE_ORG, projectId, inv.id)
-                                        val outstanding = currentSchedules.sumOf { (it.amountMinor - it.paidMinor).coerceAtLeast(0L) }
-                                        require(currentSchedules.isNotEmpty() && amount <= outstanding) {
-                                            "مبلغ از مانده واقعی اقساط بیشتر است یا قسطی برای پرداخت وجود ندارد."
+                                        val payableSchedules = currentSchedules.filter {
+                                            it.status in setOf("PLANNED", "PARTIALLY_PAID", "OVERDUE")
                                         }
-                                        val allocations = allocatePaymentAcrossInstallments(currentSchedules, amount)
+                                        val outstanding = payableSchedules.sumOf {
+                                            require(it.amountMinor >= 0L && it.paidMinor >= 0L && it.paidMinor <= it.amountMinor) {
+                                                "اطلاعات مبلغ یکی از اقساط نامعتبر است؛ ابتدا اطلاعات قسط را اصلاح کنید."
+                                            }
+                                            it.amountMinor - it.paidMinor
+                                        }
+                                        require(payableSchedules.isNotEmpty() && amount <= outstanding) {
+                                            "مبلغ از مانده اقساط فعال بیشتر است یا قسط فعالی برای پرداخت وجود ندارد."
+                                        }
+                                        val allocations = allocatePaymentAcrossInstallments(payableSchedules, amount)
                                         var updatedCount = 0
                                         allocations.forEach { allocation ->
                                             val schedule = currentSchedules.first { it.id == allocation.scheduleId }
@@ -622,7 +630,14 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                             updatedCount++
                                         }
                                         val remaining = outstanding - amount
-                                        dao.updateInvoiceStatus(inv.id, PURCHASE_ORG, projectId, if (remaining <= 0L) "PAID" else "PARTIALLY_PAID", System.currentTimeMillis())
+                                        val invoiceUpdated = dao.updateInvoiceStatus(
+                                            inv.id, PURCHASE_ORG, projectId,
+                                            if (remaining == 0L) "PAID" else "PARTIALLY_PAID",
+                                            System.currentTimeMillis()
+                                        )
+                                        if (invoiceUpdated != 1) {
+                                            throw IllegalStateException("وضعیت فاکتور پس از ثبت اقساط به‌روزرسانی نشد.")
+                                        }
                                         updatedCount
                                     }
                                     if (changed > 0) {
