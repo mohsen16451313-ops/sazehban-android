@@ -1,0 +1,439 @@
+package ir.sazehban.app
+
+import android.os.Bundle
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.speech.tts.TextToSpeech
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import ir.sazehban.app.ai.AiEndpointConfig
+import ir.sazehban.app.ai.AiSecretStore
+import ir.sazehban.app.ai.core.AiCapability
+import ir.sazehban.app.ai.core.AiDataClass
+import ir.sazehban.app.ai.core.AiProviderRuntime
+import ir.sazehban.app.ai.core.AiTaskRequest
+import ir.sazehban.app.ai.core.OpenAiCompatibleChatAdapter
+import ir.sazehban.app.ai.local.OnDeviceAiProfile
+import ir.sazehban.app.ai.local.LocalGeminiNanoEngine
+import ir.sazehban.app.ai.local.LocalGeminiNanoAdapter
+import ir.sazehban.app.ai.core.AiProviderDescriptor
+import ir.sazehban.app.ai.core.AiExecutionMode
+import com.google.mlkit.genai.common.DownloadStatus
+import com.google.mlkit.genai.common.FeatureStatus
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+class AiAssistantActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val project = intent.getStringExtra("project_name").orEmpty()
+        setContent { SazehbanTheme { AiAssistantScreen(project) } }
+    }
+}
+
+@Composable
+private fun AiAssistantScreen(projectName: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val deviceProfile = remember { OnDeviceAiProfile.inspect(context) }
+    val localEngine = remember { LocalGeminiNanoEngine() }
+    var localModelStatus by remember { mutableIntStateOf(-1) }
+    var localModelStatusText by remember { mutableStateOf("در حال بررسی موتور محلی روی دستگاه…") }
+    var localDownloadProgress by remember { mutableStateOf("") }
+    DisposableEffect(localEngine) {
+        onDispose { localEngine.close() }
+    }
+    LaunchedEffect(localEngine) {
+        try {
+            localModelStatus = localEngine.checkStatus()
+            localModelStatusText = when (localModelStatus) {
+                FeatureStatus.AVAILABLE -> "مدل محلی آماده است؛ پرسش‌ها روی دستگاه پردازش می‌شوند."
+                FeatureStatus.DOWNLOADABLE -> "مدل برای این دستگاه قابل دریافت است؛ برای آماده‌سازی، دکمه دریافت مدل را بزنید."
+                FeatureStatus.DOWNLOADING -> "مدل محلی در حال دریافت است."
+                else -> "مدل محلی روی این دستگاه پشتیبانی نمی‌شود یا هنوز از سوی سرویس دستگاه ارائه نشده است."
+            }
+        } catch (e: Exception) {
+            localModelStatusText = e.message ?: "بررسی موتور محلی ناموفق بود."
+        }
+    }
+    var ttsReady by remember { mutableStateOf(false) }
+    var speechStatus by remember { mutableStateOf("آماده‌سازی موتور گفتار دستگاه…") }
+    val textToSpeech = remember(context) {
+        TextToSpeech(context) { result ->
+            ttsReady = result == TextToSpeech.SUCCESS
+            speechStatus = if (result == TextToSpeech.SUCCESS) {
+                "موتور گفتار دستگاه آماده است؛ پشتیبانی فارسی به صدای نصب‌شده بستگی دارد."
+            } else {
+                "موتور گفتار دستگاه در دسترس نیست."
+            }
+        }
+    }
+    DisposableEffect(textToSpeech) {
+        onDispose {
+            textToSpeech.stop()
+            textToSpeech.shutdown()
+        }
+    }
+    val prefs = remember { context.getSharedPreferences("sazehban_ai_settings", android.content.Context.MODE_PRIVATE) }
+    var baseUrl by remember { mutableStateOf(prefs.getString("base_url", "https://generativelanguage.googleapis.com/v1beta/openai") ?: "https://generativelanguage.googleapis.com/v1beta/openai") }
+    var model by remember { mutableStateOf(prefs.getString("model", "gemini-3.5-flash-lite") ?: "gemini-3.5-flash-lite") }
+    var apiKey by remember { mutableStateOf("") }
+    var prompt by remember { mutableStateOf("") }
+    var answer by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(if (AiSecretStore.load(context) == null) "برای اتصال واقعی، آدرس سرویس، مدل و کلید API خود را وارد کنید." else "کلید رمزگذاری‌شده ذخیره شده است؛ آزمون اتصال را اجرا کنید.") }
+    var busy by remember { mutableStateOf(false) }
+    var includeProjectContext by remember { mutableStateOf(false) }
+    var remoteAiConsent by remember { mutableStateOf(false) }
+    var freeRemoteConfirmed by remember { mutableStateOf(false) }
+    var approveSensitiveContext by remember { mutableStateOf(false) }
+    var advancedSettingsExpanded by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
+    val speechInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (spoken.isNotBlank()) {
+                prompt = listOf(prompt.trim(), spoken).filter { it.isNotBlank() }.joinToString("\n")
+                speechInputStatus = "گفتار به متن تبدیل و به پرسش اضافه شد؛ پیش از ارسال آن را بررسی کنید."
+            } else speechInputStatus = "متنی از گفتار دریافت نشد."
+        } else speechInputStatus = "ورودی صوتی لغو شد یا نتیجه‌ای نداشت."
+    }
+
+    fun startSpeechInput() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "پرسش خود را بیان کنید")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        }
+        try { speechInput.launch(intent) }
+        catch (_: ActivityNotFoundException) { speechInputStatus = "موتور تشخیص گفتار روی دستگاه نصب یا فعال نیست." }
+    }
+
+    fun saveSettings(): AiEndpointConfig {
+        val config = AiEndpointConfig(baseUrl.trim(), model.trim())
+        config.validatedEndpoint()
+        prefs.edit().putString("base_url", baseUrl.trim().trimEnd('/')).putString("model", model.trim()).apply()
+        if (apiKey.isNotBlank()) {
+            AiSecretStore.save(context, apiKey)
+            apiKey = ""
+        }
+        return config
+    }
+
+    fun prepareLocalModel() {
+        if (busy) return
+        busy = true
+        localModelStatusText = "در حال آماده‌سازی مدل محلی…"
+        scope.launch {
+            try {
+                val current = localEngine.checkStatus()
+                localModelStatus = current
+                if (current == FeatureStatus.DOWNLOADABLE) {
+                    localEngine.download().collect { downloadState ->
+                        when (downloadState) {
+                            is DownloadStatus.DownloadStarted -> {
+                                localDownloadProgress = "شروع دریافت مدل؛ حجم اعلام‌شده: ${downloadState.bytesToDownload / (1024L * 1024L)} مگابایت"
+                            }
+                            is DownloadStatus.DownloadProgress -> {
+                                localDownloadProgress = "دریافت‌شده: ${downloadState.totalBytesDownloaded / (1024L * 1024L)} مگابایت"
+                            }
+                            DownloadStatus.DownloadCompleted -> {
+                                localDownloadProgress = "دریافت مدل کامل شد."
+                            }
+                            is DownloadStatus.DownloadFailed -> {
+                                throw downloadState.e
+                            }
+                        }
+                    }
+                }
+                localModelStatus = localEngine.checkStatus()
+                localModelStatusText = if (localModelStatus == FeatureStatus.AVAILABLE) {
+                    "مدل محلی آماده است؛ تولید متن روی دستگاه انجام می‌شود."
+                } else if (localModelStatus == FeatureStatus.DOWNLOADING) {
+                    "مدل هنوز در حال دریافت است."
+                } else {
+                    "مدل محلی برای این دستگاه در دسترس نشد."
+                }
+            } catch (e: Exception) {
+                localModelStatusText = e.message ?: "دریافت مدل محلی ناموفق بود."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun runRequest(text: String) {
+        if (busy) return
+        if (text.isBlank()) {
+            status = "متن درخواست خالی است."
+            return
+        }
+        busy = true
+        status = "در حال انتخاب موتور هوش مصنوعی…"
+        val enrichedPrompt = if (includeProjectContext) {
+            val projectContext = buildProjectContext(context, projectName)
+            "اطلاعات خلاصه و فقط‌خواندنی پروژه زیر را در پاسخ لحاظ کن. اگر داده‌ای موجود نیست صریح بگو و هیچ عدد یا واقعیتی را حدس نزن.\\n$projectContext\\n\\nپرسش کاربر: $text"
+        } else text
+        scope.launch {
+            try {
+                val localStatus = localEngine.checkStatus()
+                localModelStatus = localStatus
+                if (localStatus == FeatureStatus.DOWNLOADABLE) {
+                    localModelStatusText = "مدل محلی قابل دریافت است؛ ابتدا دریافت مدل را اجرا کنید."
+                } else if (localStatus == FeatureStatus.DOWNLOADING) {
+                    localModelStatusText = "مدل محلی هنوز در حال دریافت است."
+                } else if (localStatus != FeatureStatus.AVAILABLE) {
+                    localModelStatusText = "موتور محلی روی این دستگاه پشتیبانی نمی‌شود."
+                }
+
+                val adapters = mutableListOf<ir.sazehban.app.ai.core.AiProviderAdapter>()
+                if (localStatus == FeatureStatus.AVAILABLE) {
+                    adapters += LocalGeminiNanoAdapter(localEngine)
+                }
+
+                if (remoteAiConsent && freeRemoteConfirmed) {
+                    val config = saveSettings()
+                    if (!ir.sazehban.app.ai.core.AiFreeTierCatalog.isVerifiedFreeTierConfiguration(config)) {
+                        status = "برای حفظ هزینه صفر، فقط مدل رایگانِ تأییدشده Gemini 3.5 Flash-Lite روی endpoint رسمی مجاز است. مدل‌های دیگر اجرا نمی‌شوند."
+                        return@launch
+                    }
+                    val key = AiSecretStore.load(context)
+                    if (!key.isNullOrBlank()) {
+                        val freeEndpointDescriptor = AiProviderDescriptor(
+                            id = "google-gemini-3-5-flash-lite-free-tier",
+                            displayName = "Gemini 3.5 Flash-Lite (سهمیه رایگان)",
+                            mode = AiExecutionMode.REMOTE,
+                            capabilities = setOf(AiCapability.CHAT),
+                            estimatedCostMicros = 0L,
+                            priority = 10
+                        )
+                        adapters += OpenAiCompatibleChatAdapter(config, key, freeEndpointDescriptor)
+                    }
+                }
+
+                if (adapters.isEmpty()) {
+                    status = if (!remoteAiConsent) {
+                        "موتور محلی آماده نیست. برای مسیر بیرونی باید رضایت ارسال داده و تأیید رایگان‌بودن سرویس را فعال کنید."
+                    } else if (!freeRemoteConfirmed) {
+                        "برای حفظ شرط رایگان‌بودن، سرویس بیرونی تا زمان تأیید صریح سقف هزینه صفر فعال نمی‌شود."
+                    } else {
+                        "هیچ موتور سازگار و آماده‌ای پیدا نشد؛ پاسخ ساختگی تولید نمی‌شود."
+                    }
+                    return@launch
+                }
+
+                val runtime = AiProviderRuntime(adapters)
+                val request = AiTaskRequest(
+                    taskId = java.util.UUID.randomUUID().toString(),
+                    capability = AiCapability.CHAT,
+                    dataClass = if (includeProjectContext) AiDataClass.FINANCIAL else AiDataClass.PUBLIC,
+                    remoteDataConsent = remoteAiConsent,
+                    maxEstimatedCostMicros = 0L,
+                    humanApproved = approveSensitiveContext
+                )
+                answer = runtime.execute(request, enrichedPrompt)
+                status = if (localStatus == FeatureStatus.AVAILABLE) {
+                    "پاسخ از موتور ترکیبی دریافت شد؛ موتور محلی اولویت داشت و در صورت خطا مسیر رایگان بیرونی بررسی شد."
+                } else {
+                    "پاسخ از سرویس بیرونی تأییدشده با سقف هزینه صفر دریافت شد."
+                }
+            } catch (e: Exception) {
+                status = e.message ?: "اجرای موتور هوش مصنوعی ناموفق بود."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("دستیار هوشمند سازه‌بان", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("پروژه فعال: " + projectName.ifBlank { "انتخاب نشده" }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("درخواستت را بنویس یا با صدا بیان کن. تنظیمات تخصصی فقط هنگام نیاز باز می‌شوند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+        OutlinedButton(onClick = { advancedSettingsExpanded = !advancedSettingsExpanded }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (advancedSettingsExpanded) "بستن تنظیمات پیشرفته" else "تنظیمات پیشرفته و وضعیت موتور")
+        }
+        if (advancedSettingsExpanded) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("وضعیت هوش مصنوعی روی همین گوشی", style = MaterialTheme.typography.titleMedium)
+                Text("دستگاه: " + deviceProfile.deviceName)
+                Text("سطح سخت‌افزار: " + when (deviceProfile.tier) {
+                    OnDeviceAiProfile.Tier.ENTRY -> "پایه"
+                    OnDeviceAiProfile.Tier.STANDARD -> "استاندارد"
+                    OnDeviceAiProfile.Tier.HIGH_MEMORY -> "حافظه بالا"
+                })
+                Text("RAM کل: " + (deviceProfile.totalRamBytes / (1024L * 1024L * 1024L)) + " گیگابایت | RAM آزاد: " + (deviceProfile.availableRamBytes / (1024L * 1024L)) + " مگابایت")
+                Text("فضای آزاد داخلی: " + (deviceProfile.internalFreeBytes / (1024L * 1024L * 1024L)) + " گیگابایت")
+                Text("پیشنهاد سخت‌افزاری: " + deviceProfile.recommendedTextModelClass, style = MaterialTheme.typography.bodySmall)
+                Text("وضعیت موتور محلی: " + localModelStatusText, color = if (localModelStatus == FeatureStatus.AVAILABLE) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (localDownloadProgress.isNotBlank()) Text(localDownloadProgress, style = MaterialTheme.typography.bodySmall)
+                Button(enabled = !busy && (localModelStatus == FeatureStatus.DOWNLOADABLE || localModelStatus == FeatureStatus.DOWNLOADING || localModelStatus < 0), onClick = { prepareLocalModel() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "در حال آماده‌سازی…" else "بررسی و دریافت موتور هوش مصنوعی محلی")
+                }
+                Text("این موتور از Gemini Nano روی سرویس AICore اندروید استفاده می‌کند. اگر دستگاه پشتیبانی کند، مدل روی گوشی دریافت و متن را محلی تولید می‌کند؛ کلید API لازم نیست. خود مدل در فایل APK جاسازی نشده و دسترسی آن وابسته به پشتیبانی گوشی و سرویس AICore است.", style = MaterialTheme.typography.bodySmall)
+                deviceProfile.warnings.forEach { warning ->
+                    Text("• " + warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("اتصال سرویس هوش مصنوعی", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("آدرس پایه API (HTTPS)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("نام مدل") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("کلید API (فقط در همین دستگاه)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Text("پیش‌فرض این بخش Gemini 3.5 Flash-Lite با سهمیه رایگان رسمی است. برای استفاده، کلید API لازم است و پروژه حساب باید واقعاً روی Free Tier باشد؛ در حساب پولی ممکن است هزینه اعمال شود. داده‌های ارسالی در Free Tier ممکن است برای بهبود محصولات گوگل استفاده شوند؛ اطلاعات محرمانه یا مالی را ارسال نکنید مگر با بررسی سیاست و تأیید جداگانه. کلید با Android Keystore رمزگذاری می‌شود.", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = remoteAiConsent, onCheckedChange = { remoteAiConsent = it })
+                    Text("اجازه می‌دهم متن آزمون و پرسش‌ها به سرویس بیرونی ارسال شود.")
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = freeRemoteConfirmed, onCheckedChange = { freeRemoteConfirmed = it })
+                    Text("تأیید می‌کنم پروژه API من روی Free Tier است و صورتحساب پولی ندارد.")
+                }
+                Text("موتور بیرونی پیش‌فرض Gemini 3.5 Flash-Lite است که در جدول رسمی Google برای Free Tier با هزینه صفر درج شده؛ اما باید پروژه حساب شما واقعاً Free Tier باشد و سهمیه‌اش باقی مانده باشد. Google اعلام می‌کند محتوای Free Tier ممکن است برای بهبود محصولات استفاده شود؛ اطلاعات حساس پروژه را فقط با مجوز و تأیید لازم ارسال کنید. برنامه مدل‌های خارج از فهرست رایگان را مسدود می‌کند.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(enabled = !busy, onClick = {
+                        try {
+                            saveSettings()
+                            status = "تنظیمات سرویس ذخیره شد. برای بررسی دسترسی، «آزمون اتصال» را اجرا کنید."
+                        } catch (e: Exception) {
+                            status = e.message ?: "ذخیره تنظیمات ناموفق بود."
+                        }
+                    }, modifier = Modifier.weight(1f)) { Text("ذخیره تنظیمات") }
+                    Button(enabled = !busy, onClick = { runRequest("فقط بنویس: اتصال هوش مصنوعی سازه‌بان برقرار است.") }, modifier = Modifier.weight(1f)) {
+                        Text(if (busy) "در حال اتصال…" else "آزمون اتصال")
+                    }
+                }
+                OutlinedButton(enabled = !busy, onClick = {
+                    AiSecretStore.clear(context)
+                    apiKey = ""
+                    status = "کلید ذخیره‌شده از این دستگاه پاک شد."
+                }, modifier = Modifier.fillMaxWidth()) { Text("پاک‌کردن کلید ذخیره‌شده") }
+            }
+        }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("درخواست شما", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("چه کاری برایتان انجام دهم؟") }, placeholder = { Text("مثلاً هزینه‌های پروژه را تحلیل کن…") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }
+                OutlinedButton(enabled = !busy, onClick = { runRequest("برای یک فیلم کوتاه فارسی درباره پروژه، یک سناریوی اجرایی شامل عنوان، پیام اصلی، ۶ نمای تصویری با شرح حرکت دوربین، متن گویندگی فارسی هر نما، افکت‌های صوتی و پایان‌بندی بنویس. خروجی را به تفکیک نماها و آماده تولید ارائه کن. از ادعای تولید فایل ویدئویی خودداری کن.") }, modifier = Modifier.fillMaxWidth()) { Text("ساخت سناریو و استوری‌بورد فیلم با هوش مصنوعی") }
+                Text(speechInputStatus, style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = includeProjectContext, onCheckedChange = { includeProjectContext = it })
+                    Text("ارسال خلاصه اطلاعات پروژه به هوش مصنوعی")
+                }
+                Text("با فعال‌سازی، خلاصه هزینه‌ها، شمار کارکنان و تعداد قراردادهای همین پروژه به سرویس بیرونی ارسال می‌شود؛ شماره تماس و اطلاعات هویتی ارسال نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                if (includeProjectContext) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = approveSensitiveContext, onCheckedChange = { approveSensitiveContext = it })
+                        Text("تأیید جداگانه ارسال خلاصه مالی و داخلی این پروژه")
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        enabled = !busy && prompt.isNotBlank(),
+                        onClick = { runRequest(prompt.trim()) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (busy) "در حال ارسال…" else "ارسال پرسش") }
+                    OutlinedButton(
+                        enabled = !busy && (prompt.isNotBlank() || answer.isNotBlank()),
+                        onClick = { prompt = ""; answer = ""; status = "متن گفت‌وگو پاک شد." },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("گفت‌وگوی جدید") }
+                }
+                Text("در صورت آماده‌بودن Gemini Nano، پاسخ و سناریو به‌صورت محلی تولید می‌شود. در غیر این صورت فقط مسیر آنلاینِ تأییدشده قابل استفاده است؛ هیچ پاسخ ساختگی جای موتور واقعی قرار نمی‌گیرد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (answer.isNotBlank()) {
+                    Text("پاسخ مدل", style = MaterialTheme.typography.titleSmall)
+                    Text(answer, style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = ttsReady, onClick = {
+                            val languageResult = textToSpeech.setLanguage(Locale("fa", "IR"))
+                            if (languageResult >= TextToSpeech.LANG_AVAILABLE) {
+                                textToSpeech.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "sazehban-answer")
+                                speechStatus = "در حال خواندن پاسخ با موتور گفتار نصب‌شده روی گوشی."
+                            } else {
+                                speechStatus = "صدای فارسی روی این دستگاه نصب یا پشتیبانی نمی‌شود؛ موتور گفتار فارسی را در تنظیمات Android نصب کنید."
+                            }
+                        }) { Text("خواندن پاسخ با صدا") }
+                        OutlinedButton(enabled = ttsReady, onClick = {
+                            textToSpeech.stop()
+                            speechStatus = "پخش گفتار متوقف شد."
+                        }) { Text("توقف صدا") }
+                    }
+                    Text(speechStatus, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Text(status, color = if(status.contains("ناموفق") || status.contains("نیست") || status.contains("لازم") || status.contains("معتبر")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+        Text("محدودیت رسانه: موتور محلی Gemini Nano در این نسخه متن و سناریو تولید می‌کند؛ تولید مستقیم تصویر، انیمیشن و MP4 هنوز موتور داخلی ندارد. صدای پاسخ با TextToSpeech نصب‌شده روی گوشی خوانده می‌شود و کیفیت/صدای فارسی به موتور گفتار دستگاه وابسته است.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun buildProjectContext(context: android.content.Context, project: String): String {
+    val prefs = context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
+    val token = android.util.Base64.encodeToString(
+        project.trim().toByteArray(Charsets.UTF_8),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+    )
+    fun readArray(key: String): org.json.JSONArray =
+        runCatching { org.json.JSONArray(prefs.getString(key, "[]") ?: "[]") }
+            .getOrElse { org.json.JSONArray() }
+
+    // FinanceActivity stores these records under fin_*_project_<Base64 project token>.
+    // Read the same canonical keys; the former expenses_project_* key never existed.
+    val expenses = readArray("fin_expenses_project_$token")
+    val contracts = readArray("fin_contracts_project_$token")
+    val payments = readArray("fin_payments_project_$token")
+    var expenseTotal = 0L
+    var paymentTotal = 0L
+    val expenseRows = mutableListOf<String>()
+    for (i in 0 until expenses.length()) {
+        val item = expenses.optJSONObject(i) ?: continue
+        val amount = item.optLong("amount", 0L).coerceAtLeast(0L)
+        expenseTotal = runCatching { Math.addExact(expenseTotal, amount) }.getOrDefault(expenseTotal)
+        if (expenseRows.size < 30) {
+            expenseRows.add("- ${item.optString("title", "هزینه بدون عنوان")}: ${String.format(java.util.Locale.US, "%,d", amount)} ریال")
+        }
+    }
+    for (i in 0 until payments.length()) {
+        val item = payments.optJSONObject(i) ?: continue
+        val amount = item.optLong("amount", 0L).coerceAtLeast(0L)
+        paymentTotal = runCatching { Math.addExact(paymentTotal, amount) }.getOrDefault(paymentTotal)
+    }
+    val employees = readArray("ops_employees_project_$token").length()
+    val teamCount = readArray("team_members_project_$token").length()
+    return "نام پروژه: $project\n" +
+        "تعداد هزینه‌های ثبت‌شده در حسابداری: ${expenses.length()}\n" +
+        "جمع هزینه‌های ثبت‌شده: ${String.format(java.util.Locale.US, "%,d", expenseTotal)} ریال\n" +
+        "تعداد قراردادهای مالی قدیمی/ثبت‌شده: ${contracts.length()}\n" +
+        "تعداد پرداخت‌های ثبت‌شده: ${payments.length()}\n" +
+        "جمع پرداخت‌های ثبت‌شده: ${String.format(java.util.Locale.US, "%,d", paymentTotal)} ریال\n" +
+        "کارکنان کارگاه: $employees\n" +
+        "اعضای تیم مدیریتی ثبت‌شده: $teamCount\n" +
+        "ریز هزینه‌های محدودشده به ۳۰ مورد نخست:\n${expenseRows.joinToString("\n")}"
+}

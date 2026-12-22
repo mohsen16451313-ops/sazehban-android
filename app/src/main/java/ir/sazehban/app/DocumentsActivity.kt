@@ -1,6 +1,7 @@
 package ir.sazehban.app
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -8,6 +9,7 @@ import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.*
@@ -18,31 +20,148 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import com.googlecode.tesseract.android.TessBaseAPI
+
+
+private data class OcrModel(val code: String, val url: String, val sha256: String, val maxBytes: Long)
+
+private val persianArabicModels = listOf(
+    OcrModel(
+        "fas",
+        "https://huggingface.co/pisar/tessdata_fast/resolve/b0bfda0b9456a8a6862ba4915d04d9d3536b94e1/fas.traineddata",
+        "db1c0a91208aff00d3cf1ed2c1d23f76419afd5f024688b4f71adc3f2ce4a505",
+        2_000_000L
+    ),
+    OcrModel(
+        "ara",
+        "https://huggingface.co/pisar/tessdata_fast/resolve/b0bfda0b9456a8a6862ba4915d04d9d3536b94e1/ara.traineddata",
+        "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729",
+        3_000_000L
+    )
+)
+
+private fun tesseractRoot(context: Context): File =
+    File(context.filesDir, "sazehban-ocr").apply { mkdirs() }
+
+private fun tesseractModelsReady(context: Context): Boolean {
+    val directory = File(tesseractRoot(context), "tessdata")
+    return persianArabicModels.all { model ->
+        val file = File(directory, "${model.code}.traineddata")
+        file.isFile && file.length() in 1..model.maxBytes && runCatching { sha256(file) == model.sha256 }.getOrDefault(false)
+    }
+}
+
+private suspend fun downloadPersianArabicModels(context: Context) = withContext(Dispatchers.IO) {
+    val tessdata = File(tesseractRoot(context), "tessdata").apply { mkdirs() }
+    persianArabicModels.forEach { model ->
+        val target = File(tessdata, "${model.code}.traineddata")
+        if (target.isFile && sha256(target) == model.sha256) return@forEach
+        val temporary = File(tessdata, "${model.code}.traineddata.part")
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(model.url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "Sazehban-Android-OCR/1.0")
+            }
+            check(connection.responseCode == HttpURLConnection.HTTP_OK) {
+                "دریافت مدل ${model.code} ناموفق بود (HTTP ${connection.responseCode})."
+            }
+            val declaredLength = connection.contentLengthLong
+            check(declaredLength == -1L || declaredLength in 1..model.maxBytes) { "اندازه مدل ${model.code} معتبر نیست." }
+            connection.inputStream.use { input ->
+                temporary.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        check(total <= model.maxBytes) { "حجم مدل ${model.code} بیش از حد مجاز است." }
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            check(temporary.length() in 1..model.maxBytes && (declaredLength <= 0L || temporary.length() == declaredLength)) {
+                "دریافت مدل ${model.code} ناقص است."
+            }
+            check(sha256(temporary) == model.sha256) { "اعتبارسنجی امنیتی مدل ${model.code} ناموفق بود." }
+            check(temporary.renameTo(target)) { "ذخیره مدل ${model.code} ناموفق بود." }
+        } catch (error: Exception) {
+            temporary.delete()
+            throw error
+        } finally {
+            connection?.disconnect()
+        }
+    }
+}
+
+private fun sha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input ->
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+}
+
+private fun recognizePersianArabic(context: Context, imageFile: File): String {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(imageFile.absolutePath, bounds)
+    var sampleSize = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 2400) sampleSize *= 2
+    val bitmap = BitmapFactory.decodeFile(
+        imageFile.absolutePath,
+        BitmapFactory.Options().apply { inSampleSize = sampleSize; inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
+    ) ?: error("تصویر برای OCR قابل بازکردن نیست.")
+    val engine = TessBaseAPI()
+    try {
+        check(engine.init(tesseractRoot(context).absolutePath, "fas+ara")) {
+            "موتور فارسی و عربی آماده نشد؛ مدل‌های زبانی را دوباره دریافت کنید."
+        }
+        engine.setImage(bitmap)
+        return engine.getUTF8Text().orEmpty().trim()
+    } finally {
+        engine.recycle()
+        bitmap.recycle()
+    }
+}
 
 private data class ProjectDocument(
-    val id: String,
-    val name: String,
-    val uri: String,
-    val mimeType: String,
-    val category: String,
-    val addedAt: Long,
-    val storedPath: String = ""
+    val id: String, val name: String, val uri: String, val mimeType: String,
+    val category: String, val addedAt: Long, val storedPath: String = "", val extractedText: String = ""
 )
 
 private fun documentStoreKey(project: String): String {
-    val encoded = android.util.Base64.encodeToString(
-        project.trim().toByteArray(Charsets.UTF_8),
-        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
-    )
+    val encoded = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
     return "project_documents_$encoded"
 }
-
 private fun readProjectDocuments(context: Context, project: String): MutableList<ProjectDocument> {
     val raw = context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE)
         .getString(documentStoreKey(project), "[]") ?: "[]"
@@ -50,63 +169,57 @@ private fun readProjectDocuments(context: Context, project: String): MutableList
         val array = JSONArray(raw)
         MutableList(array.length()) { i ->
             val item = array.getJSONObject(i)
-            ProjectDocument(
-                id = item.getString("id"),
-                name = item.getString("name"),
-                uri = item.optString("uri", ""),
-                mimeType = item.optString("mimeType", "application/octet-stream"),
-                category = item.optString("category", "سایر"),
-                addedAt = item.optLong("addedAt"),
-                storedPath = item.optString("storedPath", "")
-            )
+            ProjectDocument(item.getString("id"), item.getString("name"), item.optString("uri", ""),
+                item.optString("mimeType", "application/octet-stream"), item.optString("category", "سایر"),
+                item.optLong("addedAt"), item.optString("storedPath", ""), item.optString("extractedText", ""))
         }
     } catch (_: Exception) { mutableListOf() }
 }
-
 private fun saveProjectDocuments(context: Context, project: String, documents: List<ProjectDocument>) {
     val array = JSONArray()
     documents.forEach { doc ->
-        array.put(
-            JSONObject()
-                .put("id", doc.id).put("name", doc.name).put("uri", doc.uri)
-                .put("mimeType", doc.mimeType).put("category", doc.category)
-                .put("addedAt", doc.addedAt).put("storedPath", doc.storedPath)
-        )
+        array.put(JSONObject().put("id", doc.id).put("name", doc.name).put("uri", doc.uri)
+            .put("mimeType", doc.mimeType).put("category", doc.category)
+            .put("addedAt", doc.addedAt).put("storedPath", doc.storedPath).put("extractedText", doc.extractedText))
     }
     context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE).edit()
         .putString(documentStoreKey(project), array.toString()).apply()
 }
-
 private fun safeFileName(name: String): String =
-    name.substringAfterLast('/').replace(Regex("[^\\p{L}\\p{N}._-]"), "_").take(100).ifBlank { "document" }
-
+    name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").replace(Regex("\\s+"), "_")
+        .take(100).trim('_').ifBlank { "سند" }
 private fun projectFolder(context: Context, project: String): File {
-    val key = android.util.Base64.encodeToString(
-        project.trim().toByteArray(Charsets.UTF_8),
-        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
-    )
+    val key = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
     return File(context.filesDir, "project-documents/$key").apply { mkdirs() }
 }
-
 private fun copyIntoProject(context: Context, project: String, source: Uri, displayName: String): File {
-    val target = File(projectFolder(context, project), "${System.currentTimeMillis()}_${safeFileName(displayName)}")
-    context.contentResolver.openInputStream(source).use { input ->
-        requireNotNull(input) { "امکان خواندن فایل انتخاب‌شده وجود ندارد." }
-        target.outputStream().use { output -> input.copyTo(output) }
+    val folder = projectFolder(context, project)
+    val uniqueName = "${System.currentTimeMillis()}_${java.util.UUID.randomUUID()}_${safeFileName(displayName)}"
+    val target = File(folder, uniqueName)
+    val temporary = File(folder, "$uniqueName.part")
+    try {
+        context.contentResolver.openInputStream(source).use { input ->
+            requireNotNull(input) { "امکان خواندن فایل انتخاب‌شده وجود ندارد." }
+            temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+        }
+        check(temporary.length() > 0L) { "فایل انتخاب‌شده خالی است." }
+        check(temporary.renameTo(target)) { "ذخیره نهایی فایل انجام نشد." }
+        return target
+    } catch (error: Exception) {
+        temporary.delete()
+        target.delete()
+        throw error
     }
-    return target
 }
-
 private fun providerUri(context: Context, file: File): Uri =
     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-
 private fun documentDisplayUri(context: Context, doc: ProjectDocument): Uri? {
     if (doc.storedPath.isNotBlank()) {
         val file = File(context.filesDir, doc.storedPath)
         if (!file.exists()) return null
         return providerUri(context, file)
     }
-    // Backward compatibility with documents registered by earlier app versions.
     return doc.uri.takeIf { it.isNotBlank() }?.let(Uri::parse)
 }
 
@@ -116,7 +229,7 @@ class DocumentsActivity : ComponentActivity() {
         val project = intent.getStringExtra("project_name")?.takeIf { it.isNotBlank() }
             ?: getSharedPreferences("sazehban_data", Context.MODE_PRIVATE)
                 .getString("project_name", "پروژه نمونه") ?: "پروژه نمونه"
-        setContent { ProjectDocumentsScreen(project) }
+        setContent { SazehbanTheme { ProjectDocumentsScreen(project) } }
     }
 }
 
@@ -129,133 +242,305 @@ private fun ProjectDocumentsScreen(project: String) {
     }
     var category by remember { mutableStateOf("سایر") }
     var search by remember { mutableStateOf("") }
+    var appliedSearch by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
+    var documentName by remember { mutableStateOf("") }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var ocrBusyId by remember { mutableStateOf<String?>(null) }
+    var ocrModelsReady by remember { mutableStateOf(tesseractModelsReady(context)) }
+    var ocrModelBusy by remember { mutableStateOf(false) }
+    val documentScope = rememberCoroutineScope()
+    var reviewDocument by remember { mutableStateOf<ProjectDocument?>(null) }
+    var reviewedText by remember { mutableStateOf("") }
+    var reviewedName by remember { mutableStateOf("") }
+    var reviewedCategory by remember { mutableStateOf("") }
 
     fun addStoredFile(file: File, mime: String, displayName: String, selectedCategory: String = category) {
         val relative = file.relativeTo(context.filesDir).path
-        documents.add(0, ProjectDocument(
-            id = java.util.UUID.randomUUID().toString(),
-            name = displayName,
-            uri = "",
-            mimeType = mime,
-            category = selectedCategory.trim().ifBlank { "سایر" },
-            addedAt = System.currentTimeMillis(),
-            storedPath = relative
-        ))
+        documents.add(0, ProjectDocument(java.util.UUID.randomUUID().toString(), displayName, "",
+            mime, selectedCategory.trim().ifBlank { "سایر" }, System.currentTimeMillis(), relative))
         saveProjectDocuments(context, project, documents)
     }
+    fun chosenName(extension: String): String {
+        val base = safeFileName(documentName.ifBlank { "سند_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}" })
+        return if (base.endsWith(extension, true)) base else "$base$extension"
+    }
 
+    val scannerOptions = remember {
+        GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setPageLimit(50)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF, GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .build()
+    }
+    val scanner = remember { GmsDocumentScanning.getClient(scannerOptions) }
+    val scanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val scan = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+            var saved = 0
+            scan?.pdf?.let { pdf ->
+                runCatching {
+                    val file = copyIntoProject(context, project, pdf.uri, chosenName(".pdf"))
+                    addStoredFile(file, "application/pdf", chosenName(".pdf"), "اسکن")
+                    saved++
+                }.onFailure { notice = "ذخیره PDF ناموفق بود: ${it.message}" }
+            }
+            scan?.pages?.forEachIndexed { index, page ->
+                runCatching {
+                    val name = if ((scan.pdf) == null) chosenName("_${index + 1}.jpg") else chosenName("_${index + 1}.jpg")
+                    val file = copyIntoProject(context, project, page.imageUri, name)
+                    addStoredFile(file, "image/jpeg", name, "اسکن")
+                    saved++
+                }.onFailure { notice = "ذخیره تصویر صفحه ${index + 1} ناموفق بود: ${it.message}" }
+            }
+            documentName = ""
+            if (saved > 0) notice = "اسکن واقعی انجام شد؛ $saved فایل با نام و در پرونده «$project» ذخیره شد."
+            else if (notice.isBlank()) notice = "اسکن فایلی برنگرداند."
+        } else {
+            notice = "فرآیند اسکن لغو شد."
+        }
+    }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val file = pendingCameraFile
         pendingCameraFile = null
         if (success && file != null && file.exists() && file.length() > 0L) {
-            addStoredFile(file, "image/jpeg", "اسکن_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.jpg", "اسکن")
-            notice = language.text("تصویر اسکن‌شده در پرونده همین پروژه ذخیره شد.", "تم حفظ الصورة الممسوحة في ملف المشروع.", "Scanned image saved in this project's file.")
+            val targetName = chosenName(".jpg")
+            val named = File(file.parentFile, "${System.currentTimeMillis()}_$targetName")
+            if (file.renameTo(named)) addStoredFile(named, "image/jpeg", targetName, category)
+            else addStoredFile(file, "image/jpeg", file.name, category)
+            documentName = ""
+            notice = "عکس در پرونده پروژه ذخیره شد؛ برای اسکن چندصفحه‌ای از گزینه «اسکن هوشمند سند» استفاده کنید."
         } else {
             file?.delete()
-            notice = language.text("اسکن انجام نشد یا لغو شد.", "لم يكتمل المسح أو تم إلغاؤه.", "Scan was cancelled or did not complete.")
+            notice = "عکس‌برداری لغو شد یا انجام نشد."
         }
     }
-
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             try {
-                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                val original = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
                 }?.takeIf { it.isNotBlank() } ?: "document_${System.currentTimeMillis()}"
+                val chosen = documentName.takeIf { it.isNotBlank() }?.let { safeFileName(it) + original.substringAfterLast('.', "").let { ext -> if (ext.isBlank()) "" else ".$ext" } } ?: original
                 val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                val copied = copyIntoProject(context, project, uri, name)
-                addStoredFile(copied, mime, name)
-                notice = language.text("فایل به‌صورت امن در پرونده همین پروژه کپی و ثبت شد.", "تم نسخ الملف بأمان وتسجيله في ملف المشروع.", "File copied into this project's private storage and registered.")
+                val copied = copyIntoProject(context, project, uri, chosen)
+                addStoredFile(copied, mime, chosen)
+                documentName = ""
+                notice = "فایل با نام «$chosen» در پرونده «$project» ثبت شد."
             } catch (e: Exception) {
-                notice = language.text("ثبت فایل ناموفق بود: ${e.message ?: "خطای دسترسی"}", "فشل تسجيل الملف: ${e.message ?: "خطأ في الوصول"}", "Could not save file: ${e.message ?: "access error"}")
+                notice = "ثبت فایل ناموفق بود: ${e.message ?: "خطای دسترسی"}"
             }
         }
     }
 
-    MaterialTheme {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(language.text("مرکز اسناد پروژه", "مركز مستندات المشروع", "Project document center"), style = MaterialTheme.typography.headlineSmall)
-            Text(language.text("پروژه: $project", "المشروع: $project", "Project: $project"), style = MaterialTheme.typography.titleMedium)
+    reviewDocument?.let { doc ->
+        AlertDialog(
+            onDismissRequest = { reviewDocument = null },
+            title = { Text("بررسی متن سند") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("اطلاعات را بررسی کنید؛ فقط پس از تأیید شما در پرونده همین پروژه ذخیره می‌شود.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = reviewedName, onValueChange = { reviewedName = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("نام سند") })
+                    OutlinedTextField(value = reviewedCategory, onValueChange = { reviewedCategory = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("دسته‌بندی سند") })
+                    OutlinedTextField(value = reviewedText, onValueChange = { reviewedText = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp), label = { Text("متن خوانده‌شده") })
+                    Text("تشخیص فعلی برای خط لاتین مناسب‌تر است؛ متن فارسی و عربی ممکن است ناقص باشد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val updated = doc.copy(
+                        name = reviewedName.trim().ifBlank { doc.name },
+                        category = reviewedCategory.trim().ifBlank { doc.category },
+                        extractedText = reviewedText.trim()
+                    )
+                    val index = documents.indexOfFirst { it.id == doc.id }
+                    if (index >= 0) documents[index] = updated
+                    saveProjectDocuments(context, project, documents)
+                    reviewDocument = null
+                    notice = "متن و دسته‌بندی در پرونده همین پروژه ذخیره شد."
+                }) { Text("تأیید و ذخیره") }
+            },
+            dismissButton = { TextButton(onClick = { reviewDocument = null }) { Text("انصراف") } }
+        )
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("مرکز اسناد پروژه", style = MaterialTheme.typography.headlineSmall)
+            Text("پروژه فعال: $project", style = MaterialTheme.typography.titleMedium)
             Card {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(language.text("ثبت سند، تصویر و فیلم", "إضافة مستند وصورة وفيديو", "Add documents, photos and videos"), style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = category, onValueChange = { category = it },
+                    Text("ثبت سند با نام و دسته‌بندی", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(value = documentName, onValueChange = { documentName = it },
                         modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text(language.text("دسته‌بندی: قرارداد، فاکتور، نقشه، رسید...", "التصنيف: عقد، فاتورة، مخطط، إيصال...", "Category: contract, invoice, drawing, receipt...")) }
-                    )
+                        label = { Text("نام سند (مثلاً قرارداد اسکلت، فاکتور سیمان)") },
+                        placeholder = { Text("اگر خالی باشد نام پیش‌فرض با تاریخ ثبت می‌شود") })
+                    OutlinedTextField(value = category, onValueChange = { category = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("دسته‌بندی: قرارداد، فاکتور، نقشه، رسید...") })
                     Button(onClick = {
                         try {
-                            val file = File(projectFolder(context, project), "scan_${System.currentTimeMillis()}.jpg")
-                            pendingCameraFile = file
-                            camera.launch(providerUri(context, file))
+                            scanner.getStartScanIntent(context as android.app.Activity)
+                                .addOnSuccessListener { intentSender ->
+                                    scanLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                                }
+                                .addOnFailureListener { error ->
+                                    notice = "راه‌اندازی اسکنر هوشمند ناموفق بود: ${error.localizedMessage ?: "سرویس اسکن در دسترس نیست"}"
+                                }
                         } catch (e: Exception) {
-                            notice = language.text("آماده‌سازی دوربین ناموفق بود: ${e.message}", "تعذر تشغيل الكاميرا: ${e.message}", "Could not prepare camera: ${e.message}")
+                            notice = "اسکنر در این دستگاه در دسترس نیست: ${e.message}"
                         }
                     }, modifier = Modifier.fillMaxWidth()) {
-                        Text(language.text("📷 اسکن با دوربین", "📷 مسح بالكاميرا", "📷 Scan with camera"))
+                        Text("📄 اسکن هوشمند سند (برش و اصلاح خودکار)")
                     }
-                    Button(onClick = { picker.launch(arrayOf("application/pdf", "image/*", "video/*")) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(language.text("＋ انتخاب PDF، عکس یا فیلم", "＋ اختيار PDF أو صورة أو فيديو", "＋ Choose PDF, photo or video"))
-                    }
-                    Text(
-                        language.text(
-                            "فایل‌های انتخاب‌شده در فضای خصوصی برنامه و پوشه همین پروژه کپی می‌شوند؛ با حذف برنامه، بدون پشتیبان ممکن است از بین بروند.",
-                            "تُنسخ الملفات المحددة إلى مساحة التطبيق الخاصة ومجلد هذا المشروع؛ قد تُفقد عند حذف التطبيق دون نسخة احتياطية.",
-                            "Selected files are copied into the app's private storage for this project; they may be lost if the app is uninstalled without a backup."
-                        ),
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    OutlinedButton(onClick = {
+                        try {
+                            val file = File(projectFolder(context, project), "camera_${System.currentTimeMillis()}.jpg")
+                            pendingCameraFile = file
+                            camera.launch(providerUri(context, file))
+                        } catch (e: Exception) { notice = "آماده‌سازی دوربین ناموفق بود: ${e.message}" }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("📷 عکس معمولی با دوربین") }
+                    OutlinedButton(onClick = { picker.launch(arrayOf("application/pdf", "image/*", "video/*")) },
+                        modifier = Modifier.fillMaxWidth()) { Text("＋ انتخاب PDF، عکس یا فیلم") }
+                    Text("اسکن هوشمند، لبه‌های صفحه را تشخیص می‌دهد و خروجی PDF چندصفحه‌ای یا تصویر اصلاح‌شده می‌سازد. فایل‌ها در فضای خصوصی برنامه و پوشه همین پروژه ذخیره می‌شوند؛ پشتیبان‌گیری منظم ضروری است.",
+                        style = MaterialTheme.typography.bodySmall)
                 }
             }
-            OutlinedTextField(
-                value = search, onValueChange = { search = it },
+            OutlinedTextField(value = search, onValueChange = { search = it },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text(language.text("جست‌وجو در نام، دسته و نوع فایل", "البحث في الاسم والتصنيف ونوع الملف", "Search name, category or file type")) }
-            )
-            if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
-            Text(language.text("تعداد اسناد: ${documents.size}", "عدد المستندات: ${documents.size}", "Documents: ${documents.size}"), style = MaterialTheme.typography.titleMedium)
-            val filtered = documents.filter {
-                search.isBlank() || it.name.contains(search, true) ||
-                    it.category.contains(search, true) || it.mimeType.contains(search, true)
+                label = { Text("جست‌وجو در نام، دسته و متن سند") })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { appliedSearch = search.trim() }, modifier = Modifier.weight(1f)) { Text("تأیید و اجرای جست‌وجو") }
+                OutlinedButton(onClick = { search = ""; appliedSearch = "" }) { Text("پاک‌کردن") }
             }
-            if (filtered.isEmpty()) Text(language.text("سندی مطابق جست‌وجو پیدا نشد.", "لم يتم العثور على مستند مطابق.", "No matching documents found."))
+            if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
+            Text("تعداد اسناد: ${documents.size}", style = MaterialTheme.typography.titleMedium)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (ocrModelsReady) "موتور آفلاین فارسی و عربی آماده است."
+                        else "برای خواندن فارسی و عربی، مدل‌های زبانی یک‌بار دریافت می‌شوند؛ حجم مجموع حدود ۲ مگابایت است.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    if (!ocrModelsReady) {
+                        Button(
+                            enabled = !ocrModelBusy,
+                            onClick = {
+                                ocrModelBusy = true
+                                notice = "در حال دریافت و اعتبارسنجی مدل‌های OCR…"
+                                documentScope.launch {
+                                    val result = runCatching { downloadPersianArabicModels(context) }
+                                    ocrModelsReady = result.isSuccess && tesseractModelsReady(context)
+                                    ocrModelBusy = false
+                                    notice = if (ocrModelsReady) "مدل‌های فارسی و عربی با موفقیت نصب شدند؛ از این پس OCR آن‌ها آفلاین است."
+                                    else "دریافت مدل‌ها کامل نشد: ${result.exceptionOrNull()?.message ?: "خطای اعتبارسنجی"}"
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (ocrModelBusy) "در حال دریافت مدل‌ها…" else "آماده‌سازی OCR فارسی و عربی") }
+                    }
+                }
+            }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Text(
+                    if (ocrModelsReady)
+                        "OCR فارسی و عربی با موتور آفلاین روی گوشی انجام می‌شود. نتیجه ممکن است خطا داشته باشد؛ پیش از ثبت، متن را بازبینی کنید. فایل اصلی بدون تغییر می‌ماند."
+                    else
+                        "در حالت فعلی فقط OCR لاتین فعال است. برای خواندن فارسی و عربی، مدل‌های آفلاین را با دکمه بالا دریافت کنید. متن استخراج‌شده باید بازبینی شود؛ فایل اصلی محفوظ می‌ماند.",
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            val filtered = documents.filter { SazehbanSearch.matchesAny(appliedSearch, it.name, it.category, it.mimeType, it.extractedText) }
+            if (filtered.isEmpty()) Text("سندی مطابق جست‌وجو پیدا نشد.")
             filtered.forEach { doc ->
                 Card {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(doc.name, style = MaterialTheme.typography.titleSmall)
-                        Text(language.text("دسته: ${doc.category}", "التصنيف: ${doc.category}", "Category: ${doc.category}"), style = MaterialTheme.typography.bodySmall)
-                        Text(language.text("نوع: ${doc.mimeType}", "النوع: ${doc.mimeType}", "Type: ${doc.mimeType}"), style = MaterialTheme.typography.bodySmall)
-                        Text(SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale.getDefault()).format(Date(doc.addedAt)), style = MaterialTheme.typography.labelSmall)
+                        Text("دسته: ${doc.category}", style = MaterialTheme.typography.bodySmall)
+                        Text("نوع: ${doc.mimeType}", style = MaterialTheme.typography.bodySmall)
+                        if (doc.extractedText.isNotBlank()) Text("متن استخراج‌شده ذخیره شده • ${doc.extractedText.length} نویسه", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        Text(SazehbanFormat.formatEpochMillisJalaliDateTime(doc.addedAt),
+                            style = MaterialTheme.typography.labelSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (doc.mimeType.startsWith("image/") && doc.storedPath.isNotBlank()) {
+                                OutlinedButton(enabled = ocrBusyId == null, onClick = {
+                                    val file = File(context.filesDir, doc.storedPath)
+                                    if (!file.exists()) notice = "فایل تصویر در حافظه پروژه پیدا نشد."
+                                    else {
+                                        ocrBusyId = doc.id
+                                        documentScope.launch {
+                                            val result = runCatching {
+                                                if (ocrModelsReady) {
+                                                    withContext(Dispatchers.IO) { recognizePersianArabic(context, file) }
+                                                } else {
+                                                    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                                                    try {
+                                                        val image = InputImage.fromFilePath(context, providerUri(context, file))
+                                                        kotlinx.coroutines.suspendCancellableCoroutine<String> { continuation ->
+                                                            recognizer.process(image)
+                                                                .addOnSuccessListener { value -> if (continuation.isActive) continuation.resume(value.text.trim()) }
+                                                                .addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWith(Result.failure(error)) }
+                                                        }
+                                                    } finally {
+                                                        recognizer.close()
+                                                    }
+                                                }
+                                            }
+                                            ocrBusyId = null
+                                            val raw = result.getOrNull().orEmpty()
+                                            if (result.isFailure) {
+                                                notice = "خواندن متن ناموفق بود؛ فایل اصلی محفوظ است. ${result.exceptionOrNull()?.message.orEmpty()}"
+                                            } else if (raw.isBlank()) {
+                                                notice = if (ocrModelsReady) "متنی از تصویر خوانده نشد؛ وضوح و جهت تصویر را بررسی کنید."
+                                                else "متنی خوانده نشد. برای اسناد فارسی و عربی ابتدا مدل‌های آفلاین را آماده کنید."
+                                            } else {
+                                                reviewedText = raw
+                                                reviewedName = doc.name
+                                                reviewedCategory = when {
+                                                    raw.contains("invoice", true) || raw.contains("receipt", true) || raw.contains("فاکتور") || raw.contains("رسید") -> "فاکتور و رسید"
+                                                    raw.contains("contract", true) || raw.contains("قرارداد") -> "قرارداد"
+                                                    raw.contains("permit", true) || raw.contains("مجوز") -> "مجوز"
+                                                    raw.contains("plan", true) || raw.contains("نقشه") -> "نقشه"
+                                                    else -> doc.category
+                                                }
+                                                reviewDocument = doc
+                                                notice = if (ocrModelsReady) "متن فارسی و عربی آماده بازبینی است؛ پیش از ثبت، آن را بررسی کنید."
+                                                else "متن لاتین استخراج شد؛ برای OCR فارسی و عربی مدل‌های آفلاین را آماده کنید."
+                                            }
+                                        }
+                                    }
+                                }) { Text(if (ocrBusyId == doc.id) "در حال خواندن…" else if (doc.extractedText.isBlank()) "خواندن متن" else "بازبینی متن") }
+                            }
                             Button(onClick = {
                                 try {
                                     val uri = documentDisplayUri(context, doc)
                                     requireNotNull(uri) { "فایل در حافظه برنامه پیدا نشد." }
-                                    val view = Intent(Intent.ACTION_VIEW).apply {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW).apply {
                                         setDataAndType(uri, doc.mimeType)
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(view)
-                                } catch (e: Exception) {
-                                    notice = language.text("بازکردن فایل ممکن نشد: ${e.message}", "تعذر فتح الملف: ${e.message}", "Could not open file: ${e.message}")
-                                }
-                            }) { Text(language.text("نمایش", "عرض", "Open")) }
+                                    })
+                                } catch (e: Exception) { notice = "بازکردن فایل ممکن نشد: ${e.message}" }
+                            }) { Text("نمایش") }
                             OutlinedButton(onClick = {
                                 doc.storedPath.takeIf { it.isNotBlank() }?.let { File(context.filesDir, it).delete() }
                                 documents.removeAll { it.id == doc.id }
                                 saveProjectDocuments(context, project, documents)
-                                notice = language.text("سند از پرونده این پروژه برداشته شد.", "تمت إزالة المستند من ملف هذا المشروع.", "Document removed from this project's file.")
-                            }) { Text(language.text("حذف از پروژه", "إزالة من المشروع", "Remove")) }
+                                notice = "سند از پرونده این پروژه برداشته شد."
+                            }) { Text("حذف از پروژه") }
                         }
                     }
                 }
             }
         }
-    }
 }

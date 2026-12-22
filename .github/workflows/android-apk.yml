@@ -1,16 +1,32 @@
 name: Build Android APK
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - feature/offline-creative-engine-core-v1
+      - feature/on-device-ai-core-v1
+      - feature/ai-orchestrator-governed-routing-v1
+      - fix/ops-team-search-project-ledger-v1
   push:
     branches:
       - main
       - feature/invoice-void-and-safe-project-controls-v08
       - architecture/product-charter-local-first-v1
       - feature/offline-creative-engine-core-v1
+      - feature/creative-engine-build-fix-v1
+      - feature/creative-wav-stream-export-v1
+      - feature/real-ai-assistant-integration-v1
+      - feature/on-device-ai-core-v1
+      - feature/ai-orchestrator-governed-routing-v1
+      - fix/finance-reject-invalid-amount-v1
+      - fix/ops-team-search-project-ledger-v1
+      - fix/employee-ai-search-v129
+# Every capability commit on this branch is built before release review.
 permissions:
   contents: read
 concurrency:
-  group: sazehban-android-build-${{ github.ref }}
+  # Keep push and PR checks independent so neither cancels the other's release validation.
+  group: sazehban-android-build-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -107,11 +123,38 @@ jobs:
       - name: Build update-compatible release APK
         if: env.ANDROID_KEYSTORE_BASE64 != ''
         run: gradle assembleRelease --stacktrace
+      - name: Verify installable APK identity, version and signature
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK_ROOT"
+          BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          AAPT="$BUILD_TOOLS/aapt"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          test -x "$AAPT"
+          test -x "$APKSIGNER"
+
+          BADGING="$("$AAPT" dump badging "$APK")"
+          EXPECTED_VERSION_CODE="$GITHUB_RUN_NUMBER"
+          test "$EXPECTED_VERSION_CODE" -gt 129
+          printf '%s\n' "$BADGING" | grep -Fq "package: name='ir.sazehban.mobile' versionCode='$EXPECTED_VERSION_CODE' versionName='1.30.0'"
+          echo "Package ID and unique monotonic versionCode $EXPECTED_VERSION_CODE verified (greater than 129)."
+
+          SIGNATURE="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          printf '%s\n' "$SIGNATURE"
+          ACTUAL_APK_FINGERPRINT="$(printf '%s\n' "$SIGNATURE" | awk -F': ' '/certificate SHA-256 digest:/{print $NF; exit}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_APK_FINGERPRINT="faec30890e778a36ab03fd001d96c387ab6b087e47d7f304d087acb891d67367"
+          test "$ACTUAL_APK_FINGERPRINT" = "$EXPECTED_APK_FINGERPRINT"
+          echo "APK signature matches the stable update certificate."
       - name: Upload signed release APK
         if: env.ANDROID_KEYSTORE_BASE64 != ''
         uses: actions/upload-artifact@v4
         with:
-          name: sazehban-release-signed-v${{ github.run_number }}
+          name: sazehban-release-signed-v1.30.0-build-${{ github.run_number }}
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - name: Explain missing signing setup
