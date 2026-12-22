@@ -122,14 +122,8 @@ private fun validCardNumber(value:String):Boolean{
 private fun directoryMoney(value:String):Long? =
     AccountingNumber.parseMoneyMinor(value.replace("ریال", "").replace("RIAL", "", ignoreCase = true), AccountingCurrency.IRR)
         ?.takeIf { it > 0L }
-private fun directoryDateMillis(value:String):Long? {
-    val normalized=value.trim()
-    if(normalized.length!=10) return null
-    val format=SimpleDateFormat("yyyy-MM-dd",Locale.US).apply{isLenient=false}
-    val position=java.text.ParsePosition(0)
-    val parsed=format.parse(normalized,position) ?: return null
-    return parsed.time.takeIf{position.index==normalized.length && format.format(parsed)==normalized}
-}
+private fun directoryDateMillis(value:String):Long? =
+    SazehbanFormat.parseDateInputToEpochMillis(value)
 private fun directoryMoneyText(value:Long)=String.format(Locale.US,"%,d ریال",value)
 
 /** Convert stored timestamps to the Jalali calendar for user-facing financial reports. */
@@ -485,7 +479,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var duplicate by remember{mutableStateOf<DirectoryContractor?>(null)}
     var pending by remember{mutableStateOf<DirectoryContractor?>(null)}
     var category by remember{mutableStateOf("دستمزد")};var amount by remember{mutableStateOf("")}
-    var date by remember{mutableStateOf(SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date()))}
+    var date by remember{mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis()))}
     var note by remember{mutableStateOf("")};var filePath by remember{mutableStateOf("")}
     var fileName by remember{mutableStateOf("")};var receiptFilter by remember{mutableStateOf("همه")}
     var receiptContractId by remember{mutableStateOf("")}
@@ -685,7 +679,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                         Text("ساخت پیش‌نویس قرارداد قابل ویرایش و چاپ",style=MaterialTheme.typography.titleSmall)
                         OutlinedTextField(draftEmployer,{draftEmployer=it},label={Text("نام کارفرما / طرف اول")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(draftScope,{draftScope=it},label={Text("شرح دقیق موضوع و محدوده کار")},modifier=Modifier.fillMaxWidth(),minLines=2)
-                        OutlinedTextField(draftStartDate,{draftStartDate=it},label={Text("تاریخ شروع YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(draftStartDate,{draftStartDate=it},label={Text("تاریخ شروع شمسی YYYY/MM/DD")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(draftEndDate,{draftEndDate=it},label={Text("تاریخ پایان / مدت اجرا")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(draftPaymentTerms,{draftPaymentTerms=it},label={Text("مراحل پرداخت، پیش‌پرداخت و صورت‌وضعیت")},modifier=Modifier.fillMaxWidth(),minLines=2)
                         OutlinedTextField(draftObligations,{draftObligations=it},label={Text("تعهدات کارفرما و پیمانکار")},modifier=Modifier.fillMaxWidth(),minLines=2)
@@ -858,15 +852,15 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                         if(paymentMethod=="CHEQUE"){
                             OutlinedTextField(chequeNumber,{chequeNumber=it},label={Text("شماره چک / شناسه صیادی")},modifier=Modifier.fillMaxWidth())
                             OutlinedTextField(paymentBankName,{paymentBankName=it},label={Text("نام بانک چک")},modifier=Modifier.fillMaxWidth())
-                            OutlinedTextField(chequeIssueDate,{chequeIssueDate=it},label={Text("تاریخ صدور چک YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
-                            OutlinedTextField(chequeDueDate,{chequeDueDate=it},label={Text("تاریخ سررسید چک YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(chequeIssueDate,{chequeIssueDate=it},label={Text("تاریخ صدور چک شمسی YYYY/MM/DD")},modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(chequeDueDate,{chequeDueDate=it},label={Text("تاریخ سررسید چک شمسی YYYY/MM/DD")},modifier=Modifier.fillMaxWidth())
                         }
                         OutlinedTextField(paymentNote,{paymentNote=it},label={Text("شرح پرداخت")},modifier=Modifier.fillMaxWidth())
                         Button(onClick={
                             val amountValue=directoryMoney(paymentAmount)
                             val chosenContract=linkedContracts.firstOrNull{it.id==paymentContractId}
-                            val issue=if(paymentMethod=="CHEQUE"&&chequeIssueDate.isNotBlank()) runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(chequeIssueDate)?.time}.getOrNull() else null
-                            val due=if(paymentMethod=="CHEQUE"&&chequeDueDate.isNotBlank()) runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(chequeDueDate)?.time}.getOrNull() else null
+                            val issue=if(paymentMethod=="CHEQUE"&&chequeIssueDate.isNotBlank()) runCatching{SazehbanFormat.parseDateInputToEpochMillis(chequeIssueDate)}.getOrNull() else null
+                            val due=if(paymentMethod=="CHEQUE"&&chequeDueDate.isNotBlank()) runCatching{SazehbanFormat.parseDateInputToEpochMillis(chequeDueDate)}.getOrNull() else null
                             val destinationDigits=directoryDigits(paymentDestinationIdentifier)
                             val sourceDigits=directoryDigits(paymentSourceIdentifier)
                             val destinationValid=when(paymentIdentifierType){
@@ -995,7 +989,7 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                             }
                         }
                         OutlinedTextField(amount,{amount=it},label={Text("مبلغ به ریال")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
-                        OutlinedTextField(date,{date=it},label={Text("تاریخ YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(date,{date=it},label={Text("تاریخ شمسی YYYY/MM/DD")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(note,{note=it},label={Text("شرح یا شماره پیگیری")},modifier=Modifier.fillMaxWidth())
                         OutlinedButton(onClick={picker.launch(arrayOf("image/*","application/pdf"))},modifier=Modifier.fillMaxWidth()){
                             Text(if(fileName.isBlank())"انتخاب عکس یا PDF فیش" else "فایل: "+fileName)
@@ -1004,7 +998,7 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                             val n=directoryMoney(amount)
                             val receiptDate=directoryDateMillis(date)
                             if(n==null)message="مبلغ فیش باید عدد معتبر و بیشتر از صفر باشد."
-                            else if(receiptDate==null)message="تاریخ فیش باید دقیقاً به شکل YYYY-MM-DD و یک تاریخ واقعی باشد."
+                            else if(receiptDate==null)message="تاریخ فیش باید به شکل YYYY/MM/DD شمسی یا YYYY-MM-DD میلادی و یک تاریخ واقعی باشد."
                             else if(filePath.isBlank()||fileName.isBlank())message="فایل فیش را انتخاب کنید."
                             else{
                                 val r=ContractorReceipt(UUID.randomUUID().toString(),c.id,category.trim().ifBlank{"سایر"},
