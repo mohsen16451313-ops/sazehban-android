@@ -617,7 +617,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                             dao.insertPayment(PurchasePaymentEntity(
                                                 UUID.randomUUID().toString(), PURCHASE_ORG, projectId, inv.id, schedule.id,
                                                 allocation.amountMinor, inv.currency, nextPaymentMethod, date, reference.ifBlank { null },
-                                                null, "ثبت پرداخت جدید | ثبت‌کننده: \${employeeName.trim()} | پروژه: \${projectName}", now
+                                                null, "ثبت پرداخت جدید | ثبت‌کننده: ${employeeName.trim()} | پروژه: ${projectName}", now
                                             ))
                                             updatedCount++
                                         }
