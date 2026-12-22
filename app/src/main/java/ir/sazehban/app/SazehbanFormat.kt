@@ -6,7 +6,7 @@ object SazehbanFormat {
  fun normalizeDigits(value:String):String=buildString{value.forEach{c->append(when(c){in '۰'..'۹'->('0'.code+c.code-'۰'.code).toChar();in '٠'..'٩'->('0'.code+c.code-'٠'.code).toChar();else->c})}}
  fun groupDigits(value:String):String{val s=normalizeDigits(value).filter{it.isDigit()};return s.reversed().chunked(3).joinToString(",").reversed()}
  fun parseRial(value:String):Long? {
-  val normalized=normalizeDigits(value).filterNot { it.isWhitespace() || it=='\\u00A0' }
+  val normalized=normalizeDigits(value).filterNot { it.isWhitespace() || it=='\u00A0' }
   if(normalized.isEmpty()) return null
   val digits=normalized.filterNot { it==',' || it=='،' || it=='٬' }
   if(digits.isEmpty() || digits.any { !it.isDigit() }) return null
