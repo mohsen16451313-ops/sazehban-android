@@ -211,6 +211,11 @@ private fun SazehbanApp() {
                     val newProjectId = java.security.MessageDigest.getInstance("SHA-256")
                         .digest(newName.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
                         .take(16).joinToString("") { "%02x".format(it) }
+                    // Older finance builds used a 12-byte digest; include it so a
+                    // rename cannot strand rows that have not yet passed the legacy migration.
+                    val oldLegacyFinanceProjectId = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(oldName.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                        .take(12).joinToString("") { "%02x".format(it) }
                     val organizationId = "local-default-organization"
                     val tables = listOf(
                         "finance_contractors", "finance_contractor_bank_accounts",
@@ -233,12 +238,16 @@ private fun SazehbanApp() {
                         check(!targetHasRows) {
                             "برای نام جدید، اطلاعات پروژه‌ای قبلی وجود دارد. برای جلوگیری از ادغام ناخواسته، ابتدا باید آن اطلاعات بررسی شود."
                         }
-                        tables.forEach { table ->
-                            sql.execSQL(
-                                "UPDATE $table SET projectId = ? WHERE organizationId = ? AND projectId = ?",
-                                arrayOf(newProjectId, organizationId, oldProjectId)
-                            )
-                        }
+                        listOf(oldProjectId, oldLegacyFinanceProjectId).distinct()
+                            .filter { it != newProjectId }
+                            .forEach { sourceProjectId ->
+                                tables.forEach { table ->
+                                    sql.execSQL(
+                                        "UPDATE $table SET projectId = ? WHERE organizationId = ? AND projectId = ?",
+                                        arrayOf(newProjectId, organizationId, sourceProjectId)
+                                    )
+                                }
+                            }
                         sql.execSQL(
                             "UPDATE local_projects SET name = ?, updatedAt = ? WHERE id = ? AND organizationId = ?",
                             arrayOf(newName, System.currentTimeMillis(), oldProjectId, organizationId)
