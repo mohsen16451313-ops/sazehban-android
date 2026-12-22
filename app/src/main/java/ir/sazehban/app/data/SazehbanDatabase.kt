@@ -102,7 +102,7 @@ interface SyncOutboxDao {
 
 @Database(
     entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -217,6 +217,18 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE finance_expenses ADD COLUMN paymentMethod TEXT NOT NULL DEFAULT 'UNSPECIFIED'")
+                db.execSQL("ALTER TABLE finance_expenses ADD COLUMN paymentTerms TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE finance_expenses ADD COLUMN dueDate INTEGER")
+                db.execSQL("ALTER TABLE finance_expenses ADD COLUMN chequeNumber TEXT")
+                db.execSQL("ALTER TABLE finance_expenses ADD COLUMN chequeDueDate INTEGER")
+                db.execSQL("ALTER TABLE finance_expenses ADD COLUMN paidAmount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE finance_expenses ADD COLUMN paymentStatus TEXT NOT NULL DEFAULT 'UNPAID'")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -225,7 +237,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { INSTANCE = it }
             }
     }
 }
