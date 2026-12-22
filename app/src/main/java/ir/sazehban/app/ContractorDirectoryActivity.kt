@@ -356,6 +356,9 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             .put("category",r.category).put("amountRial",r.amountRial).put("date",r.date).put("note",r.note)
             .put("filePath",r.filePath).put("fileName",r.fileName).put("createdAt",r.createdAt)
             .put("contractId",r.contractId).put("paymentId",r.paymentId).put("projectName",r.projectName.ifBlank{project}))}
+        val committed=prefs.edit().putString(receiptsKey,array.toString()).commit()
+        if(!committed) throw IllegalStateException("ذخیره فهرست فیش‌های پروژه در حافظه دستگاه ناموفق بود.")
+        receipts=items
         database.withTransaction {
             val dao=database.finance()
             items.forEach{r->
@@ -370,9 +373,6 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 }
             }
         }
-        val committed=prefs.edit().putString(receiptsKey,array.toString()).commit()
-        if(!committed) throw IllegalStateException("فیش در پایگاه داده ثبت شد اما ذخیره فهرست محلی ناموفق بود؛ برنامه را نبندید و دوباره همگام‌سازی کنید.")
-        receipts=items
         items.lastOrNull()?.let{refreshLinkedRecords(it.contractorId)}
     }
     LaunchedEffect(key){
