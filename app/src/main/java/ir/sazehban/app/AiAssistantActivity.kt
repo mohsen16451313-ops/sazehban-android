@@ -1,8 +1,14 @@
 package ir.sazehban.app
 
 import android.os.Bundle
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -61,6 +67,28 @@ private fun AiAssistantScreen(projectName: String) {
     var busy by remember { mutableStateOf(false) }
     var includeProjectContext by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
+    val speechInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (spoken.isNotBlank()) {
+                prompt = listOf(prompt.trim(), spoken).filter { it.isNotBlank() }.joinToString("\n")
+                speechInputStatus = "گفتار به متن تبدیل و به پرسش اضافه شد؛ پیش از ارسال آن را بررسی کنید."
+            } else speechInputStatus = "متنی از گفتار دریافت نشد."
+        } else speechInputStatus = "ورودی صوتی لغو شد یا نتیجه‌ای نداشت."
+    }
+
+    fun startSpeechInput() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "پرسش خود را بیان کنید")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        }
+        try { speechInput.launch(intent) }
+        catch (_: ActivityNotFoundException) { speechInputStatus = "موتور تشخیص گفتار روی دستگاه نصب یا فعال نیست." }
+    }
 
     fun saveSettings(): AiEndpointConfig {
         val config = AiEndpointConfig(baseUrl.trim(), model.trim())
@@ -146,6 +174,8 @@ private fun AiAssistantScreen(projectName: String) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("گفت‌وگو با مدل", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("پرسش خود را بنویسید") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }
+                Text(speechInputStatus, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(checked = includeProjectContext, onCheckedChange = { includeProjectContext = it })
                     Text("ارسال خلاصه اطلاعات پروژه به هوش مصنوعی")
