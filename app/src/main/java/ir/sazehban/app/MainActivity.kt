@@ -1011,7 +1011,7 @@ private fun printContract(context: Context, c: ContractorContract) {
         "h1{font-size:20pt;color:#071d35;text-align:center}h2{font-size:14pt;color:#0e756f;border-bottom:1px solid #bbb;padding-bottom:4px}" +
         "section{break-inside:avoid;margin:12px 0}.meta{text-align:center;color:#555}.sign{display:flex;gap:24px;margin-top:30px}.sign div{width:50%;border:1px solid #aaa;padding:12px;min-height:90px}" +
         ".footer{margin-top:24px;text-align:center;font-size:9pt;color:#777}</style></head><body>" +
-        "<h1>قرارداد پیمانکاری</h1><div class='meta'>سازه‌بان | نسخه ۰.۷.۰</div>" + body.toString() +
+        "<h1>قرارداد پیمانکاری</h1><div class='meta'>سازه‌بان | نسخه " + BuildConfig.VERSION_NAME + "</div>" + body.toString() +
         "<div class='footer'>فرم نمونه گروه فنی و مهندسی رایکا با کمک ChatGPT</div></body></html>"
     val webView = WebView(context)
     webView.settings.javaScriptEnabled = false
