@@ -451,7 +451,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
         }
     }
     val filteredContracts=contracts.filter{SazehbanSearch.matchesAny(search,it.name,it.trade,it.total.toString())}
-    val filteredPayments=payments.filter{SazehbanSearch.matchesAny(appliedSearch,it.name,it.note,it.amount.toString(),it.date)}
+    val filteredPayments=payments.filter{SazehbanSearch.matchesAny(search,it.name,it.note,it.amount.toString(),it.date)}
     val filteredExpenses=expenses.filter{SazehbanSearch.matchesAny(expenseSearch,it.title,it.employee,it.note,it.status,it.amount.toString(),it.date)}
     val totalPaid=payments.filter { it.settled }.fold(BigInteger.ZERO){sum,item->sum.add(BigInteger.valueOf(item.amount))}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
