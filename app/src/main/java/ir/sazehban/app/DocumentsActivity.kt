@@ -95,7 +95,7 @@ class DocumentsActivity : ComponentActivity() {
         val project = intent.getStringExtra("project_name")?.takeIf { it.isNotBlank() }
             ?: getSharedPreferences("sazehban_data", Context.MODE_PRIVATE)
                 .getString("project_name", "پروژه نمونه") ?: "پروژه نمونه"
-        setContent { ProjectDocumentsScreen(project) }
+        setContent { SazehbanTheme { ProjectDocumentsScreen(project) } }
     }
 }
 
