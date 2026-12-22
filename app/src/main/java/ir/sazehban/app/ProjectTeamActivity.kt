@@ -87,12 +87,12 @@ private fun buildOperationsEmployeeSnapshot(prefs:android.content.SharedPreferen
   Text("این فهرست محلی و مخصوص همین پروژه است. احراز هویت سازمانی و همگام‌سازی چنددستگاهی هنوز به سرور متصل نیست؛ بنابراین این گزینه‌ها فعلاً تنظیم دسترسی داخلی‌اند، نه امنیت حساب کاربری واقعی.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
   OutlinedTextField(name,{name=it},label={Text("نام و نام خانوادگی")},modifier=Modifier.fillMaxWidth())
   OutlinedButton(onClick={showTeamAdvanced=!showTeamAdvanced},modifier=Modifier.fillMaxWidth()){Text(if(showTeamAdvanced)"بستن تنظیمات تکمیلی" else "اطلاعات تماس و دسترسی‌ها · اختیاری")}
+  var deptOpen by remember{mutableStateOf(false)}
+  ExposedDropdownMenuBox(expanded=deptOpen,onExpandedChange={deptOpen=!deptOpen}){OutlinedTextField(department,{},readOnly=true,label={Text("واحد سازمانی")},modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(expanded=deptOpen,onDismissRequest={deptOpen=false}){departments.forEach{DropdownMenuItem(text={Text(it)},onClick={department=it;deptOpen=false})}}}
+  var roleOpen by remember{mutableStateOf(false)}
+  ExposedDropdownMenuBox(expanded=roleOpen,onExpandedChange={roleOpen=!roleOpen}){OutlinedTextField(role,{},readOnly=true,label={Text("سمت")},modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(expanded=roleOpen,onDismissRequest={roleOpen=false}){roles.forEach{DropdownMenuItem(text={Text(it)},onClick={role=it;roleOpen=false})}}}
   if(showTeamAdvanced){
       OutlinedTextField(phone,{phone=it},label={Text("شماره تماس اختیاری")},modifier=Modifier.fillMaxWidth())
-      var deptOpen by remember{mutableStateOf(false)}
-      ExposedDropdownMenuBox(expanded=deptOpen,onExpandedChange={deptOpen=!deptOpen}){OutlinedTextField(department,{},readOnly=true,label={Text("واحد سازمانی")},modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(expanded=deptOpen,onDismissRequest={deptOpen=false}){departments.forEach{DropdownMenuItem(text={Text(it)},onClick={department=it;deptOpen=false})}}}
-      var roleOpen by remember{mutableStateOf(false)}
-      ExposedDropdownMenuBox(expanded=roleOpen,onExpandedChange={roleOpen=!roleOpen}){OutlinedTextField(role,{},readOnly=true,label={Text("سمت")},modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(expanded=roleOpen,onDismissRequest={roleOpen=false}){roles.forEach{DropdownMenuItem(text={Text(it)},onClick={role=it;roleOpen=false})}}}
       Text("دسترسی‌های موردنیاز")
       permissions.forEach{p->Row{Checkbox(checked=p in selectedPermissions,onCheckedChange={v->selectedPermissions=if(v)selectedPermissions+p else selectedPermissions-p});Text(p,modifier=Modifier.padding(top=12.dp))}}
       Row{Checkbox(checked=testRecord,onCheckedChange={testRecord=it});Text("ثبت آزمایشی",modifier=Modifier.padding(top=12.dp))}
