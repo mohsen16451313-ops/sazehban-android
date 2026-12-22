@@ -61,7 +61,7 @@ class OpenAiCompatibleChatAdapter(
         displayName = "سرویس گفت‌وگوی سازگار با OpenAI",
         mode = AiExecutionMode.REMOTE,
         capabilities = setOf(AiCapability.CHAT),
-        estimatedCostMicros = 0L,
+        estimatedCostMicros = null,
         priority = 10
     )
 ) : AiProviderAdapter {
