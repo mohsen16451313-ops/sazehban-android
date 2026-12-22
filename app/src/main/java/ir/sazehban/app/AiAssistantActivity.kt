@@ -298,7 +298,7 @@ private fun AiAssistantScreen(projectName: String) {
                 }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(checked = freeRemoteConfirmed, onCheckedChange = { freeRemoteConfirmed = it })
-                    Text("تأیید می‌کنم endpoint انتخابی من رایگان است و سقف هزینه آن صفر است.")
+                    Text("تأیید می‌کنم پروژه API من روی Free Tier است و صورتحساب پولی ندارد.")
                 }
                 Text("موتور بیرونی پیش‌فرض Gemini 3.5 Flash-Lite است که در جدول رسمی Google برای Free Tier با هزینه صفر درج شده؛ اما باید پروژه حساب شما واقعاً Free Tier باشد و سهمیه‌اش باقی مانده باشد. Google اعلام می‌کند محتوای Free Tier ممکن است برای بهبود محصولات استفاده شود؛ اطلاعات حساس پروژه را فقط با مجوز و تأیید لازم ارسال کنید. برنامه مدل‌های خارج از فهرست رایگان را مسدود می‌کند.", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
