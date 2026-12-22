@@ -783,7 +783,6 @@ private fun SazehbanApp() {
                                             val shareTotal = owners.sumOf { it.second }
                                             val validationError = when {
                                                 name.isBlank() -> "نام پروژه الزامی است."
-                                                projects.any { it.equals(name, ignoreCase = true) } -> "این پروژه قبلاً ثبت شده است."
                                                 land == null || land <= 0.0 -> "مساحت زمین باید عددی بزرگ‌تر از صفر باشد."
                                                 gross == null || gross <= 0.0 -> "زیربنای کل باید عددی بزرگ‌تر از صفر باشد."
                                                 net == null || net < 0.0 || net > gross -> "زیربنای مفید نامعتبر است یا از زیربنای کل بیشتر است."
@@ -811,6 +810,11 @@ private fun SazehbanApp() {
                                                         withContext(Dispatchers.IO) {
                                                             val database = SazehbanDatabase.get(context)
                                                             database.withTransaction {
+                                                                val existingProject = database.projects().activeProjects(organizationId)
+                                                                    .firstOrNull { it.name.equals(name, ignoreCase = true) }
+                                                                check(existingProject == null) {
+                                                                    "این نام قبلاً در پایگاه داده ثبت شده است؛ برای تکمیل پرونده همان پروژه را از فهرست انتخاب کنید."
+                                                                }
                                                                 database.projects().insert(ir.sazehban.app.data.LocalProjectEntity(projectId, organizationId, name, now, now))
                                                                 database.projectProfiles().saveProfile(ir.sazehban.app.data.ProjectProfileEntity(
                                                                     projectId = projectId,
@@ -873,8 +877,19 @@ private fun SazehbanApp() {
                                                                 addUnits(office!!, "A", "OFFICE")
                                                                 if (unitRows.isNotEmpty()) database.projectProfiles().insertUnits(unitRows)
                                                             }
+                                                            val savedProject = database.projects().findByIdForOrganization(projectId, organizationId)
+                                                            check(savedProject != null) { "رکورد اصلی پروژه پس از ذخیره در پایگاه داده پیدا نشد." }
+                                                            check(database.projectProfiles().profile(organizationId, projectId) != null) {
+                                                                "مشخصات فنی پروژه در پایگاه داده تأیید نشد."
+                                                            }
+                                                            check(database.projectProfiles().owners(organizationId, projectId).size == owners.size) {
+                                                                "اطلاعات مالکین به‌طور کامل ذخیره نشد."
+                                                            }
+                                                            check(database.projectProfiles().units(organizationId, projectId).size == totalUnits) {
+                                                                "تعداد واحدهای ذخیره‌شده با تعداد مورد انتظار برابر نیست."
+                                                            }
                                                         }
-                                                        projects.add(name)
+                                                        if (!projects.any { it.equals(name, ignoreCase = true) }) projects.add(name)
                                                         project = name
                                                         persistProjects()
                                                         newProjectName = ""
@@ -890,7 +905,11 @@ private fun SazehbanApp() {
                                         modifier = Modifier.fillMaxWidth(),
                                         colors = ButtonDefaults.buttonColors(containerColor = Navy)
                                     ) { Text(if (projectDetailsSaving) "در حال ذخیره پرونده..." else "＋ ثبت کامل پروژه و ایجاد واحدها") }
-                                    if (projectMessage.isNotBlank()) Text(projectMessage, color = Teal, style = MaterialTheme.typography.bodySmall)
+                                    if (projectMessage.isNotBlank()) Text(
+                                        projectMessage,
+                                        color = if (projectMessage.startsWith("ذخیره پروژه انجام نشد:")) Color(0xFFB3261E) else Teal,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                     Divider()
                                     Text(tr("فهرست پروژه‌های ذخیره‌شده (${projects.size})"), fontWeight = FontWeight.Bold, color = Ink)
                                     OutlinedTextField(projectSearch,{projectSearch=it},label={Text(tr("جست‌وجوی نام پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
