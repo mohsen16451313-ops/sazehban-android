@@ -28,6 +28,14 @@ class SazehbanFormatTest {
         assertEquals(null, SazehbanFormat.parseRial("۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹"))
     }
 
+
+    @Test fun distinguishesAValidZeroFromInvalidOrMissingRialInput() {
+        assertEquals(0L, SazehbanFormat.parseRial("۰"))
+        assertEquals(null, SazehbanFormat.parseRial(""))
+        assertEquals(null, SazehbanFormat.parseRial("۱۲۳abc"))
+        assertEquals(null, SazehbanFormat.parseRial("1.5"))
+    }
+
     @Test fun parsesPersianArabicAndGroupedDecimalMeasurementsStrictly() {
         assertEquals(java.math.BigDecimal("12.5"), SazehbanFormat.parseDecimal("۱۲٫۵", 3))
         assertEquals(java.math.BigDecimal("1234.5"), SazehbanFormat.parseDecimal("١٬٢٣٤.٥", 3))
