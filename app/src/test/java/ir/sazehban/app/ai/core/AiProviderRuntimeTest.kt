@@ -68,6 +68,56 @@ class AiProviderRuntimeTest {
         assertEquals(0, remote.calls)
     }
 
+    @Test fun runtimeFallsBackFromFailedLocalEngineToExplicitlyFreeRemoteEngine() = runBlocking {
+        val local = object : AiProviderAdapter {
+            override val descriptor = AiProviderDescriptor(
+                id = "local", displayName = "Local", mode = AiExecutionMode.ON_DEVICE,
+                capabilities = setOf(AiCapability.CHAT), estimatedCostMicros = 0L, priority = 100
+            )
+            override suspend fun execute(prompt: String): String {
+                throw IllegalStateException("local engine unavailable")
+            }
+        }
+        val freeRemote = FakeAdapter(
+            AiProviderDescriptor(
+                id = "free-remote", displayName = "Free remote", mode = AiExecutionMode.REMOTE,
+                capabilities = setOf(AiCapability.CHAT), estimatedCostMicros = 0L, priority = 1
+            ), "remote-fallback"
+        )
+        val runtime = AiProviderRuntime(listOf(local, freeRemote))
+        val answer = runtime.execute(
+            AiTaskRequest(
+                taskId = "fallback-free", capability = AiCapability.CHAT,
+                dataClass = AiDataClass.PUBLIC, remoteDataConsent = true,
+                maxEstimatedCostMicros = 0L
+            ),
+            "hello"
+        )
+        assertEquals("remote-fallback:hello", answer)
+        assertEquals(1, freeRemote.calls)
+    }
+
+    @Test fun runtimeDoesNotUseRemoteProviderWithUnknownCostUnderZeroBudget() = runBlocking {
+        val remote = FakeAdapter(
+            AiProviderDescriptor(
+                id = "unknown-remote", displayName = "Unknown cost", mode = AiExecutionMode.REMOTE,
+                capabilities = setOf(AiCapability.CHAT), estimatedCostMicros = null
+            ), "must-not-run"
+        )
+        val failure = runCatching {
+            AiProviderRuntime(listOf(remote)).execute(
+                AiTaskRequest(
+                    taskId = "unknown-cost", capability = AiCapability.CHAT,
+                    dataClass = AiDataClass.PUBLIC, remoteDataConsent = true,
+                    maxEstimatedCostMicros = 0L
+                ),
+                "hello"
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals(0, remote.calls)
+    }
+
     @Test fun duplicateAdapterIdsAreRejected() {
         val descriptor = AiProviderDescriptor(
             id = "duplicate", displayName = "Adapter", mode = AiExecutionMode.REMOTE,
