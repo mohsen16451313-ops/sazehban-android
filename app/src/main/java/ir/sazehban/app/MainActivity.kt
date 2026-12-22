@@ -189,6 +189,8 @@ private fun SazehbanApp() {
     var projectMessage by remember { mutableStateOf("") }
     var projectToRemove by remember { mutableStateOf<String?>(null) }
     var projectUnits by remember(project) { mutableStateOf<List<ir.sazehban.app.data.ProjectUnitEntity>>(emptyList()) }
+    var projectOwners by remember(project) { mutableStateOf<List<ir.sazehban.app.data.ProjectOwnerEntity>>(emptyList()) }
+    var ownerMenuExpanded by remember { mutableStateOf(false) }
     var selectedUnit by remember { mutableStateOf<ir.sazehban.app.data.ProjectUnitEntity?>(null) }
     var unitBuilding by remember { mutableStateOf("") }
     var unitNumber by remember { mutableStateOf("") }
@@ -939,6 +941,17 @@ private fun SazehbanApp() {
                                                 }
                                                 TextButton(onClick = {
                                                     selectedUnit = unit
+                                                    ownerMenuExpanded = false
+                                                    projectRenameScope.launch {
+                                                        val projectId = java.security.MessageDigest.getInstance("SHA-256")
+                                                            .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                                                            .take(16).joinToString("") { "%02x".format(it) }
+                                                        projectOwners = withContext(Dispatchers.IO) {
+                                                            SazehbanDatabase.get(context).projectProfiles()
+                                                                .owners("local-default-organization", projectId)
+                                                                .filterNot { it.archived }
+                                                        }
+                                                    }
                                                     unitBuilding = unit.buildingNumber.toString()
                                                     unitNumber = unit.unitNumber
                                                     unitFloor = unit.floorNumber.toString()
@@ -1200,7 +1213,29 @@ private fun SazehbanApp() {
                         OutlinedTextField(unitUseType, { unitUseType = it.trim().uppercase(Locale.ROOT) }, label = { Text("کاربری: RESIDENTIAL / COMMERCIAL / OFFICE / OTHER") }, singleLine = true)
                         OutlinedTextField(unitParking, { unitParking = it }, label = { Text("شماره پارکینگ") }, singleLine = true)
                         OutlinedTextField(unitStorage, { unitStorage = it }, label = { Text("شماره انباری") }, singleLine = true)
-                        OutlinedTextField(unitOwnerId, { unitOwnerId = it }, label = { Text("شناسه مالک (اختیاری)") }, singleLine = true)
+                        Column {
+                            Text("مالک واحد", style = MaterialTheme.typography.labelMedium)
+                            Box {
+                                TextButton(onClick = { ownerMenuExpanded = true }) {
+                                    Text(projectOwners.firstOrNull { it.id == unitOwnerId }?.name ?: "بدون مالک / انتخاب مالک")
+                                }
+                                DropdownMenu(expanded = ownerMenuExpanded, onDismissRequest = { ownerMenuExpanded = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("بدون مالک") },
+                                        onClick = { unitOwnerId = ""; ownerMenuExpanded = false }
+                                    )
+                                    projectOwners.forEach { owner ->
+                                        DropdownMenuItem(
+                                            text = { Text("${owner.name} — سهم ${owner.shareBasisPoints / 100.0}%") },
+                                            onClick = { unitOwnerId = owner.id; ownerMenuExpanded = false }
+                                        )
+                                    }
+                                }
+                            }
+                            if (projectOwners.isEmpty()) {
+                                Text("برای این پروژه مالک فعالی ثبت نشده است.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         OutlinedTextField(unitSaleStatus, { unitSaleStatus = it.trim().uppercase(Locale.ROOT) }, label = { Text("وضعیت: UNASSIGNED / AVAILABLE / RESERVED / SOLD / NOT_FOR_SALE") }, singleLine = true)
                         OutlinedTextField(unitSalePrice, { unitSalePrice = it }, label = { Text("قیمت فروش به ریال") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                         OutlinedTextField(unitNotes, { unitNotes = it }, label = { Text("توضیحات") }, minLines = 2)
