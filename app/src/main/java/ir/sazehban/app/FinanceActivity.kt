@@ -335,6 +335,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     var tab by remember(project) { mutableIntStateOf(0) }
     var contractorName by remember(project) { mutableStateOf("") }; var trade by remember(project) { mutableStateOf("") }; var contractTotal by remember(project) { mutableStateOf("") }
     var selectedContract by remember(project) { mutableStateOf<Long?>(null) }; var payAmount by remember(project) { mutableStateOf("") }; var payNote by remember(project) { mutableStateOf("") }
+    var paymentRecorder by remember(project) { mutableStateOf("") }
     var search by remember(project) { mutableStateOf("") }
     var expenseTitle by remember(project) { mutableStateOf("") }; var expenseAmount by remember(project) { mutableStateOf("") }; var employeeName by remember(project) { mutableStateOf("") }; var expenseNote by remember(project) { mutableStateOf("") }
     var voiceTarget by remember(project) { mutableStateOf("title") }
@@ -521,13 +522,14 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 }}
                 }
                 if(selectedContract!=null){
+                    OutlinedTextField(paymentRecorder,{paymentRecorder=it.trimStart()},label={Text(tr("نام ثبت‌کننده پرداخت (اجباری)"))},modifier=Modifier.fillMaxWidth())
                     OutlinedTextField(payAmount,{payAmount=financeFormatInput(it)},label={Text(tr("مبلغ این مرحله (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("pay")}){Text(if (isListening && voiceTarget == "pay") "■" else tr("🎙"))}})
                     OutlinedTextField(payNote,{payNote=it},label={Text(tr("شرح / شماره رسید"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("paynote")}){Text(tr("🎙"))}})
                     Text(tr("ثبت زیر فقط پیش‌نویس محلی است و هیچ انتقال وجه یا تأیید بانکی انجام نمی‌دهد."),style=MaterialTheme.typography.bodySmall)
                     Button(onClick={
                         val amount=financeDigits(payAmount)
                         val selectedId=selectedContract
-                        if(amount<=0||selectedId==null) notice="مبلغ معتبر و قرارداد انتخاب‌شده لازم است."
+                        if(amount<=0||selectedId==null||paymentRecorder.isBlank()) notice="نام ثبت‌کننده، مبلغ معتبر و قرارداد انتخاب‌شده الزامی است."
                         else financeScope.launch {
                             runCatching {
                                 val dao=database.finance()
@@ -542,13 +544,13 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                                     contractId=contract.id, contractorId=contractor.id, amount=amount,
                                     currency="IRR", note=payNote.trim(), receiptUri=null,
                                     approvalState="DRAFT_LOCAL_UNVERIFIED", paymentMethod="UNSPECIFIED",
-                                    createdBy="local-device-unverified", createdAt=now, updatedAt=now
+                                    createdBy="local-device-unverified:${paymentRecorder.trim()}", createdAt=now, updatedAt=now
                                 ))
                                 Triple(now,contract,contractor)
                             }.onSuccess { (now,contract,contractor) ->
                                 payments.add(FinPayment(now,selectedId,contractor.name,amount,payNote.trim(),financeDate()))
-                                payAmount="";payNote=""
-                                notice="پیش‌نویس پرداخت در Room ذخیره شد؛ پرداخت واقعی، تأیید یا تسویه انجام نشده است."
+                                payAmount="";payNote="";paymentRecorder=""
+                                notice="پیش‌نویس پرداخت با نام ثبت‌کننده و شناسه پروژه در Room ذخیره شد؛ پرداخت واقعی، تأیید یا تسویه انجام نشده است."
                             }.onFailure { notice="ثبت پیش‌نویس پرداخت ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
                         }
                     },modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پیش‌نویس پرداخت"))}
@@ -579,7 +581,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                                     id="screen-expense-$id", organizationId=organizationId, projectId=roomProjectId,
                                     title=title, amount=amount, currency="IRR", employeeName=employee,
                                     vendorName=null, note=expenseNote.trim(), receiptUri=null,
-                                    approvalState="SUBMITTED", createdBy="local-device-unverified",
+                                    approvalState="SUBMITTED", createdBy="local-device-unverified:$employee",
                                     createdAt=now, updatedAt=now
                                 ))
                             }.onSuccess {
