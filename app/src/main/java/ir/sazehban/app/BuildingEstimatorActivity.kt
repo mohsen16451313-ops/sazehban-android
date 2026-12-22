@@ -118,6 +118,7 @@ private fun BuildingEstimatorScreen(projectName:String){
     var structure by remember{mutableStateOf(prefs.getString(scopedKey("est_structure"),"بتنی")?:"بتنی")}
     var notice by remember{mutableStateOf("")}
     var estimateSearch by remember{mutableStateOf("")}
+    var appliedEstimateSearch by remember{mutableStateOf("")}
     var priceFeedUrl by remember{mutableStateOf(prefs.getString(scopedKey("est_price_feed_url"), "") ?: "")}
     var priceUpdatedAt by remember{mutableStateOf(prefs.getString(scopedKey("est_price_updated_at"), "") ?: "")}
     var priceSource by remember{mutableStateOf(prefs.getString(scopedKey("est_price_source"), "ورود دستی") ?: "ورود دستی")}
@@ -205,6 +206,10 @@ private fun BuildingEstimatorScreen(projectName:String){
         Divider()
         Text(tr("متره مصالح و قیمت"),fontWeight=FontWeight.Bold)
         OutlinedTextField(estimateSearch,{estimateSearch=it},label={Text(tr("جست‌وجوی مصالح، واحد، شرح یا کد قلم"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()){
+            Button(onClick={appliedEstimateSearch=estimateSearch.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
+            OutlinedButton(onClick={estimateSearch="";appliedEstimateSearch=""}){Text(tr("پاک‌کردن"))}
+        }
         Text(tr("تمام مبالغ به ریال هستند. قیمت خودکار از نشانی منبع JSON دریافت می‌شود؛ قیمت دستی هر قلم اولویت دارد و با به‌روزرسانی خودکار بازنویسی نمی‌شود."),style=MaterialTheme.typography.bodySmall)
         OutlinedTextField(priceFeedUrl,{priceFeedUrl=it},label={Text(tr("نشانی منبع قیمت JSON"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
         Text(tr("قالب منبع: {\"city\":\"شیراز\",\"currency\":\"IRR\",\"updatedAt\":\"2026-12-21T10:00:00Z\",\"prices\":{\"concrete\":45000000,\"rebar\":420000}}"),style=MaterialTheme.typography.bodySmall)
@@ -234,7 +239,7 @@ private fun BuildingEstimatorScreen(projectName:String){
                 } catch(e:Exception){notice="به‌روزرسانی انجام نشد: ${e.message ?: "خطای نامشخص"}"}
             }
         },modifier=Modifier.fillMaxWidth()){Text(tr("به‌روزرسانی خودکار قیمت‌ها")) }
-        lines.filter{(item,qty,price)->SazehbanSearch.matchesAny(estimateSearch,item.title,item.note,item.unit,item.key,qty.toString(),price.toString())}.forEach{(item,qty,price)->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        lines.filter{(item,qty,price)->SazehbanSearch.matchesAny(appliedEstimateSearch,item.title,item.note,item.unit,item.key,qty.toString(),price.toString())}.forEach{(item,qty,price)->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Text(tr(item.title),fontWeight=FontWeight.Bold);Text(tr(item.note),style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(factors[item.key]?:item.factor.toString(),{factors[item.key]=SazehbanFormat.normalizeNumericInput(it)},label={Text(tr("ضریب مصرف به ازای هر مترمربع"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
             OutlinedTextField(prices[item.key]?:"0",{prices[item.key]=SazehbanFormat.normalizeNumericInput(it);manualOverrides[item.key]=true},label={Text(tr("قیمت واحد (")+item.unit+") به ریال")},modifier=Modifier.fillMaxWidth(),singleLine=true)
