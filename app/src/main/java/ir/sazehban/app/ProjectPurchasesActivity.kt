@@ -147,7 +147,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var vendor by remember { mutableStateOf("") }
     var section by remember { mutableStateOf("") }
     var invoiceNo by remember { mutableStateOf("") }
-    var invoiceDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var invoiceDate by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
     var dueDate by remember { mutableStateOf("") }
     var lineDrafts by remember { mutableStateOf(listOf(PurchaseLineDraft())) }
     var discount by remember { mutableStateOf("0") }
@@ -183,7 +183,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var nextPayment by remember { mutableStateOf("") }
     var nextPaymentMethod by remember { mutableStateOf("TRANSFER") }
     var reference by remember { mutableStateOf("") }
-    var installmentDrafts by remember { mutableStateOf(listOf(PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(30).toString()))) }
+    var installmentDrafts by remember { mutableStateOf(listOf(PurchaseInstallmentDraft(dueDate = SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000)))) }
 
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
@@ -365,7 +365,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 OutlinedTextField(vendor, { vendor = it }, label = { Text(tr("نام فروشگاه / تأمین‌کننده", "اسم المتجر / المورد", "Store / supplier")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(section, { section = it }, label = { Text(tr("بخش پروژه", "قسم المشروع", "Project section")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(invoiceNo, { invoiceNo = it }, label = { Text(tr("شماره فاکتور", "رقم الفاتورة", "Invoice number")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(invoiceDate, { invoiceDate = it }, label = { Text(tr("تاریخ فاکتور YYYY-MM-DD", "تاريخ الفاتورة YYYY-MM-DD", "Invoice date YYYY-MM-DD")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(invoiceDate, { invoiceDate = it }, label = { Text(tr("تاریخ فاکتور شمسی YYYY/MM/DD", "تاريخ الفاتورة YYYY-MM-DD", "Invoice date YYYY-MM-DD")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(dueDate, { dueDate = it }, label = { Text(tr("تاریخ سررسید", "تاريخ الاستحقاق", "Due date")) }, modifier = Modifier.fillMaxWidth())
                 Text(tr("ریز اقلام فاکتور", "تفاصيل بنود الفاتورة", "Invoice line items"), style = MaterialTheme.typography.titleSmall)
                 lineDrafts.forEachIndexed { index, line ->
@@ -402,7 +402,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         }
                     }
                 }
-                OutlinedButton(onClick = { installmentDrafts = installmentDrafts + PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(60L * (installmentDrafts.size + 1)).toString()) }, modifier = Modifier.fillMaxWidth()) { Text(tr("＋ افزودن قسط", "＋ إضافة قسط", "＋ Add installment")) }
+                OutlinedButton(onClick = { installmentDrafts = installmentDrafts + PurchaseInstallmentDraft(dueDate = SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis() + 60L * (installmentDrafts.size + 1) * 24 * 60 * 60 * 1000)) }, modifier = Modifier.fillMaxWidth()) { Text(tr("＋ افزودن قسط", "＋ إضافة قسط", "＋ Add installment")) }
                 OutlinedTextField(notes, { notes = it }, label = { Text(tr("توضیحات", "ملاحظات", "Notes")) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                 OutlinedTextField(initialPaid, { initialPaid = purchaseMoneyInput(it, currency) }, label = { Text(tr("پرداخت انجام‌شده تا این لحظه", "المدفوع حتى الآن", "Paid so far")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ پرداخت", "تاريخ الدفع", "Payment date")) }, modifier = Modifier.fillMaxWidth())
@@ -572,7 +572,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     }
                     Text(tr("تاریخچه پرداخت‌ها", "سجل الدفعات", "Payment history"), style = MaterialTheme.typography.titleSmall)
                     paymentHistory.forEach { p ->
-                        Text(purchaseMoney(p.amountMinor, p.currency) + " • " + java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(p.paidAt)) + " • " + p.paymentMethod + (p.referenceNumber?.let { " • " + it } ?: ""))
+                        Text(purchaseMoney(p.amountMinor, p.currency) + " • " + SazehbanFormat.formatEpochMillisJalali(p.paidAt) + " • " + p.paymentMethod + (p.referenceNumber?.let { " • " + it } ?: ""))
                     }
                     OutlinedTextField(nextPayment, { nextPayment = purchaseMoneyInput(it, inv.currency) }, label = { Text(tr("مبلغ پرداخت جدید", "مبلغ الدفعة الجديدة", "New payment amount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ واقعی پرداخت", "تاريخ الدفع الفعلي", "Actual payment date")) }, modifier = Modifier.fillMaxWidth())
