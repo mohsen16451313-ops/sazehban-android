@@ -54,6 +54,9 @@
             android:name=".PlanMeasurementActivity"
             android:exported="false" />
         <activity
+            android:name=".ProjectWorkspaceActivity"
+            android:exported="false" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
