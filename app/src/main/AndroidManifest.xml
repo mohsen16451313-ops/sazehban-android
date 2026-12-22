@@ -42,6 +42,9 @@
             android:name=".DocumentsActivity"
             android:exported="false" />
         <activity
+            android:name=".ProjectTeamActivity"
+            android:exported="false" />
+        <activity
             android:name=".OperationsActivity"
             android:exported="false" />
         <activity
