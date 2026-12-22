@@ -5,18 +5,22 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// GitHub Actions assigns a monotonically increasing run number for every build.
+val ciVersionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.takeIf { it > 129 } ?: 130
+
 android {
     namespace = "ir.sazehban.app"
     compileSdk = 35
 
     defaultConfig {
         // شناسه برنامه را برای سازگاری با نصب‌های قبلی تغییر ندهید.
-        // نسخه انتشار 1.26.0؛ برای نصب به‌روزرسانی روی نسخه‌های قبلی، شناسه برنامه ثابت مانده است.
+        // نسخه نمایشی 1.30.0؛ کد نصب در CI از شماره یکتای اجرای workflow گرفته می‌شود.
+        // این کار تضمین می‌کند هر APK بعدی versionCode بزرگ‌تری از APK قبلی داشته باشد.
         applicationId = "ir.sazehban.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 128
-        versionName = "1.28.0"
+        versionCode = ciVersionCode
+        versionName = "1.30.0"
     }
 
     // امضای ثابت انتشار از متغیرهای محیطی CI خوانده می‌شود.
@@ -67,6 +71,12 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Optional on-device Persian/Arabic OCR; language models are downloaded on demand.
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    implementation("androidx.media3:media3-transformer:1.9.0")
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

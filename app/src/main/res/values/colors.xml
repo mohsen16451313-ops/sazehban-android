@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="launcher_background">#071D35</color>
-    <color name="brand_navy">#071D35</color>
-    <color name="brand_teal">#0E9C91</color>
-    <color name="brand_gold">#F2B84B</color>
+    <color name="launcher_background">#31264D</color>
+    <color name="brand_navy">#31264D</color>
+    <color name="brand_teal">#7565B2</color>
+    <color name="brand_gold">#D8C9F4</color>
+    <color name="app_background">#F7F5FB</color>
 </resources>

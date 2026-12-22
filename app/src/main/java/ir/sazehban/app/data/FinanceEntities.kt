@@ -168,6 +168,15 @@ data class FinanceExpenseEntity(
     val note: String,
     val receiptUri: String?,
     val approvalState: String = "SUBMITTED",
+    /** CASH, CARD_TO_CARD, BANK_TRANSFER, CHEQUE, CREDIT, INSTALLMENT, OTHER. */
+    @ColumnInfo(defaultValue = "'UNSPECIFIED'") val paymentMethod: String = "UNSPECIFIED",
+    /** Human-readable agreed payment terms, preserved with the expense record. */
+    @ColumnInfo(defaultValue = "''") val paymentTerms: String = "",
+    val dueDate: Long? = null,
+    val chequeNumber: String? = null,
+    val chequeDueDate: Long? = null,
+    @ColumnInfo(defaultValue = "0") val paidAmount: Long = 0L,
+    @ColumnInfo(defaultValue = "'UNPAID'") val paymentStatus: String = "UNPAID",
     val createdBy: String,
     val createdAt: Long,
     val updatedAt: Long
@@ -235,6 +244,9 @@ interface FinanceDao {
 
     @Query("SELECT * FROM finance_contracts WHERE organizationId = :org AND projectId = :project ORDER BY updatedAt DESC")
     suspend fun contracts(org: String, project: String): List<FinanceContractEntity>
+
+    @Query("SELECT * FROM finance_payments WHERE organizationId = :org AND projectId = :project ORDER BY createdAt DESC")
+    suspend fun paymentsForProject(org: String, project: String): List<FinancePaymentEntity>
 
     @Query("SELECT * FROM finance_contracts WHERE organizationId = :org AND projectId = :project AND contractorId = :contractor ORDER BY updatedAt DESC")
     suspend fun contractsForContractor(org: String, project: String, contractor: String): List<FinanceContractEntity>
@@ -310,6 +322,10 @@ interface FinanceDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertContractor(item: FinanceContractorEntity)
 
+    /** Idempotent import path for legacy contractor rows. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertContractorIfAbsent(item: FinanceContractorEntity): Long
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertContract(item: FinanceContractEntity)
 
@@ -324,6 +340,10 @@ interface FinanceDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertExpense(item: FinanceExpenseEntity)
+
+    /** Idempotent import path for legacy local expenses; never overwrite a reviewed row. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertExpenseIfAbsent(item: FinanceExpenseEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun appendApproval(item: FinanceApprovalEntity)

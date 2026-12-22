@@ -39,20 +39,27 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
+import androidx.room.withTransaction
+import ir.sazehban.app.data.SazehbanDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
-private val Navy = Color(0xFF071D35)
-private val NavySoft = Color(0xFF123653)
-private val Teal = Color(0xFF0E9C91)
-private val Gold = Color(0xFFF2B84B)
-private val Canvas = Color(0xFFF3F6FA)
-private val Ink = Color(0xFF17283B)
-private val Muted = Color(0xFF718096)
+// Restrained Iranian palette: deep turquoise, warm ivory and a small brass accent.
+private val Navy = Color(0xFF173B3D)
+private val NavySoft = Color(0xFF31585A)
+private val Teal = Color(0xFF145B62)
+private val Gold = Color(0xFFE9DDC4)
+private val Canvas = Color(0xFFF4F7F4)
+private val Ink = Color(0xFF1D3030)
+private val Muted = Color(0xFF647575)
 
-private data class Expense(val title: String, val amount: Long, val project: String)
+private data class Expense(val title: String, val amount: Long, val project: String, val recordedBy: String = "")
 
 
 /** Convert legacy main-dashboard amounts (historically stored as Toman) once.
@@ -149,7 +156,7 @@ class MainActivity : ComponentActivity() {
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "sazehban_daily_backup", ExistingPeriodicWorkPolicy.KEEP, backupRequest
         )
-        setContent { SazehbanApp() }
+        setContent { SazehbanTheme { SazehbanApp() } }
     }
 }
 
@@ -157,12 +164,49 @@ class MainActivity : ComponentActivity() {
 private fun SazehbanApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
+    val projectRenameScope = rememberCoroutineScope()
     migrateLegacyMainAmountsToRial(prefs)
     var language by remember { mutableStateOf(SazehbanLanguage.load(context)) }
     var project by remember { mutableStateOf(prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه") }
     var newProjectName by remember { mutableStateOf("") }
+    var projectAddress by remember { mutableStateOf("") }
+    var projectLandArea by remember { mutableStateOf("") }
+    var projectGrossArea by remember { mutableStateOf("") }
+    var projectNetArea by remember { mutableStateOf("") }
+    var projectBuildings by remember { mutableStateOf("1") }
+    var projectFloorsAbove by remember { mutableStateOf("1") }
+    var projectFloorsBelow by remember { mutableStateOf("0") }
+    var projectResidentialUnits by remember { mutableStateOf("0") }
+    var projectCommercialUnits by remember { mutableStateOf("0") }
+    var projectOfficeUnits by remember { mutableStateOf("0") }
+    var projectParking by remember { mutableStateOf("0") }
+    var projectStorage by remember { mutableStateOf("0") }
+    var projectDeedNumber by remember { mutableStateOf("") }
+    var projectPermitNumber by remember { mutableStateOf("") }
+    var projectOwnersText by remember { mutableStateOf("") }
+    var projectDetailsSaving by remember { mutableStateOf(false) }
+    var projectSearch by remember { mutableStateOf("") }
+    var projectSearchApplied by remember { mutableStateOf("") }
     var projectMessage by remember { mutableStateOf("") }
     var projectToRemove by remember { mutableStateOf<String?>(null) }
+    var projectUnits by remember(project) { mutableStateOf<List<ir.sazehban.app.data.ProjectUnitEntity>>(emptyList()) }
+    var projectOwners by remember(project) { mutableStateOf<List<ir.sazehban.app.data.ProjectOwnerEntity>>(emptyList()) }
+    var ownerMenuExpanded by remember { mutableStateOf(false) }
+    var unitOwnerShares by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var selectedUnit by remember { mutableStateOf<ir.sazehban.app.data.ProjectUnitEntity?>(null) }
+    var unitBuilding by remember { mutableStateOf("") }
+    var unitNumber by remember { mutableStateOf("") }
+    var unitFloor by remember { mutableStateOf("") }
+    var unitUseType by remember { mutableStateOf("RESIDENTIAL") }
+    var unitArea by remember { mutableStateOf("") }
+    var unitParking by remember { mutableStateOf("") }
+    var unitStorage by remember { mutableStateOf("") }
+    var unitOwnerId by remember { mutableStateOf("") }
+    var unitSaleStatus by remember { mutableStateOf("UNASSIGNED") }
+    var unitSalePrice by remember { mutableStateOf("") }
+    var unitNotes by remember { mutableStateOf("") }
+    var unitMessage by remember { mutableStateOf("") }
+    var unitSaving by remember { mutableStateOf(false) }
     val projects = remember {
         mutableStateListOf<String>().apply {
             try {
@@ -177,12 +221,129 @@ private fun SazehbanApp() {
             if (isEmpty()) add("پروژه نمونه")
         }
     }
+    var showRenameProjectDialog by remember { mutableStateOf(false) }
+    var renameProjectName by remember { mutableStateOf(project) }
     fun persistProjects() {
         prefs.edit().putString("projects_list", JSONArray(projects).toString())
             .putString("project_name", project).apply()
     }
+    fun renameActiveProject(newNameInput: String) {
+        val oldName = project.trim()
+        val newName = newNameInput.trim()
+        require(oldName.isNotBlank() && newName.isNotBlank()) { "نام پروژه نمی‌تواند خالی باشد." }
+        require(!projects.any { it != oldName && it.equals(newName, ignoreCase = true) }) {
+            "پروژه‌ای با این نام از قبل وجود دارد."
+        }
+        if (oldName == newName) return
+
+        // Room ledgers use a deterministic project key derived from the name.
+        // Move every scoped row before changing the visible project name, otherwise
+        // a rename makes existing finance/purchase records appear to disappear.
+        projectRenameScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val oldProjectId = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(oldName.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                        .take(16).joinToString("") { "%02x".format(it) }
+                    val newProjectId = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(newName.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                        .take(16).joinToString("") { "%02x".format(it) }
+                    // Older finance builds used a 12-byte digest; include it so a
+                    // rename cannot strand rows that have not yet passed the legacy migration.
+                    val oldLegacyFinanceProjectId = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(oldName.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                        .take(12).joinToString("") { "%02x".format(it) }
+                    val organizationId = "local-default-organization"
+                    val tables = listOf(
+                        "finance_contractors", "finance_contractor_bank_accounts",
+                        "finance_contractor_receipts", "finance_contracts",
+                        "finance_contract_documents", "finance_payments", "finance_expenses",
+                        "finance_approvals", "audit_log", "project_sections",
+                        "purchase_vendors", "purchase_invoices", "purchase_invoice_lines",
+                        "purchase_payment_schedules", "purchase_payments", "sync_outbox", "project_profiles", "project_owners", "project_units"
+                    )
+                    val database = SazehbanDatabase.get(context)
+                    database.withTransaction {
+                        val sql = database.openHelper.writableDatabase
+                        val targetProjectAlreadyRegistered = sql.query(
+                            "SELECT 1 FROM local_projects WHERE organizationId = ? AND (id = ? OR name = ?) LIMIT 1",
+                            arrayOf(organizationId, newProjectId, newName)
+                        ).use { it.moveToFirst() }
+                        check(!targetProjectAlreadyRegistered) {
+                            "پروژه‌ای با شناسه یا نام مقصد در پایگاه داده وجود دارد؛ برای جلوگیری از ادغام اطلاعات، تغییر نام متوقف شد."
+                        }
+                        // Never merge records into a previously used project key by accident.
+                        val targetHasRows = tables.any { table ->
+                            sql.query(
+                                "SELECT 1 FROM $table WHERE organizationId = ? AND projectId = ? LIMIT 1",
+                                arrayOf(organizationId, newProjectId)
+                            ).use { it.moveToFirst() }
+                        }
+                        check(!targetHasRows) {
+                            "برای نام جدید، اطلاعات پروژه‌ای قبلی وجود دارد. برای جلوگیری از ادغام ناخواسته، ابتدا باید آن اطلاعات بررسی شود."
+                        }
+                        listOf(oldProjectId, oldLegacyFinanceProjectId).distinct()
+                            .filter { it != newProjectId }
+                            .forEach { sourceProjectId ->
+                                tables.forEach { table ->
+                                    sql.execSQL(
+                                        "UPDATE $table SET projectId = ? WHERE organizationId = ? AND projectId = ?",
+                                        arrayOf(newProjectId, organizationId, sourceProjectId)
+                                    )
+                                }
+                            }
+                        sql.execSQL(
+                            "UPDATE local_projects SET name = ?, updatedAt = ? WHERE id = ? AND organizationId = ?",
+                            arrayOf(newName, System.currentTimeMillis(), oldProjectId, organizationId)
+                        )
+                    }
+                }
+
+                val oldEncoded = android.util.Base64.encodeToString(oldName.toByteArray(Charsets.UTF_8),
+                    android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+                val newEncoded = android.util.Base64.encodeToString(newName.toByteArray(Charsets.UTF_8),
+                    android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+                val editor = prefs.edit()
+                prefs.all.keys.toList().forEach { key ->
+                    val oldSuffix = "_project_$oldEncoded"
+                    when {
+                        key.endsWith(oldSuffix) -> {
+                            val newKey = key.removeSuffix(oldSuffix) + "_project_$newEncoded"
+                            if (!prefs.contains(newKey)) prefs.all[key]?.let { value ->
+                                when (value) {
+                                    is String -> editor.putString(newKey, value)
+                                    is Int -> editor.putInt(newKey, value)
+                                    is Long -> editor.putLong(newKey, value)
+                                    is Boolean -> editor.putBoolean(newKey, value)
+                                    is Float -> editor.putFloat(newKey, value)
+                                    is Set<*> -> editor.putStringSet(newKey, value.filterIsInstance<String>().toSet())
+                                }
+                            }
+                            editor.remove(key)
+                        }
+                        key == "project_documents_$oldEncoded" -> {
+                            val newKey = "project_documents_$newEncoded"
+                            if (!prefs.contains(newKey)) prefs.getString(key, null)?.let { editor.putString(newKey, it) }
+                            editor.remove(key)
+                        }
+                    }
+                }
+                val index = projects.indexOf(oldName)
+                if (index >= 0) projects[index] = newName else projects.add(newName)
+                project = newName
+                editor.putString("projects_list", JSONArray(projects).toString())
+                    .putString("project_name", newName).apply()
+                projectMessage = "نام پروژه تغییر کرد و اطلاعات مالی و خرید در پایگاه داده نیز به نام جدید منتقل شد."
+            } catch (e: Exception) {
+                projectMessage = e.message ?: "تغییر نام انجام نشد؛ اطلاعات قبلی دست‌نخورده باقی ماند."
+            }
+        }
+    }
     var title by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
+    var expenseRecorder by remember { mutableStateOf("") }
+    var expenseSearch by remember { mutableStateOf("") }
+    var expenseSearchApplied by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var contractDraft by remember { mutableStateOf(ContractorContract()) }
@@ -222,7 +383,7 @@ private fun SazehbanApp() {
                 val array = JSONArray(raw)
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
-                    add(Expense(item.optString("title"), item.optLong("amount"), item.optString("project")))
+                    add(Expense(item.optString("title"), item.optLong("amount"), item.optString("project"), item.optString("recordedBy")))
                 }
             } catch (_: Exception) { clear() }
         }
@@ -254,7 +415,7 @@ private fun SazehbanApp() {
                     val rawValue = item.optLong("amount", -1L)
                     val value = if (format == "sazehban-backup-v2") rawValue else runCatching { Math.multiplyExact(rawValue, 10L) }.getOrDefault(-1L)
                     require(value > 0L) { "مبلغ یکی از هزینه‌ها معتبر نیست." }
-                    restored.add(Expense(item.optString("title"), value, item.optString("project")))
+                    restored.add(Expense(item.optString("title"), value, item.optString("project"), item.optString("recordedBy")))
                 }
                 val extraKeys = listOf("contractor_contracts", "ops_projects", "ops_employees", "ops_attendance", "ops_checks")
                 extraKeys.forEach { key ->
@@ -280,7 +441,41 @@ private fun SazehbanApp() {
             }
         }
     }
+    LaunchedEffect(project) {
+        projectUnits = emptyList()
+        val scopedProjectId = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+            .take(16).joinToString("") { "%02x".format(it) }
+        projectUnits = runCatching {
+            withContext(Dispatchers.IO) {
+                SazehbanDatabase.get(context).projectProfiles().units("local-default-organization", scopedProjectId)
+            }
+        }.getOrDefault(emptyList())
+    }
     val total = expenses.sumOf { it.amount }
+    var financeDashboardRows by remember(project) {
+        mutableStateOf<List<ir.sazehban.app.data.FinanceExpenseEntity>?>(null)
+    }
+    LaunchedEffect(project) {
+        financeDashboardRows = null
+        val dashboardProjectId = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+            .take(16).joinToString("") { "%02x".format(it) }
+        financeDashboardRows = runCatching {
+            withContext(Dispatchers.IO) {
+                SazehbanDatabase.get(context).finance()
+                    .expenses("local-default-organization", dashboardProjectId)
+            }
+        }.getOrNull()
+    }
+    val acceptedDashboardExpenses = financeDashboardRows.orEmpty().filter { it.approvalState != "REJECTED" }
+    val dashboardRegisteredTotal = if (financeDashboardRows == null || financeDashboardRows!!.isEmpty()) {
+        total
+    } else acceptedDashboardExpenses.sumOf { it.amount.coerceAtLeast(0L) }
+    val dashboardPaidTotal = acceptedDashboardExpenses.sumOf { it.paidAmount.coerceIn(0L, it.amount.coerceAtLeast(0L)) }
+    val dashboardRemainingTotal = acceptedDashboardExpenses.sumOf {
+        (it.amount.coerceAtLeast(0L) - it.paidAmount.coerceIn(0L, it.amount.coerceAtLeast(0L))).coerceAtLeast(0L)
+    }
 
     MaterialTheme(
         colorScheme = lightColorScheme(
@@ -334,16 +529,15 @@ private fun SazehbanApp() {
                             label = { Text(language.text("پروژه‌ها", "المشاريع", "Projects")) }
                         )
                         NavigationBarItem(
-                            selected = selectedTab == 2,
-                            onClick = { selectedTab = 2 },
-                            icon = { Text("▤", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("هزینه‌ها", "المصروفات", "Costs")) }
-                        )
-                        NavigationBarItem(
                             selected = false,
-                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java).putExtra("project_name", project)) },
-                            icon = { Text("⚙", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("کارگاه", "الموقع", "Site")) }
+                            onClick = {
+                                context.startActivity(
+                                    Intent(context, UnifiedAiStudioActivity::class.java)
+                                        .putExtra("project_name", project)
+                                )
+                            },
+                            icon = { Text("✦", style = MaterialTheme.typography.titleLarge, color = Teal) },
+                            label = { Text(language.text("هوش مصنوعی و استودیو", "الذكاء الاصطناعي والاستوديو", "AI & Studio")) }
                         )
                     }
                 }
@@ -356,7 +550,7 @@ private fun SazehbanApp() {
                     item {
                         Column(
                             modifier = Modifier.fillMaxWidth()
-                                .background(Brush.linearGradient(listOf(Color(0xFF08243F), Color(0xFF14556A), Color(0xFF0C827C))), RoundedCornerShape(26.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFF173B3D), Color(0xFF145B62), Color(0xFF397B78))), RoundedCornerShape(26.dp))
                                 .padding(20.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -365,7 +559,7 @@ private fun SazehbanApp() {
                                     Text(language.text("مدیریت هوشمند ساخت‌وساز", "الإدارة الذكية للبناء", "Smart Construction Management"), color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
                                     Text(tr("بسم الله الرحمن الرحیم"), color = Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text(tr("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵"), color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
-                            Text(tr("نسخه " + BuildConfig.VERSION_NAME + " | مدیریت یکپارچه پروژه"), color = Gold, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("نسخه " + BuildConfig.VERSION_NAME + " | ساخت " + BuildConfig.VERSION_CODE + " | مدیریت یکپارچه پروژه"), color = Gold, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     TextButton(onClick = { language = language.next(); SazehbanLanguage.save(context, language) }) { Text(language.nativeName, color = Gold, fontWeight = FontWeight.Bold) }
@@ -392,29 +586,69 @@ private fun SazehbanApp() {
                     }
                     if (selectedTab == 0) {
                         item {
-                            OutlinedTextField(
-                                value = project,
-                                onValueChange = {
-                                    project = it
-                                    prefs.edit().putString("project_name", it).apply()
-                                },
-                                label = { Text(tr("نام پروژه فعال")) },
-                                leadingIcon = { Text(tr("🏢")) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
                                 shape = RoundedCornerShape(16.dp)
-                            )
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(tr("پروژه فعال"), color = Muted, style = MaterialTheme.typography.labelSmall)
+                                        Text(project, color = Navy, fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleMedium)
+                                    }
+                                    OutlinedButton(onClick = {
+                                        renameProjectName = project
+                                        showRenameProjectDialog = true
+                                    }) { Text(tr("✏️ تغییر نام")) }
+                                }
+                            }
                         }
                     }
                     if (selectedTab == 0) {
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                MetricCard("پروژه فعال", "۱", "🏢", Teal, Modifier.weight(1f))
-                                MetricCard("تعداد هزینه‌ها", formatter.format(expenses.size), "🧾", Color(0xFF2874D0), Modifier.weight(1f))
+                                MetricCard("پروژه‌های ثبت‌شده", formatter.format(projects.size), "🏢", Teal, Modifier.weight(1f))
+                                MetricCard("تعداد هزینه‌ها", formatter.format(expenses.size), "🧾", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                             }
                         }
                         item {
-                            MetricCard("جمع هزینه‌های ثبت‌شده", "${formatAmountWithCommas(total)} ریال", "💳", Color(0xFF9A63D7), Modifier.fillMaxWidth())
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text("خلاصه مالی پروژه", color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        DashboardMoneyMetric("مجموع هزینه‌ها", "${formatAmountWithCommas(dashboardRegisteredTotal)}", MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                                        DashboardMoneyMetric(
+                                            "پرداخت‌شده",
+                                            if (financeDashboardRows == null) "…" else if (financeDashboardRows!!.isEmpty()) "ثبت نشده" else "${formatAmountWithCommas(dashboardPaidTotal)}",
+                                            Teal,
+                                            Modifier.weight(1f)
+                                        )
+                                        DashboardMoneyMetric(
+                                            "مانده پرداخت",
+                                            if (financeDashboardRows == null) "…" else if (financeDashboardRows!!.isEmpty()) "ثبت نشده" else "${formatAmountWithCommas(dashboardRemainingTotal)}",
+                                            MaterialTheme.colorScheme.tertiary,
+                                            Modifier.weight(1f)
+                                        )
+                                    }
+                                    Text(
+                                        if (financeDashboardRows.isNullOrEmpty())
+                                            "پرداخت و مانده برای سوابق قدیمی تا زمان ثبت جزئیات تسویه در دفتر مالی قابل محاسبه نیست."
+                                        else
+                                            "مبالغ بر اساس هزینه‌های دفتر مالی همین پروژه محاسبه شده‌اند؛ هزینه‌های ردشده لحاظ نشده‌اند.",
+                                        color = Muted,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    Text("مبالغ به ریال", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         }
                         item {
                             Card(
@@ -423,53 +657,14 @@ private fun SazehbanApp() {
                                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                             ) {
                                 Column(Modifier.padding(18.dp)) {
-                                    Text(tr("دسترسی سریع"), fontWeight = FontWeight.Bold, color = Ink)
-                                    Spacer(Modifier.height(12.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
-                                            onClick = { selectedTab = 2 },
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Teal)
-                                        ) { Text(tr("＋ هزینه جدید")) }
-                                        OutlinedButton(
-                                            onClick = { context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", project)) },
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(14.dp)
-                                        ) { Text(tr("🧾 خرید و فاکتور")) }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(
-                                            onClick = { context.startActivity(Intent(context, FinanceActivity::class.java).putExtra("project_name", project)) },
-                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
-                                        ) { Text(tr("💰 حسابداری")) }
-                                        OutlinedButton(
-                                            onClick = { context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", project)) },
-                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
-                                        ) { Text(tr("📁 اسناد پروژه")) }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(
-                                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java).putExtra("project_name", project)) },
-                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
-                                        ) { Text(tr("⚙️ عملیات کارگاه")) }
-                                        OutlinedButton(
-                                            onClick = { context.startActivity(Intent(context, BuildingEstimatorActivity::class.java).putExtra("project_name", project)) },
-                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
-                                        ) { Text(tr("📐 متره و برآورد")) }
-                                    }
-                                    OutlinedButton(
-                                        onClick = { context.startActivity(Intent(context, PlanMeasurementActivity::class.java).putExtra("project_name", project)) },
-                                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
-                                    ) { Text(tr("📏 اندازه‌گیری روی نقشه PDF / تصویر")) }
-                                    OutlinedButton(
-                                        onClick = { context.startActivity(Intent(context, ProjectTeamActivity::class.java).putExtra("project_name", project)) },
-                                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
-                                    ) { Text(tr("👥 مدیریت کارکنان و دسترسی‌ها")) }
-                                    OutlinedButton(
-                                        onClick = { context.startActivity(Intent(context, AiAssistantActivity::class.java).putExtra("project_name", project)) },
-                                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
-                                    ) { Text(tr("🤖 دستیار هوشمند هوش مصنوعی")) }
+                                    Text("پرونده و عملیات پروژه", fontWeight = FontWeight.Bold, color = Ink)
+                                    Text("تمام مشخصات، واحدها، مالکین، گردش مالی و ابزارهای اجرایی پروژه از صفحه پرونده جامع قابل دسترسی است.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Button(
+                                        onClick = { context.startActivity(Intent(context, ProjectWorkspaceActivity::class.java).putExtra("project_name", project)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Teal)
+                                    ) { Text("بازکردن پرونده جامع پروژه") }
                                 }
                             }
                         }
@@ -480,30 +675,215 @@ private fun SazehbanApp() {
                                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(tr("مدیریت و انتخاب پروژه‌ها"), fontWeight = FontWeight.Bold, color = Navy, style = MaterialTheme.typography.titleLarge)
                                     Text(tr("پروژه فعال: $project"), color = Teal, fontWeight = FontWeight.SemiBold)
+                                    Text("پرونده پایه فنی و ملکی", fontWeight = FontWeight.Bold, color = Navy)
                                     OutlinedTextField(value = newProjectName, onValueChange = { newProjectName = it; projectMessage = "" },
                                         label = { Text(tr("نام پروژه جدید")) }, placeholder = { Text(tr("مثلاً ساختمان مسکونی آفتاب")) },
                                         modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
-                                    Button(onClick = {
-                                        val name = newProjectName.trim()
-                                        when {
-                                            name.isBlank() -> projectMessage = "ابتدا نام پروژه را وارد کنید."
-                                            projects.any { it.equals(name, ignoreCase = true) } -> projectMessage = "این پروژه قبلاً ثبت شده است."
-                                            else -> {
-                                                projects.add(name)
-                                                project = name
-                                                persistProjects()
-                                                newProjectName = ""
-                                                projectMessage = "پروژه «$name» ذخیره و فعال شد."
-                                            }
-                                        }
-                                    }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Navy)) {
-                                        Text(tr("＋ افزودن و ذخیره پروژه"))
+                                    OutlinedTextField(value = projectAddress, onValueChange = { projectAddress = it }, label = { Text("نشانی کامل پروژه") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                                    OutlinedTextField(value = projectDeedNumber, onValueChange = { projectDeedNumber = it }, label = { Text("شماره سند / پلاک ثبتی") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
+                                    OutlinedTextField(value = projectPermitNumber, onValueChange = { projectPermitNumber = it }, label = { Text("شماره پروانه ساخت") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(value = projectLandArea, onValueChange = { projectLandArea = it }, label = { Text("مساحت زمین (متر)") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                                        OutlinedTextField(value = projectGrossArea, onValueChange = { projectGrossArea = it }, label = { Text("زیربنای کل (متر)") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                                     }
-                                    if (projectMessage.isNotBlank()) Text(projectMessage, color = Teal, style = MaterialTheme.typography.bodySmall)
+                                    OutlinedTextField(value = projectNetArea, onValueChange = { projectNetArea = it }, label = { Text("زیربنای مفید (متر)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(value = projectBuildings, onValueChange = { projectBuildings = it }, label = { Text("تعداد ساختمان") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                        OutlinedTextField(value = projectFloorsAbove, onValueChange = { projectFloorsAbove = it }, label = { Text("طبقات روی زمین") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                        OutlinedTextField(value = projectFloorsBelow, onValueChange = { projectFloorsBelow = it }, label = { Text("زیرزمین") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                    }
+                                    Text("تعداد واحدها بر اساس کاربری", fontWeight = FontWeight.SemiBold, color = Ink)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(value = projectResidentialUnits, onValueChange = { projectResidentialUnits = it }, label = { Text("مسکونی") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                        OutlinedTextField(value = projectCommercialUnits, onValueChange = { projectCommercialUnits = it }, label = { Text("تجاری") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                        OutlinedTextField(value = projectOfficeUnits, onValueChange = { projectOfficeUnits = it }, label = { Text("اداری") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(value = projectParking, onValueChange = { projectParking = it }, label = { Text("پارکینگ") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                        OutlinedTextField(value = projectStorage, onValueChange = { projectStorage = it }, label = { Text("انباری") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                    }
+                                    OutlinedTextField(
+                                        value = projectOwnersText,
+                                        onValueChange = { projectOwnersText = it },
+                                        label = { Text("مالکین و سهم هرکدام") },
+                                        placeholder = { Text("هر مالک در یک خط: نام | سهم درصد | آورده به ریال\nمثال: علی رضایی | 60 | 5000000000") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 3,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    Text("جمع سهم مالکین باید دقیقاً ۱۰۰٪ باشد. واحدها با شماره اولیه خودکار ساخته می‌شوند و بعداً قابل ویرایش خواهند بود.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Button(
+                                        enabled = !projectDetailsSaving,
+                                        onClick = {
+                                            val name = newProjectName.trim()
+                                            val normalizedDigits = { raw: String -> raw.map { ch -> when (ch) {
+                                                in '۰'..'۹' -> '0' + (ch - '۰')
+                                                in '٠'..'٩' -> '0' + (ch - '٠')
+                                                else -> ch
+                                            } }.joinToString("").replace(",", "").replace("٬", "").trim() }
+                                            fun decimal(raw: String): Double? = runCatching { java.math.BigDecimal(normalizedDigits(raw).replace("٫", ".")).toDouble() }.getOrNull()
+                                            fun integer(raw: String): Int? = normalizedDigits(raw).toIntOrNull()
+                                            val land = decimal(projectLandArea)
+                                            val gross = decimal(projectGrossArea)
+                                            val net = if (projectNetArea.isBlank()) 0.0 else decimal(projectNetArea)
+                                            val buildings = integer(projectBuildings)
+                                            val above = integer(projectFloorsAbove)
+                                            val below = integer(projectFloorsBelow)
+                                            val residential = integer(projectResidentialUnits)
+                                            val commercial = integer(projectCommercialUnits)
+                                            val office = integer(projectOfficeUnits)
+                                            val parking = integer(projectParking)
+                                            val storage = integer(projectStorage)
+                                            val owners = projectOwnersText.lines().mapNotNull { line ->
+                                                val parts = line.split("|").map { it.trim() }
+                                                if (line.isBlank()) null else if (parts.size < 2) null else {
+                                                    val share = decimal(parts[1])
+                                                    val contribution = if (parts.size > 2 && parts[2].isNotBlank()) normalizedDigits(parts[2]).toLongOrNull() else 0L
+                                                    if (parts[0].isBlank() || share == null || contribution == null) null
+                                                    else Triple(parts[0], share, contribution)
+                                                }
+                                            }
+                                            val totalUnits = (residential ?: -1) + (commercial ?: -1) + (office ?: -1)
+                                            val shareTotal = owners.sumOf { it.second }
+                                            val validationError = when {
+                                                name.isBlank() -> "نام پروژه الزامی است."
+                                                land == null || land <= 0.0 -> "مساحت زمین باید عددی بزرگ‌تر از صفر باشد."
+                                                gross == null || gross <= 0.0 -> "زیربنای کل باید عددی بزرگ‌تر از صفر باشد."
+                                                net == null || net < 0.0 || net > gross -> "زیربنای مفید نامعتبر است یا از زیربنای کل بیشتر است."
+                                                buildings == null || buildings <= 0 -> "تعداد ساختمان نامعتبر است."
+                                                above == null || above < 0 || below == null || below < 0 || above + below == 0 -> "تعداد طبقات نامعتبر است."
+                                                residential == null || commercial == null || office == null || parking == null || storage == null || listOf(residential, commercial, office, parking, storage).any { it < 0 } -> "تعداد واحدها، پارکینگ یا انباری نامعتبر است."
+                                                owners.isEmpty() || owners.size != projectOwnersText.lines().count { it.isNotBlank() } -> "اطلاعات مالکین ناقص است؛ قالب هر خط: نام | سهم درصد | آورده ریال"
+                                                owners.any { it.second <= 0.0 || it.second > 100.0 || it.third < 0L } -> "سهم هر مالک باید بیشتر از صفر و حداکثر ۱۰۰ درصد باشد و آورده نمی‌تواند منفی باشد."
+                                                kotlin.math.abs(shareTotal - 100.0) > 0.0001 -> "مجموع سهم مالکین باید دقیقاً ۱۰۰ درصد باشد."
+                                                owners.sumOf { (it.second * 100.0).roundToInt() } != 10000 -> "سهم‌ها پس از تبدیل به واحد دقیق درصدی باید جمعاً ۱۰۰٫۰۰ درصد باشند."
+                                                totalUnits > 1000 -> "تعداد واحدها بیش از حد مجاز است."
+                                                else -> null
+                                            }
+                                            if (validationError != null) {
+                                                projectMessage = validationError
+                                            } else {
+                                                projectDetailsSaving = true
+                                                projectRenameScope.launch {
+                                                    try {
+                                                        val now = System.currentTimeMillis()
+                                                        val organizationId = "local-default-organization"
+                                                        val projectId = java.security.MessageDigest.getInstance("SHA-256")
+                                                            .digest(name.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                                                            .take(16).joinToString("") { "%02x".format(it) }
+                                                        withContext(Dispatchers.IO) {
+                                                            val database = SazehbanDatabase.get(context)
+                                                            database.withTransaction {
+                                                                val existingProject = database.projects().activeProjects(organizationId)
+                                                                    .firstOrNull { it.name.equals(name, ignoreCase = true) }
+                                                                check(existingProject == null) {
+                                                                    "این نام قبلاً در پایگاه داده ثبت شده است؛ برای تکمیل پرونده همان پروژه را از فهرست انتخاب کنید."
+                                                                }
+                                                                database.projects().insert(ir.sazehban.app.data.LocalProjectEntity(projectId, organizationId, name, now, now))
+                                                                database.projectProfiles().saveProfile(ir.sazehban.app.data.ProjectProfileEntity(
+                                                                    projectId = projectId,
+                                                                    organizationId = organizationId,
+                                                                    address = projectAddress.trim(),
+                                                                    deedNumber = projectDeedNumber.trim(),
+                                                                    permitNumber = projectPermitNumber.trim(),
+                                                                    projectType = when {
+                                                                        (commercial ?: 0) > 0 && (residential ?: 0) > 0 -> "MIXED"
+                                                                        (commercial ?: 0) > 0 -> "COMMERCIAL"
+                                                                        (office ?: 0) > 0 -> "OFFICE"
+                                                                        else -> "RESIDENTIAL"
+                                                                    },
+                                                                    landAreaSqm = land!!,
+                                                                    grossFloorAreaSqm = gross!!,
+                                                                    netAreaSqm = net!!,
+                                                                    buildingCount = buildings!!,
+                                                                    floorsAbove = above!!,
+                                                                    floorsBelow = below!!,
+                                                                    residentialUnitCount = residential!!,
+                                                                    commercialUnitCount = commercial!!,
+                                                                    officeUnitCount = office!!,
+                                                                    parkingCount = parking!!,
+                                                                    storageCount = storage!!,
+                                                                    updatedAt = now
+                                                                ))
+                                                                database.projectProfiles().insertOwners(owners.map { owner ->
+                                                                    ir.sazehban.app.data.ProjectOwnerEntity(
+                                                                        id = java.util.UUID.randomUUID().toString(),
+                                                                        organizationId = organizationId,
+                                                                        projectId = projectId,
+                                                                        name = owner.first,
+                                                                        normalizedName = SazehbanSearch.normalize(owner.first),
+                                                                        shareBasisPoints = (owner.second * 100.0).roundToInt(),
+                                                                        contributionAmountRial = owner.third,
+                                                                        createdAt = now,
+                                                                        updatedAt = now
+                                                                    )
+                                                                })
+                                                                val floorNumbers = (-below!!..above!!).toList()
+                                                                val unitRows = mutableListOf<ir.sazehban.app.data.ProjectUnitEntity>()
+                                                                fun addUnits(count: Int, prefix: String, useType: String) {
+                                                                    repeat(count) { index ->
+                                                                        val number = "$prefix-${(index + 1).toString().padStart(3, '0')}"
+                                                                        unitRows.add(ir.sazehban.app.data.ProjectUnitEntity(
+                                                                            id = java.util.UUID.randomUUID().toString(),
+                                                                            organizationId = organizationId,
+                                                                            projectId = projectId,
+                                                                            buildingNumber = (index % buildings!!).plus(1),
+                                                                            unitNumber = number,
+                                                                            floorNumber = floorNumbers[(index / buildings!!) % floorNumbers.size],
+                                                                            useType = useType,
+                                                                            createdAt = now,
+                                                                            updatedAt = now
+                                                                        ))
+                                                                    }
+                                                                }
+                                                                addUnits(residential!!, "M", "RESIDENTIAL")
+                                                                addUnits(commercial!!, "T", "COMMERCIAL")
+                                                                addUnits(office!!, "A", "OFFICE")
+                                                                if (unitRows.isNotEmpty()) database.projectProfiles().insertUnits(unitRows)
+                                                            }
+                                                            val savedProject = database.projects().findByIdForOrganization(projectId, organizationId)
+                                                            check(savedProject != null) { "رکورد اصلی پروژه پس از ذخیره در پایگاه داده پیدا نشد." }
+                                                            check(database.projectProfiles().profile(organizationId, projectId) != null) {
+                                                                "مشخصات فنی پروژه در پایگاه داده تأیید نشد."
+                                                            }
+                                                            check(database.projectProfiles().owners(organizationId, projectId).size == owners.size) {
+                                                                "اطلاعات مالکین به‌طور کامل ذخیره نشد."
+                                                            }
+                                                            check(database.projectProfiles().units(organizationId, projectId).size == totalUnits) {
+                                                                "تعداد واحدهای ذخیره‌شده با تعداد مورد انتظار برابر نیست."
+                                                            }
+                                                        }
+                                                        if (!projects.any { it.equals(name, ignoreCase = true) }) projects.add(name)
+                                                        project = name
+                                                        persistProjects()
+                                                        newProjectName = ""
+                                                        projectMessage = "پرونده پروژه، مالکین و ${totalUnits} واحد اولیه با موفقیت ذخیره شد."
+                                                        context.startActivity(Intent(context, ProjectWorkspaceActivity::class.java).putExtra("project_name", name))
+                                                    } catch (error: Exception) {
+                                                        projectMessage = "ذخیره پروژه انجام نشد: ${error.message ?: "خطای پایگاه داده"}"
+                                                    } finally {
+                                                        projectDetailsSaving = false
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Navy)
+                                    ) { Text(if (projectDetailsSaving) "در حال ذخیره پرونده..." else "＋ ثبت کامل پروژه و ایجاد واحدها") }
+                                    if (projectMessage.isNotBlank()) Text(
+                                        projectMessage,
+                                        color = if (projectMessage.startsWith("ذخیره پروژه انجام نشد:")) Color(0xFFB3261E) else Teal,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                     Divider()
                                     Text(tr("فهرست پروژه‌های ذخیره‌شده (${projects.size})"), fontWeight = FontWeight.Bold, color = Ink)
-                                    projects.forEach { savedProject ->
-                                        Card(colors = CardDefaults.cardColors(containerColor = if (savedProject == project) Color(0xFFE8F5F3) else Canvas),
+                                    OutlinedTextField(projectSearch,{projectSearch=it},label={Text(tr("جست‌وجوی نام پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
+                                        Button(onClick={projectSearchApplied=projectSearch.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
+                                        OutlinedButton(onClick={projectSearch="";projectSearchApplied=""}){Text(tr("پاک‌کردن"))}
+                                    }
+                                    projects.filter { SazehbanSearch.matches(it, projectSearchApplied) }.forEach { savedProject ->
+                                        Card(colors = CardDefaults.cardColors(containerColor = if (savedProject == project) MaterialTheme.colorScheme.primaryContainer else Canvas),
                                             shape = RoundedCornerShape(14.dp)) {
                                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -519,25 +899,78 @@ private fun SazehbanApp() {
                                                     expenses.clear()
                                                     try {
                                                         val data = JSONArray(scopedExpenses ?: "[]")
-                                                        for (i in 0 until data.length()) { val item = data.getJSONObject(i); expenses.add(Expense(item.optString("title"), item.optLong("amount"), item.optString("project"))) }
+                                                        for (i in 0 until data.length()) { val item = data.getJSONObject(i); expenses.add(Expense(item.optString("title"), item.optLong("amount"), item.optString("project"), item.optString("recordedBy"))) }
                                                     } catch (_: Exception) { }
                                                     contracts.clear()
                                                     try {
                                                         val data = JSONArray(scopedContracts ?: "[]")
                                                         for (i in 0 until data.length()) { val o = data.getJSONObject(i); contracts.add(ContractorContract(number=o.optString("number"), date=o.optString("date"), employer=o.optString("employer"), employerId=o.optString("employerId"), employerPhone=o.optString("employerPhone"), contractor=o.optString("contractor"), contractorId=o.optString("contractorId"), contractorPhone=o.optString("contractorPhone"), subject=o.optString("subject"), projectAddress=o.optString("projectAddress"), amount=o.optString("amount"), advance=o.optString("advance"), startDate=o.optString("startDate"), endDate=o.optString("endDate"), workDescription=o.optString("workDescription"), materials=o.optString("materials"), paymentSchedule=o.optString("paymentSchedule"), delayPenalty=o.optString("delayPenalty"), warranty=o.optString("warranty"), insuranceSafety=o.optString("insuranceSafety"), disputeResolution=o.optString("disputeResolution"))) }
                                                     } catch (_: Exception) { }
-                                                    projectMessage = "پروژه «$savedProject» انتخاب شد؛ اطلاعات همان پروژه بارگذاری شد."
-                                                }) { Text(if (savedProject == project) tr("فعال") else tr("انتخاب")) }
+                                                    projectMessage = "پروژه «$savedProject» انتخاب شد؛ پرونده جامع در حال بازشدن است."
+                                                    context.startActivity(Intent(context, ProjectWorkspaceActivity::class.java).putExtra("project_name", savedProject))
+                                                }) { Text(if (savedProject == project) tr("بازکردن پرونده") else tr("انتخاب و بازکردن")) }
                                             }
                                         }
                                     }
-                                    Text(tr("توجه: این تغییر، فهرست پروژه‌ها و انتخاب پروژه را ذخیره می‌کند؛ اتصال کامل تمام اسناد و ماژول‌ها به شناسه مستقل هر پروژه مرحله بعدی است."),
+                                    Divider()
+                                    Text("واحدهای پروژه فعال: " + projectUnits.size, fontWeight = FontWeight.Bold, color = Navy)
+                                    projectUnits.forEach { unit ->
+                                        Card(colors = CardDefaults.cardColors(containerColor = Canvas), shape = RoundedCornerShape(12.dp)) {
+                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text("واحد " + unit.unitNumber, fontWeight = FontWeight.SemiBold, color = Ink)
+                                                    Text("ساختمان " + unit.buildingNumber + " | طبقه " + unit.floorNumber + " | " + unit.useType, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                                    Text(if (unit.areaSqm > 0.0) "متراژ: " + unit.areaSqm + " مترمربع" else "متراژ ثبت نشده", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                TextButton(onClick = {
+                                                    selectedUnit = unit
+                                                    ownerMenuExpanded = false
+                                                    projectRenameScope.launch {
+                                                        val projectId = java.security.MessageDigest.getInstance("SHA-256")
+                                                            .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                                                            .take(16).joinToString("") { "%02x".format(it) }
+                                                        val dao = SazehbanDatabase.get(context).projectProfiles()
+                                                        val savedAllocations = withContext(Dispatchers.IO) {
+                                                            dao.unitOwners("local-default-organization", projectId, unit.id)
+                                                        }
+                                                        val loadedOwners = withContext(Dispatchers.IO) {
+                                                            val activeOwners = dao.owners("local-default-organization", projectId)
+                                                            val linkedArchivedOwners = savedAllocations.mapNotNull { allocation ->
+                                                                dao.ownerForProject("local-default-organization", projectId, allocation.ownerId)
+                                                                    ?.takeIf { it.archived }
+                                                            }
+                                                            (activeOwners + linkedArchivedOwners).distinctBy { it.id }
+                                                        }
+                                                        projectOwners = loadedOwners
+                                                        unitOwnerShares = if (savedAllocations.isNotEmpty()) {
+                                                            savedAllocations.associate { it.ownerId to String.format(Locale.US, "%.2f", it.shareBasisPoints / 100.0) }
+                                                        } else {
+                                                            unit.ownerId?.let { mapOf(it to "100.00") } ?: emptyMap()
+                                                        }
+                                                    }
+                                                    unitBuilding = unit.buildingNumber.toString()
+                                                    unitNumber = unit.unitNumber
+                                                    unitFloor = unit.floorNumber.toString()
+                                                    unitUseType = unit.useType
+                                                    unitArea = if (unit.areaSqm > 0.0) unit.areaSqm.toString() else ""
+                                                    unitParking = unit.parkingNumber.orEmpty()
+                                                    unitStorage = unit.storageNumber.orEmpty()
+                                                    unitOwnerId = unit.ownerId.orEmpty()
+                                                    unitSaleStatus = unit.saleStatus
+                                                    unitSalePrice = if (unit.salePriceRial > 0L) unit.salePriceRial.toString() else ""
+                                                    unitNotes = unit.notes
+                                                    unitMessage = ""
+                                                }) { Text("ویرایش") }
+                                            }
+                                        }
+                                    }
+                                    Text("ویرایش واحدها فقط اطلاعات همان پروژه را تغییر می‌دهد؛ سوابق مالی و اسناد مستقل حفظ می‌شوند.",
                                         color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
                     }
-                    if (selectedTab != 1 && selectedTab != 3) {
+                    if (selectedTab == 2) {
                         item {
                             Card(
                                 shape = RoundedCornerShape(20.dp),
@@ -554,9 +987,18 @@ private fun SazehbanApp() {
                                         singleLine = true,
                                         shape = RoundedCornerShape(14.dp)
                                     )
+                                    Text(tr("پروژه فعال: $project"), color = Teal, fontWeight = FontWeight.SemiBold)
+                                    OutlinedTextField(
+                                        value = expenseRecorder,
+                                        onValueChange = { expenseRecorder = it },
+                                        label = { Text(tr("نام ثبت‌کننده (اجباری)")) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
                                     OutlinedTextField(
                                         value = amount,
-                                        onValueChange = { amount = formatGroupedAmount(it); error = "" },
+                                        onValueChange = { amount = SazehbanFormat.normalizeDigits(it); error = "" },
                                         label = { Text(tr("مبلغ به ریال")) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.fillMaxWidth(),
@@ -566,14 +1008,16 @@ private fun SazehbanApp() {
                                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                                     Button(
                                         onClick = {
-                                            val value = amount.replace(",", "").toLongOrNull()
-                                            if (title.isBlank() || value == null || value <= 0L) {
-                                                error = "شرح و مبلغ معتبر را وارد کنید."
+                                            val value = SazehbanFormat.parseRial(amount)
+                                            val activeProjectName = project.trim()
+                                            if (title.isBlank() || expenseRecorder.isBlank() || activeProjectName.isBlank() || value == null || value <= 0L) {
+                                                error = "نام ثبت‌کننده، پروژه، شرح و مبلغ معتبر را وارد کنید."
                                             } else {
-                                                expenses.add(0, Expense(title.trim(), value, project.trim().ifBlank { "بدون نام" }))
-                                                saveExpenses(prefs, expenses, project)
+                                                expenses.add(0, Expense(title.trim(), value, activeProjectName, expenseRecorder.trim()))
+                                                saveExpenses(prefs, expenses, activeProjectName)
                                                 title = ""
                                                 amount = ""
+                                                expenseRecorder = ""
                                                 error = ""
                                             }
                                         },
@@ -670,7 +1114,7 @@ private fun SazehbanApp() {
                                     Text(tr("درباره سازه‌بان"), fontWeight = FontWeight.Bold, color = Navy)
                                     Text(tr("تیم سازنده: گروه فنی و مهندسی رایکا"), color = Ink)
                                     Text(tr("با کمک هوش مصنوعی ChatGPT"), color = Ink)
-                                    Text(tr("نسخه ۰.۷.۰ | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران"), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text(tr("نسخه " + BuildConfig.VERSION_NAME + " | ساخت " + BuildConfig.VERSION_CODE + " | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران"), color = Muted, style = MaterialTheme.typography.bodySmall)
                                     Text(tr("این فرم نمونه است و جایگزین بررسی و تنظیم حقوقی قرارداد متناسب با پروژه، قوانین کار، بیمه و مالیات نیست."), color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -707,14 +1151,22 @@ private fun SazehbanApp() {
                             color = Ink
                         )
                     }
-                    if (expenses.isEmpty()) {
+                    item {
+                        OutlinedTextField(expenseSearch,{expenseSearch=it},label={Text(tr("جست‌وجوی هزینه با شرح، نام ثبت‌کننده، مبلغ یا پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
+                            Button(onClick={expenseSearchApplied=expenseSearch.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
+                            OutlinedButton(onClick={expenseSearch="";expenseSearchApplied=""}){Text(tr("پاک‌کردن"))}
+                        }
+                    }
+                    val visibleExpenses = expenses.filter { SazehbanSearch.matchesAny(expenseSearchApplied,it.title,it.amount.toString(),it.project,it.recordedBy) }
+                    if (visibleExpenses.isEmpty()) {
                         item {
                             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Text(tr("هنوز هزینه‌ای ثبت نشده است."), modifier = Modifier.fillMaxWidth().padding(18.dp), color = Muted)
                             }
                         }
                     } else {
-                        items(expenses.take(if (selectedTab == 0) 3 else expenses.size)) { expense ->
+                        items(visibleExpenses.take(if (selectedTab == 0) 3 else visibleExpenses.size)) { expense ->
                             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -725,6 +1177,7 @@ private fun SazehbanApp() {
                                     Column(Modifier.weight(1f)) {
                                         Text(expense.title, fontWeight = FontWeight.SemiBold, color = Ink)
                                         Text(expense.project, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                        Text(tr("ثبت‌کننده: ")+expense.recordedBy, color = Muted, style = MaterialTheme.typography.bodySmall)
                                     }
                                     Text(formatAmountWithCommas(expense.amount), color = Teal, fontWeight = FontWeight.Bold)
                                 }
@@ -733,7 +1186,7 @@ private fun SazehbanApp() {
                     }
                     item {
                         Text(
-                            "نسخه ۰.۷.۰ آزمایشی: اطلاعات این نسخه روی همین گوشی ذخیره می‌شود؛ همگام‌سازی ابری و چندسازمانی هنوز فعال نیست.",
+                            "نسخه " + BuildConfig.VERSION_NAME + " | ساخت " + BuildConfig.VERSION_CODE + " آزمایشی: اطلاعات این نسخه روی همین گوشی ذخیره می‌شود؛ همگام‌سازی ابری و چندسازمانی هنوز فعال نیست.",
                             color = Muted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -743,6 +1196,148 @@ private fun SazehbanApp() {
             }
         }
     }
+        if (selectedUnit != null) {
+            AlertDialog(
+                onDismissRequest = { if (!unitSaving) selectedUnit = null },
+                title = { Text("ویرایش واحد " + selectedUnit?.unitNumber.orEmpty()) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.heightIn(max = 520.dp)) {
+                        OutlinedTextField(unitNumber, { unitNumber = it }, label = { Text("شماره واحد") }, singleLine = true)
+                        OutlinedTextField(unitBuilding, { unitBuilding = it }, label = { Text("شماره ساختمان") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(unitFloor, { unitFloor = it }, label = { Text("طبقه") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(unitArea, { unitArea = it }, label = { Text("متراژ مترمربع") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                        OutlinedTextField(unitUseType, { unitUseType = it.trim().uppercase(Locale.ROOT) }, label = { Text("کاربری: RESIDENTIAL / COMMERCIAL / OFFICE / OTHER") }, singleLine = true)
+                        OutlinedTextField(unitParking, { unitParking = it }, label = { Text("شماره پارکینگ") }, singleLine = true)
+                        OutlinedTextField(unitStorage, { unitStorage = it }, label = { Text("شماره انباری") }, singleLine = true)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("مالکان این واحد", style = MaterialTheme.typography.labelLarge)
+                            Text("برای مالکیت مشاع، چند مالک را انتخاب و سهم هرکدام را به درصد وارد کنید. مجموع باید دقیقاً ۱۰۰٪ باشد.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            if (projectOwners.isEmpty()) {
+                                Text("برای این پروژه مالک فعالی ثبت نشده است.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                projectOwners.forEach { owner ->
+                                    val selected = unitOwnerShares.containsKey(owner.id)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Checkbox(
+                                            checked = selected,
+                                            onCheckedChange = { checked ->
+                                                unitOwnerShares = if (checked) unitOwnerShares + (owner.id to "") else unitOwnerShares - owner.id
+                                            }
+                                        )
+                                        Column(Modifier.weight(1f)) {
+                                            Text(owner.name, style = MaterialTheme.typography.bodyMedium)
+                                            if (selected) {
+                                                OutlinedTextField(
+                                                    value = unitOwnerShares[owner.id].orEmpty(),
+                                                    onValueChange = { value -> unitOwnerShares = unitOwnerShares + (owner.id to value) },
+                                                    label = { Text("سهم درصدی") },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(unitSaleStatus, { unitSaleStatus = it.trim().uppercase(Locale.ROOT) }, label = { Text("وضعیت: UNASSIGNED / AVAILABLE / RESERVED / SOLD / NOT_FOR_SALE") }, singleLine = true)
+                        OutlinedTextField(unitSalePrice, { unitSalePrice = it }, label = { Text("قیمت فروش به ریال") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(unitNotes, { unitNotes = it }, label = { Text("توضیحات") }, minLines = 2)
+                        if (unitMessage.isNotBlank()) Text(unitMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !unitSaving, onClick = {
+                        val target = selectedUnit ?: return@TextButton
+                        val building = unitBuilding.toIntOrNull()
+                        val floor = unitFloor.toIntOrNull()
+                        val area = runCatching { java.math.BigDecimal(normalizeDigits(unitArea).replace("٫", ".")).toDouble() }.getOrNull()
+                        val normalizedPrice = normalizeDigits(unitSalePrice).replace(",", "").replace("٬", "").trim()
+                        val price = if (normalizedPrice.isBlank()) 0L else normalizedPrice.toLongOrNull() ?: -1L
+                        val validTypes = setOf("RESIDENTIAL", "COMMERCIAL", "OFFICE", "OTHER")
+                        val validStatuses = setOf("UNASSIGNED", "AVAILABLE", "RESERVED", "SOLD", "NOT_FOR_SALE")
+                        when {
+                            unitNumber.isBlank() -> unitMessage = "شماره واحد الزامی است."
+                            building == null || building <= 0 || floor == null -> unitMessage = "شماره ساختمان و طبقه معتبر وارد کنید."
+                            area == null || area < 0.0 || !area.isFinite() -> unitMessage = "متراژ باید عدد معتبر و غیرمنفی باشد."
+                            unitUseType !in validTypes -> unitMessage = "کاربری نامعتبر است."
+                            unitSaleStatus !in validStatuses -> unitMessage = "وضعیت فروش نامعتبر است."
+                            price < 0L -> unitMessage = "قیمت فروش نامعتبر است."
+                            projectUnits.any { it.id != target.id && it.buildingNumber == building && it.unitNumber.equals(unitNumber.trim(), true) } -> unitMessage = "این شماره واحد در همین ساختمان تکراری است."
+                            else -> {
+                                unitSaving = true
+                                projectRenameScope.launch {
+                                    try {
+                                        val projectId = java.security.MessageDigest.getInstance("SHA-256")
+                                            .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                                            .take(16).joinToString("") { "%02x".format(it) }
+                                        withContext(Dispatchers.IO) {
+                                            val profileDao = SazehbanDatabase.get(context).projectProfiles()
+                                            val now = System.currentTimeMillis()
+                                            val allocations = unitOwnerShares.map { (ownerId, rawPercent) ->
+                                                val basisPoints = ir.sazehban.app.data.percentTextToBasisPoints(rawPercent)
+                                                require(basisPoints > 0) { "سهم هر مالک باید بیشتر از صفر باشد." }
+                                                ir.sazehban.app.data.ProjectUnitOwnerEntity(
+                                                    id = java.util.UUID.randomUUID().toString(),
+                                                    organizationId = "local-default-organization",
+                                                    projectId = projectId,
+                                                    unitId = target.id,
+                                                    ownerId = ownerId,
+                                                    shareBasisPoints = basisPoints,
+                                                    createdAt = now,
+                                                    updatedAt = now
+                                                )
+                                            }
+                                            val changed = profileDao.updateUnitWithOwners(
+                                                "local-default-organization", projectId, target.id, building!!,
+                                                unitNumber.trim(), floor!!, unitUseType, area!!,
+                                                unitParking.trim().ifBlank { null }, unitStorage.trim().ifBlank { null },
+                                                unitSaleStatus, price, unitNotes.trim(), now, allocations
+                                            )
+                                            check(changed == 1) { "واحد پیدا نشد یا بایگانی شده است." }
+                                        }
+                                        projectUnits = withContext(Dispatchers.IO) {
+                                            SazehbanDatabase.get(context).projectProfiles().units("local-default-organization", projectId)
+                                        }
+                                        selectedUnit = null
+                                        projectMessage = "مشخصات واحد با موفقیت ذخیره شد."
+                                    } catch (e: Exception) {
+                                        unitMessage = e.message ?: "ذخیره واحد ناموفق بود."
+                                    } finally { unitSaving = false }
+                                }
+                            }
+                        }
+                    }) { Text(if (unitSaving) "در حال ذخیره..." else "ذخیره تغییرات") }
+                },
+                dismissButton = { TextButton(enabled = !unitSaving, onClick = { selectedUnit = null }) { Text("انصراف") } }
+            )
+        }
+        if (showRenameProjectDialog) {
+            AlertDialog(
+                onDismissRequest = { showRenameProjectDialog = false },
+                title = { Text(tr("تغییر نام پروژه")) },
+                text = {
+                    OutlinedTextField(
+                        value = renameProjectName,
+                        onValueChange = { renameProjectName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(tr("نام جدید پروژه")) }
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        renameActiveProject(renameProjectName)
+                        showRenameProjectDialog = false
+                    }) { Text(tr("ذخیره تغییرات")) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRenameProjectDialog = false }) { Text(tr("انصراف")) }
+                }
+            )
+        }
+
 }
 
 @Composable
@@ -756,6 +1351,20 @@ private fun ContractInput(label: String, value: String, multiline: Boolean = fal
         maxLines = if (multiline) 5 else 1,
         shape = RoundedCornerShape(12.dp)
     )
+}
+
+@Composable
+private fun DashboardMoneyMetric(title: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        Text(
+            value,
+            color = accent,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2
+        )
+    }
 }
 
 @Composable
@@ -829,7 +1438,7 @@ private fun printContract(context: Context, c: ContractorContract) {
         "h1{font-size:20pt;color:#071d35;text-align:center}h2{font-size:14pt;color:#0e756f;border-bottom:1px solid #bbb;padding-bottom:4px}" +
         "section{break-inside:avoid;margin:12px 0}.meta{text-align:center;color:#555}.sign{display:flex;gap:24px;margin-top:30px}.sign div{width:50%;border:1px solid #aaa;padding:12px;min-height:90px}" +
         ".footer{margin-top:24px;text-align:center;font-size:9pt;color:#777}</style></head><body>" +
-        "<h1>قرارداد پیمانکاری</h1><div class='meta'>سازه‌بان | نسخه ۰.۷.۰</div>" + body.toString() +
+        "<h1>قرارداد پیمانکاری</h1><div class='meta'>سازه‌بان | نسخه " + BuildConfig.VERSION_NAME + "</div>" + body.toString() +
         "<div class='footer'>فرم نمونه گروه فنی و مهندسی رایکا با کمک ChatGPT</div></body></html>"
     val webView = WebView(context)
     webView.settings.javaScriptEnabled = false
@@ -867,6 +1476,7 @@ private fun saveExpenses(prefs: android.content.SharedPreferences, expenses: Lis
                 .put("title", expense.title)
                 .put("amount", expense.amount)
                 .put("project", expense.project)
+                .put("recordedBy", expense.recordedBy)
         )
     }
     prefs.edit().putString(projectDataKey("expenses", project), array.toString()).apply()
@@ -875,7 +1485,7 @@ private fun saveExpenses(prefs: android.content.SharedPreferences, expenses: Lis
 private fun backupJson(project: String, expenses: List<Expense>, prefs: android.content.SharedPreferences): String {
     val items = JSONArray()
     expenses.forEach { e ->
-        items.put(JSONObject().put("title", e.title).put("amount", e.amount).put("project", e.project))
+        items.put(JSONObject().put("title", e.title).put("amount", e.amount).put("project", e.project).put("recordedBy", e.recordedBy))
     }
     val backup = JSONObject().put("format", "sazehban-backup-v2").put("currency", "IRR")
         .put("createdAt", System.currentTimeMillis())
@@ -887,12 +1497,13 @@ private fun backupJson(project: String, expenses: List<Expense>, prefs: android.
 }
 
 private fun expensesCsv(expenses: List<Expense>): String {
-    val out = StringBuilder("\uFEFFشرح هزینه,مبلغ به ریال,پروژه\r\n")
+    val out = StringBuilder("\uFEFFشرح هزینه,مبلغ به ریال,پروژه,ثبت‌کننده\r\n")
     expenses.forEach { e ->
         val title = e.title.replace("\"", "\"\"")
         val project = e.project.replace("\"", "\"\"")
+        val recorder = e.recordedBy.replace("\"", "\"\"")
         out.append("\"").append(title).append("\",")
-            .append(e.amount).append(",\"").append(project).append("\"\r\n")
+            .append(e.amount).append(",\"").append(project).append("\",\"").append(recorder).append("\"\r\n")
     }
     return out.toString()
 }

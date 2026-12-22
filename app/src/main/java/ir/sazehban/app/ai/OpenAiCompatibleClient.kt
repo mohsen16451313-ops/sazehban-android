@@ -9,6 +9,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.io.IOException
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.URL
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -82,6 +87,23 @@ object AiSecretStore {
 }
 
 object OpenAiCompatibleClient {
+    private const val MAX_RESPONSE_BYTES = 1_048_576
+    private const val MAX_ERROR_BYTES = 16_384
+
+    private fun InputStream.readBounded(maxBytes: Int): String {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8_192)
+        var total = 0
+        while (true) {
+            val count = read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= maxBytes) { "پاسخ سرویس از حد مجاز بزرگ‌تر است؛ درخواست را محدودتر کنید." }
+            output.write(buffer, 0, count)
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
+
     suspend fun ask(config: AiEndpointConfig, apiKey: String, prompt: String): String = withContext(Dispatchers.IO) {
         require(apiKey.isNotBlank()) { "ابتدا کلید API را در تنظیمات ذخیره کنید." }
         require(prompt.isNotBlank()) { "متن پرسش خالی است." }
@@ -106,7 +128,7 @@ object OpenAiCompatibleClient {
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val raw = stream?.use { it.readBounded(if (status in 200..299) MAX_RESPONSE_BYTES else MAX_ERROR_BYTES) }.orEmpty()
             val json = runCatching { JSONObject(raw) }.getOrNull()
             if (status !in 200..299) {
                 val detail = json?.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
@@ -117,10 +139,29 @@ object OpenAiCompatibleClient {
                     else -> detail ?: "سرویس هوش مصنوعی پاسخ خطا داد. کد: " + status
                 })
             }
-            val answer = json?.optJSONArray("choices")?.optJSONObject(0)
-                ?.optJSONObject("message")?.optString("content")?.trim().orEmpty()
-            if (answer.isBlank()) throw IllegalStateException("پاسخ سرویس خالی یا با قالب ناشناخته بود.")
+            val message = json?.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+            val content = message?.opt("content")
+            val answer = when (content) {
+                is String -> content.trim()
+                is JSONArray -> buildString {
+                    for (i in 0 until content.length()) {
+                        val part = content.optJSONObject(i) ?: continue
+                        append(part.optString("text", ""))
+                    }
+                }.trim()
+                else -> ""
+            }
+            if (answer.isBlank()) {
+                val refusal = message?.optString("refusal")?.takeIf { it.isNotBlank() }
+                throw IllegalStateException(refusal ?: "پاسخ سرویس خالی یا با قالب ناشناخته بود؛ مدل و سازگاری API را بررسی کنید.")
+            }
             answer
+        } catch (e: SocketTimeoutException) {
+            throw IllegalStateException("زمان پاسخ سرویس هوش مصنوعی تمام شد؛ اینترنت، دسترسی سرویس یا شلوغی ارائه‌دهنده را بررسی کنید.", e)
+        } catch (e: UnknownHostException) {
+            throw IllegalStateException("دامنه سرویس هوش مصنوعی پیدا نشد؛ اینترنت یا آدرس پایه API را بررسی کنید.", e)
+        } catch (e: IOException) {
+            throw IllegalStateException("ارتباط شبکه با سرویس هوش مصنوعی برقرار نشد: ${e.localizedMessage ?: "خطای شبکه"}", e)
         } finally {
             connection.disconnect()
         }
