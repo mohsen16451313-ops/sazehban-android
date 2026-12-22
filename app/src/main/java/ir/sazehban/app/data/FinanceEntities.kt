@@ -236,6 +236,9 @@ interface FinanceDao {
     @Query("SELECT * FROM finance_contracts WHERE organizationId = :org AND projectId = :project ORDER BY updatedAt DESC")
     suspend fun contracts(org: String, project: String): List<FinanceContractEntity>
 
+    @Query("SELECT * FROM finance_payments WHERE organizationId = :org AND projectId = :project ORDER BY createdAt DESC")
+    suspend fun paymentsForProject(org: String, project: String): List<FinancePaymentEntity>
+
     @Query("SELECT * FROM finance_contracts WHERE organizationId = :org AND projectId = :project AND contractorId = :contractor ORDER BY updatedAt DESC")
     suspend fun contractsForContractor(org: String, project: String, contractor: String): List<FinanceContractEntity>
 
