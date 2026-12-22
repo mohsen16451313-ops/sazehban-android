@@ -122,6 +122,14 @@ private fun validCardNumber(value:String):Boolean{
 private fun directoryMoney(value:String):Long? =
     AccountingNumber.parseMoneyMinor(value.replace("ریال", "").replace("RIAL", "", ignoreCase = true), AccountingCurrency.IRR)
         ?.takeIf { it > 0L }
+private fun directoryDateMillis(value:String):Long? {
+    val normalized=value.trim()
+    if(normalized.length!=10) return null
+    val format=SimpleDateFormat("yyyy-MM-dd",Locale.US).apply{isLenient=false}
+    val position=java.text.ParsePosition(0)
+    val parsed=format.parse(normalized,position) ?: return null
+    return parsed.time.takeIf{position.index==normalized.length && format.format(parsed)==normalized}
+}
 private fun directoryMoneyText(value:Long)=String.format(Locale.US,"%,d ریال",value)
 
 /** Convert stored timestamps to the Jalali calendar for user-facing financial reports. */
@@ -342,26 +350,30 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
         prefs.edit().putString(contractorsKey,a.toString()).apply();contractors=items
         items.forEach{item->scope.launch{runCatching{persistContractor(item)}.onFailure{message="ثبت در پایگاه حسابداری انجام نشد: ${it.message}"}}}
     }
-    fun saveReceipts(items:List<ContractorReceipt>){
-        val a=JSONArray();items.forEach{r->a.put(JSONObject().put("id",r.id).put("contractorId",r.contractorId)
+    suspend fun saveReceipts(items:List<ContractorReceipt>){
+        val array=JSONArray()
+        items.forEach{r->array.put(JSONObject().put("id",r.id).put("contractorId",r.contractorId)
             .put("category",r.category).put("amountRial",r.amountRial).put("date",r.date).put("note",r.note)
             .put("filePath",r.filePath).put("fileName",r.fileName).put("createdAt",r.createdAt)
             .put("contractId",r.contractId).put("paymentId",r.paymentId).put("projectName",r.projectName.ifBlank{project}))}
-        prefs.edit().putString(receiptsKey,a.toString()).apply();receipts=items
-        items.forEach{r->scope.launch{
-            runCatching{
-                if(database.finance().receiptById(organizationId,key,r.id)==null){
-                    val parsedDate=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(r.date)?.time}.getOrNull()?:r.createdAt
-                    database.finance().insertReceipt(FinanceContractorReceiptEntity(
+        database.withTransaction {
+            val dao=database.finance()
+            items.forEach{r->
+                if(dao.receiptById(organizationId,key,r.id)==null){
+                    val parsedDate=directoryDateMillis(r.date) ?: throw IllegalArgumentException("تاریخ فیش معتبر نیست.")
+                    dao.insertReceipt(FinanceContractorReceiptEntity(
                         id=r.id,organizationId=organizationId,projectId=key,contractorId=r.contractorId,
                         contractId=r.contractId,paymentId=r.paymentId,category=r.category,amountRial=r.amountRial,
                         receiptDate=parsedDate,description=r.note,attachmentPath=r.filePath,
                         attachmentName=r.fileName,reviewState="DRAFT_REVIEW",createdAt=r.createdAt
                     ))
                 }
-                refreshLinkedRecords(r.contractorId)
-            }.onFailure{message="فیش در دفتر محلی ثبت شد اما ثبت پایدار حسابداری ناموفق بود: ${it.message}"}
-        }}
+            }
+        }
+        val committed=prefs.edit().putString(receiptsKey,array.toString()).commit()
+        if(!committed) throw IllegalStateException("فیش در پایگاه داده ثبت شد اما ذخیره فهرست محلی ناموفق بود؛ برنامه را نبندید و دوباره همگام‌سازی کنید.")
+        receipts=items
+        items.lastOrNull()?.let{refreshLinkedRecords(it.contractorId)}
     }
     LaunchedEffect(key){
         // Contractor/receipt records historically used a 12-byte project digest,
@@ -477,6 +489,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var note by remember{mutableStateOf("")};var filePath by remember{mutableStateOf("")}
     var fileName by remember{mutableStateOf("")};var receiptFilter by remember{mutableStateOf("همه")}
     var receiptContractId by remember{mutableStateOf("")}
+    var savingReceipt by remember{mutableStateOf(false)}
 
     val contractPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri?->
         if(uri!=null){
@@ -987,17 +1000,28 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                         OutlinedButton(onClick={picker.launch(arrayOf("image/*","application/pdf"))},modifier=Modifier.fillMaxWidth()){
                             Text(if(fileName.isBlank())"انتخاب عکس یا PDF فیش" else "فایل: "+fileName)
                         }
-                        Button(onClick={
+                        Button(enabled=!savingReceipt,onClick={
                             val n=directoryMoney(amount)
-                            if(n==null||date.isBlank()||filePath.isBlank())message="مبلغ، تاریخ و فایل فیش الزامی است."
+                            val receiptDate=directoryDateMillis(date)
+                            if(n==null)message="مبلغ فیش باید عدد معتبر و بیشتر از صفر باشد."
+                            else if(receiptDate==null)message="تاریخ فیش باید دقیقاً به شکل YYYY-MM-DD و یک تاریخ واقعی باشد."
+                            else if(filePath.isBlank()||fileName.isBlank())message="فایل فیش را انتخاب کنید."
                             else{
                                 val r=ContractorReceipt(UUID.randomUUID().toString(),c.id,category.trim().ifBlank{"سایر"},
                                     n,date.trim(),note.trim(),filePath,fileName,System.currentTimeMillis(),
                                     receiptContractId.takeIf{it.isNotBlank()},null,project)
-                                saveReceipts(receipts+r);message="فیش «${r.fileName}» برای استادکار «${c.name}» در پروژه «${r.projectName}» ذخیره شد؛ پیش‌نویس در انتظار بررسی است."
-                                amount="";note="";filePath="";fileName=""
+                                savingReceipt=true
+                                scope.launch{
+                                    runCatching{saveReceipts(receipts+r)}
+                                        .onSuccess{
+                                            message="فیش «${r.fileName}» برای استادکار «${c.name}» در پروژه «${r.projectName}» در دفتر استادکاران و پایگاه داده ثبت شد؛ وضعیت: پیش‌نویس."
+                                            amount="";note="";filePath="";fileName=""
+                                        }
+                                        .onFailure{message="ثبت فیش کامل نشد: ${it.message ?: "خطای ذخیره‌سازی"}"}
+                                    savingReceipt=false
+                                }
                             }
-                        },modifier=Modifier.fillMaxWidth()){Text("ذخیره فیش در پروژه")}
+                        },modifier=Modifier.fillMaxWidth()){Text(if(savingReceipt)"در حال ذخیره فیش…" else "ذخیره فیش در پروژه")}
                         TextButton(onClick={selected=null}){Text("بستن")}
                     }}
                 }
