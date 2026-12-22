@@ -221,8 +221,7 @@ private fun ProjectDocumentsScreen(project: String) {
             if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
             Text(language.text("تعداد اسناد: ${documents.size}", "عدد المستندات: ${documents.size}", "Documents: ${documents.size}"), style = MaterialTheme.typography.titleMedium)
             val filtered = documents.filter {
-                search.isBlank() || it.name.contains(search, true) ||
-                    it.category.contains(search, true) || it.mimeType.contains(search, true)
+                SazehbanSearch.matchesAny(search, it.name, it.category, it.mimeType)
             }
             if (filtered.isEmpty()) Text(language.text("سندی مطابق جست‌وجو پیدا نشد.", "لم يتم العثور على مستند مطابق.", "No matching documents found."))
             filtered.forEach { doc ->
