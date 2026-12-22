@@ -109,7 +109,9 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     val contracts = remember(project) { mutableStateListOf<FinContract>().apply {
         runCatching { val a=JSONArray(prefs.getString(financeKey("fin_contracts",project),"[]")); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(FinContract(o.optLong("id"),o.optString("name"),o.optString("trade"),o.optLong("total"))) } }
     } }
-    val payments = remember { mutableStateListOf<FinPayment>().apply {
+    // Key the in-memory payment ledger by project exactly like contracts and expenses.
+    // Without this key, switching projects can display/save the previous project's payments.
+    val payments = remember(project) { mutableStateListOf<FinPayment>().apply {
         runCatching { val a=JSONArray(prefs.getString(financeKey("fin_payments",project),"[]")); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(FinPayment(o.optLong("id"),o.optLong("contractorId"),o.optString("name"),o.optLong("amount"),o.optString("note"),o.optString("date"))) } }
     } }
     val expenses = remember { mutableStateListOf<FinExpense>().apply {
