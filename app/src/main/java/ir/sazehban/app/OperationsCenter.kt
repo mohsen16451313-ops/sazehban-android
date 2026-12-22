@@ -171,7 +171,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
         for(i in 0 until team.length()) {
             val row=team.optJSONObject(i)?:continue
             val id=row.optString("id")
-            if(id.isNotBlank() && row.has("opsEmployeeId") && id !in activeTeamIds) row.put("active",false)
+            if(id.isNotBlank() && id !in activeTeamIds) row.put("active",false)
         }
         prefs.edit().putString(teamKey,team.toString()).commit()
     }
@@ -253,7 +253,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                         notice="اطلاعات کارمند در پروژه «$activeProject» ذخیره شد."
                     }
                 },modifier=Modifier.fillMaxWidth()){Text(if(editingEmployeeId==null)tr("ذخیره کارمند") else tr("ذخیره ویرایش کارمند"))}
-                Text(tr("کارمندان: ")+employees.size,fontWeight=FontWeight.Bold)
+                Text("کارمندان فعال: ${employees.count{it.active}} | کل سوابق: ${employees.size}",fontWeight=FontWeight.Bold)
                 filteredEmployees.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){
                     Text(e.name,fontWeight=FontWeight.Bold);Text(e.role+" | "+e.project);Text(tr(e.payType)+": "+opsFormat(e.basePay)+" ریال")
                     Text(if(e.active) "وضعیت: فعال" else "وضعیت: غیرفعال",color=if(e.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
@@ -268,7 +268,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
             }
             2->{
                 Text(tr("ثبت ساعت ورود و خروج"),fontWeight=FontWeight.Bold)
-                if(employees.isEmpty())Text(tr("ابتدا کارمند ثبت کن."))
+                if(employees.none{it.active})Text(tr("ابتدا یک کارمند فعال ثبت کنید."))
                 OutlinedTextField(attendanceName,{attendanceName=it},label={Text(tr("نام دقیق کارمند"))},modifier=Modifier.fillMaxWidth())
                 Text(tr("تاریخ امروز: ")+today)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
