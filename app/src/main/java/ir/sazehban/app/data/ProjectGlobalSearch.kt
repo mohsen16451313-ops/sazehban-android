@@ -49,6 +49,25 @@ interface ProjectGlobalSearchDao {
               AND (invoiceNumber LIKE '%' || :q || '%' OR vendorNameSnapshot LIKE '%' || :q || '%'
                    OR notes LIKE '%' || :q || '%')
             UNION ALL
+            SELECT 'SALE_RECEIPT', id, COALESCE(referenceNumber, 'دریافت خریدار'), note, amountMinor, createdAt
+            FROM unit_sale_payments
+            WHERE organizationId = :org AND projectId = :project
+              AND (referenceNumber LIKE '%' || :q || '%' OR note LIKE '%' || :q || '%'
+                   OR CAST(amountMinor AS TEXT) LIKE '%' || :q || '%')
+            UNION ALL
+            SELECT 'PURCHASE_PAYMENT', id, COALESCE(referenceNumber, 'پرداخت خرید'), paymentMethod,
+                   amountMinor, paidAt
+            FROM purchase_payments
+            WHERE organizationId = :org AND projectId = :project
+              AND (referenceNumber LIKE '%' || :q || '%' OR paymentMethod LIKE '%' || :q || '%'
+                   OR CAST(amountMinor AS TEXT) LIKE '%' || :q || '%')
+            UNION ALL
+            SELECT 'FINANCE_PAYMENT', id, COALESCE(referenceNumber, chequeNumber, 'پرداخت'), note, amount, createdAt
+            FROM finance_payments
+            WHERE organizationId = :org AND projectId = :project
+              AND (referenceNumber LIKE '%' || :q || '%' OR chequeNumber LIKE '%' || :q || '%'
+                   OR note LIKE '%' || :q || '%' OR CAST(amount AS TEXT) LIKE '%' || :q || '%')
+            UNION ALL
             SELECT 'VENDOR', id, name, COALESCE(phone, '') || ' | ' || COALESCE(taxId, ''), 0, updatedAt
             FROM purchase_vendors
             WHERE organizationId = :org AND projectId = :project AND archived = 0
