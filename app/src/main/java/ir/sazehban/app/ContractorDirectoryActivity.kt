@@ -242,6 +242,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var contractDocPath by remember{mutableStateOf("")}
     var contractDocName by remember{mutableStateOf("")}
     var paymentAmount by remember{mutableStateOf("")}
+    var paymentRecorder by remember{mutableStateOf("")}
     var paymentMethod by remember{mutableStateOf("CASH")}
     var paymentReference by remember{mutableStateOf("")}
     var chequeNumber by remember{mutableStateOf("")}
@@ -791,7 +792,9 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                 FilterChip(selected=paymentContractId==contract.id,onClick={paymentContractId=contract.id},label={Text(contract.title.take(24))})
                             }
                         }
-                        OutlinedTextField(paymentAmount,{paymentAmount=it},label={Text("مبلغ پرداخت به ریال")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
+                        Text("پروژه فعال: $project")
+                        OutlinedTextField(paymentRecorder,{paymentRecorder=it},label={Text("نام ثبت‌کننده پرداخت (اجباری)")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(paymentAmount,{paymentAmount=SazehbanFormat.normalizeDigits(it)},label={Text("مبلغ پرداخت به ریال")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
                         Text("روش پرداخت")
                         Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
                             FilterChip(selected=paymentMethod=="CASH",onClick={paymentMethod="CASH"},label={Text("نقدی")})
@@ -837,7 +840,8 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                 else->sourceDigits.length in 6..20 && sourceDigits.all(Char::isDigit)
                             }
                             val bankMethod=paymentMethod=="CARD_TO_CARD" || paymentMethod=="BANK_TRANSFER"
-                            if(chosenContract==null) message="ابتدا قرارداد مربوط به پرداخت را انتخاب کنید."
+                            if(paymentRecorder.isBlank()) message="نام ثبت‌کننده پرداخت الزامی است."
+                            else if(chosenContract==null) message="ابتدا قرارداد مربوط به پرداخت را انتخاب کنید."
                             else if(amountValue==null) message="مبلغ پرداخت باید عددی و بیشتر از صفر باشد."
                             else if(paymentMethod=="CHEQUE"&&(chequeNumber.isBlank()||issue==null||due==null||due<issue)) message="برای چک، شماره، تاریخ صدور معتبر و سررسید مساوی یا بعد از صدور الزامی است."
                             else if(paymentMethod=="CARD_TO_CARD"&&paymentIdentifierType!="CARD") message="برای کارت‌به‌کارت، شناسه مقصد باید شماره کارت باشد."
@@ -850,7 +854,7 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                     database.finance().insertPayment(FinancePaymentEntity(
                                         id=UUID.randomUUID().toString(),organizationId=organizationId,projectId=selectedProjectKey,
                                         contractId=chosenContract.id,contractorId=c.id,amount=amountValue,currency="IRR",
-                                        note=paymentNote.trim(),receiptUri=null,approvalState="DRAFT",
+                                        note=listOf(paymentNote.trim(), "ثبت‌کننده: ${paymentRecorder.trim()}", "پروژه: $project").filter{it.isNotBlank()}.joinToString(" | "),receiptUri=null,approvalState="DRAFT",
                                         paymentMethod=paymentMethod,referenceNumber=paymentReference.trim().ifBlank{null},
                                         chequeNumber=chequeNumber.trim().ifBlank{null},chequeIssueDate=issue,chequeDueDate=due,
                                         bankName=paymentBankName.trim().ifBlank{null},accountHolder=paymentAccountHolder.trim().ifBlank{null},
@@ -858,11 +862,11 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                         sourceIdentifierDigest=sourceDigest,sourceIdentifierLast4=if(sourceDigest!=null) sourceDigits.takeLast(4) else null,
                                         destinationIdentifierType=if(destinationDigest!=null) paymentIdentifierType else null,
                                         destinationIdentifierDigest=destinationDigest,destinationIdentifierLast4=if(destinationDigest!=null) destinationDigits.takeLast(4) else null,
-                                        paymentDate=null,createdBy="local-user",createdAt=now,updatedAt=now
+                                        paymentDate=null,createdBy="local-user:${paymentRecorder.trim()}",createdAt=now,updatedAt=now
                                     ))
                                     refreshLinkedRecords(c.id,selectedProjectKey)
                                     paymentAmount="";paymentReference="";chequeNumber="";chequeIssueDate="";chequeDueDate=""
-                                    paymentBankName="";paymentAccountHolder="";paymentDestinationIdentifier="";paymentSourceIdentifier="";paymentNote=""
+                                    paymentBankName="";paymentAccountHolder="";paymentDestinationIdentifier="";paymentSourceIdentifier="";paymentNote="";paymentRecorder=""
                                     message="درخواست پرداخت با اطلاعات بانکی ماسک‌شده به‌صورت پیش‌نویس ثبت شد؛ هنوز پرداخت قطعی یا تأییدشده نیست."
                                 }.onFailure{message="ثبت درخواست پرداخت ناموفق بود: ${it.message}"}
                             }
