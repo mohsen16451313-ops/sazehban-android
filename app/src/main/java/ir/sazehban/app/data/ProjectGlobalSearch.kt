@@ -55,11 +55,11 @@ interface ProjectGlobalSearchDao {
               AND (referenceNumber LIKE '%' || :q || '%' OR note LIKE '%' || :q || '%'
                    OR CAST(amountMinor AS TEXT) LIKE '%' || :q || '%')
             UNION ALL
-            SELECT 'PURCHASE_PAYMENT', id, COALESCE(referenceNumber, 'پرداخت خرید'), paymentMethod,
+            SELECT 'PURCHASE_PAYMENT', id, COALESCE(referenceNumber, 'پرداخت خرید'), notes,
                    amountMinor, paidAt
             FROM purchase_payments
             WHERE organizationId = :org AND projectId = :project
-              AND (referenceNumber LIKE '%' || :q || '%' OR paymentMethod LIKE '%' || :q || '%'
+              AND (referenceNumber LIKE '%' || :q || '%' OR notes LIKE '%' || :q || '%'
                    OR CAST(amountMinor AS TEXT) LIKE '%' || :q || '%')
             UNION ALL
             SELECT 'FINANCE_PAYMENT', id, COALESCE(referenceNumber, chequeNumber, 'پرداخت'), note, amount, createdAt
