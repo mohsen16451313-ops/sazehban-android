@@ -173,7 +173,7 @@ private fun recognizePersianArabicPdf(context: Context, pdfFile: File): String {
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     engine.setImage(bitmap)
                     val pageText = engine.getUTF8Text().orEmpty().trim()
-                    if (pageText.isNotBlank()) output.append("\\n--- صفحه ").append(index + 1).append(" ---\\n").append(pageText)
+                    if (pageText.isNotBlank()) output.append("\n--- صفحه ").append(index + 1).append(" ---\n").append(pageText)
                     check(output.length <= 60_000) { "متن استخراج‌شده بیش از حد مجاز است؛ PDF را به بخش‌های کوچک‌تر تقسیم کنید." }
                 } finally { bitmap.recycle() }
             } finally { page.close() }
