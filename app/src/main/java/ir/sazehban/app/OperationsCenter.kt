@@ -288,8 +288,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 OutlinedTextField(cParty,{cParty=it},label={Text(tr("طرف حساب / در وجه"))},modifier=Modifier.fillMaxWidth())
                 Button(onClick={
                     val parsedAmount=opsMoneyOrNull(cAmount)
-                    val parsedDate=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).apply{isLenient=false}.parse(cDate.trim())}.getOrNull()
-                    val validDate=parsedDate!=null && SimpleDateFormat("yyyy-MM-dd",Locale.US).format(parsedDate)==cDate.trim()
+                    val parsedDate=SazehbanFormat.parseDateInputToEpochMillis(cDate.trim())\n                    val validDate=parsedDate!=null
                     if(cNumber.isBlank()||cParty.isBlank()||parsedAmount==null||parsedAmount<=0L||!validDate)notice="شماره چک، نام طرف حساب، مبلغ عددی مثبت و تاریخ واقعی معتبر لازم است."
                     else{checks.add(OpsCheck(System.currentTimeMillis(),cNumber.trim(),cBank.trim(),parsedAmount,SazehbanFormat.formatEpochMillisJalali(parsedDate!!),cKind,cParty.trim(),false));saveChecks();cNumber="";cBank="";cAmount="";cDate="";cParty="";notice="چک در پروژه «$activeProject» ذخیره شد."}
                 },modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره چک"))}
