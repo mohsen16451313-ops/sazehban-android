@@ -29,6 +29,7 @@ import org.json.JSONObject
 import ir.sazehban.app.data.FinanceContractorEntity
 import ir.sazehban.app.data.FinanceContractEntity
 import ir.sazehban.app.data.FinancePaymentEntity
+import ir.sazehban.app.data.FinanceExpenseEntity
 import ir.sazehban.app.data.SazehbanDatabase
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -151,7 +152,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
         }
     }
 
-    LaunchedEffect(roomProjectId, contracts.size, payments.size) {
+    LaunchedEffect(roomProjectId, contracts.size, payments.size, expenses.size) {
         // Migrate old finance rows from the 12-byte project key to the shared
         // 16-byte project key used by purchasing. This keeps both ledgers visible
         // under exactly the same selected project without discarding old records.
