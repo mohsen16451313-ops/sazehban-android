@@ -1002,7 +1002,7 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                             else if(filePath.isBlank()||fileName.isBlank())message="فایل فیش را انتخاب کنید."
                             else{
                                 val r=ContractorReceipt(UUID.randomUUID().toString(),c.id,category.trim().ifBlank{"سایر"},
-                                    n,date.trim(),note.trim(),filePath,fileName,System.currentTimeMillis(),
+                                    n,SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(receiptDate)),note.trim(),filePath,fileName,System.currentTimeMillis(),
                                     receiptContractId.takeIf{it.isNotBlank()},null,project)
                                 savingReceipt=true
                                 scope.launch{
