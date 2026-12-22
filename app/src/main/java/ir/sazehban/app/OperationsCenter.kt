@@ -187,6 +187,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
     var notice by remember { mutableStateOf("") }
     var opsSearch by remember(activeProject) { mutableStateOf("") }
     var editingEmployeeId by remember(activeProject) { mutableStateOf<Long?>(null) }
+    var showEmployeePayrollDetails by remember(activeProject) { mutableStateOf(false) }
     val filteredProjects=projects.filter{SazehbanSearch.matchesAny(opsSearch,it.name,it.address,it.budget.toString())}
     val filteredEmployees=employees.filter{SazehbanSearch.matchesAny(opsSearch,it.name,it.phone,it.role,it.project,it.basePay.toString())}
     val filteredAttendance=attendance.filter{SazehbanSearch.matchesAny(opsSearch,it.employeeName,it.date)}
@@ -227,9 +228,12 @@ when(tab){
                 Text(tr("نوع قرارداد پرداخت"))
                 Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("ماهانه","روزانه","ساعتی").forEach{FilterChip(selected=payType==it,onClick={payType=it},label={Text(tr(it))})}}
                 OutlinedTextField(basePay,{basePay=opsFormatInput(it)},label={Text(tr("مبلغ پایه قرارداد به ریال"))},modifier=Modifier.fillMaxWidth())
-                OutlinedTextField(expectedDays,{expectedDays=it},label={Text(tr("روز کاری ماهانه"))},modifier=Modifier.fillMaxWidth())
-                OutlinedTextField(dailyHours,{dailyHours=it},label={Text(tr("ساعت موظفی روزانه"))},modifier=Modifier.fillMaxWidth())
-                OutlinedTextField(overtimeFactor,{overtimeFactor=it},label={Text(tr("ضریب اضافه‌کاری توافق‌شده"))},modifier=Modifier.fillMaxWidth())
+                TextButton(onClick={showEmployeePayrollDetails=!showEmployeePayrollDetails}){Text(if(showEmployeePayrollDetails)tr("بستن جزئیات محاسبه حقوق") else tr("جزئیات محاسبه حقوق · پیش‌فرض ۲۶ روز، ۸ ساعت و ضریب ۱٫۴"))}
+                if(showEmployeePayrollDetails){
+                    OutlinedTextField(expectedDays,{expectedDays=it},label={Text(tr("روز کاری ماهانه"))},modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(dailyHours,{dailyHours=it},label={Text(tr("ساعت موظفی روزانه"))},modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(overtimeFactor,{overtimeFactor=it},label={Text(tr("ضریب اضافه‌کاری توافق‌شده"))},modifier=Modifier.fillMaxWidth())
+                }
                 Button(onClick={
                     val wage=opsMoneyOrNull(basePay)
                     val days=SazehbanFormat.parseRial(expectedDays)
@@ -243,7 +247,7 @@ when(tab){
                         val item=OpsEmployee(editingEmployeeId ?: System.currentTimeMillis(),eName.trim(),ePhone.trim(),eRole.trim(),activeProject,payType,wage,days.toInt(),hours.toInt(),factor,previous?.teamMemberId,previous?.active?:true)
                         if(existingIndex>=0) employees[existingIndex]=item else employees.add(item)
                         saveEmployees()
-                        editingEmployeeId=null;eName="";ePhone="";eRole="";eProject="";basePay="";expectedDays="26";dailyHours="8";overtimeFactor="1.4"
+                        editingEmployeeId=null;eName="";ePhone="";eRole="";eProject="";basePay="";expectedDays="26";dailyHours="8";overtimeFactor="1.4";showEmployeePayrollDetails=false
                         notice="اطلاعات کارمند در پروژه «$activeProject» ذخیره شد."
                     }
                 },modifier=Modifier.fillMaxWidth()){Text(if(editingEmployeeId==null)tr("ذخیره کارمند") else tr("ذخیره ویرایش کارمند"))}
@@ -254,7 +258,7 @@ when(tab){
                     if(e.basePay<=0L) Text("مبنای حقوق هنوز ثبت نشده است؛ برای محاسبه حقوق، کارمند را ویرایش و مبلغ قرارداد را وارد کنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
                     Text(tr("تماس: ")+e.phone)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        TextButton(onClick={editingEmployeeId=e.id;eName=e.name;ePhone=e.phone;eRole=e.role;eProject=activeProject;payType=e.payType;basePay=if(e.basePay>0L)e.basePay.toString() else "";expectedDays=e.expectedDays.toString();dailyHours=e.dailyHours.toString();overtimeFactor=e.overtimeFactor.toString();notice="اطلاعات کارمند برای ویرایش بارگذاری شد."}){Text(tr("ویرایش"))}
+                        TextButton(onClick={editingEmployeeId=e.id;eName=e.name;ePhone=e.phone;eRole=e.role;eProject=activeProject;payType=e.payType;basePay=if(e.basePay>0L)e.basePay.toString() else "";expectedDays=e.expectedDays.toString();dailyHours=e.dailyHours.toString();overtimeFactor=e.overtimeFactor.toString();showEmployeePayrollDetails=true;notice="اطلاعات کارمند برای ویرایش بارگذاری شد."}){Text(tr("ویرایش"))}
                         TextButton(onClick={val index=employees.indexOfFirst{it.id==e.id};if(index>=0){employees[index]=e.copy(active=!e.active);saveEmployees();notice=if(e.active)"کارمند غیرفعال شد؛ سوابق حفظ شدند." else "کارمند فعال شد."}}){Text(if(e.active)tr("غیرفعال‌سازی") else tr("فعال‌سازی"))}
                         TextButton(onClick={employees.remove(e);saveEmployees();if(editingEmployeeId==e.id)editingEmployeeId=null;notice="کارمند از فهرست فعال خارج شد؛ سوابق حفظ شدند."}){Text(tr("حذف از فهرست فعال"))}
                     }
