@@ -28,6 +28,13 @@ class SazehbanFormatTest {
         assertEquals(null, SazehbanFormat.parseRial("۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹"))
     }
 
+    @Test fun parsesPersianArabicAndGroupedDecimalMeasurementsStrictly() {
+        assertEquals(java.math.BigDecimal("12.5"), SazehbanFormat.parseDecimal("۱۲٫۵", 3))
+        assertEquals(java.math.BigDecimal("1234.5"), SazehbanFormat.parseDecimal("١٬٢٣٤.٥", 3))
+        assertEquals(null, SazehbanFormat.parseDecimal("۱۲,۳۴", 3))
+        assertEquals(null, SazehbanFormat.parseDecimal("12.1234", 3))
+    }
+
     @Test fun convertsLegacyTomanToRialWithoutPrecisionLoss() {
         assertEquals(123450L, SazehbanFormat.tomanToRialExact(12345L))
         assertEquals(0L, SazehbanFormat.tomanToRialExact(0L))
