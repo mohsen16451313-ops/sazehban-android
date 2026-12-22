@@ -168,6 +168,15 @@ data class FinanceExpenseEntity(
     val note: String,
     val receiptUri: String?,
     val approvalState: String = "SUBMITTED",
+    /** CASH, CARD_TO_CARD, BANK_TRANSFER, CHEQUE, CREDIT, INSTALLMENT, OTHER. */
+    @ColumnInfo(defaultValue = "'UNSPECIFIED'") val paymentMethod: String = "UNSPECIFIED",
+    /** Human-readable agreed payment terms, preserved with the expense record. */
+    @ColumnInfo(defaultValue = "''") val paymentTerms: String = "",
+    val dueDate: Long? = null,
+    val chequeNumber: String? = null,
+    val chequeDueDate: Long? = null,
+    @ColumnInfo(defaultValue = "0") val paidAmount: Long = 0L,
+    @ColumnInfo(defaultValue = "'UNPAID'") val paymentStatus: String = "UNPAID",
     val createdBy: String,
     val createdAt: Long,
     val updatedAt: Long

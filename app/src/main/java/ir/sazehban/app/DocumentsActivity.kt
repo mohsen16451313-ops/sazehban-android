@@ -95,7 +95,7 @@ class DocumentsActivity : ComponentActivity() {
         val project = intent.getStringExtra("project_name")?.takeIf { it.isNotBlank() }
             ?: getSharedPreferences("sazehban_data", Context.MODE_PRIVATE)
                 .getString("project_name", "پروژه نمونه") ?: "پروژه نمونه"
-        setContent { ProjectDocumentsScreen(project) }
+        setContent { SazehbanTheme { ProjectDocumentsScreen(project) } }
     }
 }
 
@@ -108,6 +108,7 @@ private fun ProjectDocumentsScreen(project: String) {
     }
     var category by remember { mutableStateOf("سایر") }
     var search by remember { mutableStateOf("") }
+    var appliedSearch by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var documentName by remember { mutableStateOf("") }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
@@ -190,8 +191,7 @@ private fun ProjectDocumentsScreen(project: String) {
         }
     }
 
-    MaterialTheme {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("مرکز اسناد پروژه", style = MaterialTheme.typography.headlineSmall)
             Text("پروژه فعال: $project", style = MaterialTheme.typography.titleMedium)
@@ -236,9 +236,13 @@ private fun ProjectDocumentsScreen(project: String) {
             OutlinedTextField(value = search, onValueChange = { search = it },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("جست‌وجو در نام، دسته و نوع فایل") })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { appliedSearch = search.trim() }, modifier = Modifier.weight(1f)) { Text("تأیید و اجرای جست‌وجو") }
+                OutlinedButton(onClick = { search = ""; appliedSearch = "" }) { Text("پاک‌کردن") }
+            }
             if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
             Text("تعداد اسناد: ${documents.size}", style = MaterialTheme.typography.titleMedium)
-            val filtered = documents.filter { SazehbanSearch.matchesAny(search, it.name, it.category, it.mimeType) }
+            val filtered = documents.filter { SazehbanSearch.matchesAny(appliedSearch, it.name, it.category, it.mimeType) }
             if (filtered.isEmpty()) Text("سندی مطابق جست‌وجو پیدا نشد.")
             filtered.forEach { doc ->
                 Card {
@@ -246,7 +250,7 @@ private fun ProjectDocumentsScreen(project: String) {
                         Text(doc.name, style = MaterialTheme.typography.titleSmall)
                         Text("دسته: ${doc.category}", style = MaterialTheme.typography.bodySmall)
                         Text("نوع: ${doc.mimeType}", style = MaterialTheme.typography.bodySmall)
-                        Text(SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale.getDefault()).format(Date(doc.addedAt)),
+                        Text(SazehbanFormat.formatEpochMillisJalaliDateTime(doc.addedAt),
                             style = MaterialTheme.typography.labelSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = {
@@ -270,5 +274,4 @@ private fun ProjectDocumentsScreen(project: String) {
                 }
             }
         }
-    }
 }

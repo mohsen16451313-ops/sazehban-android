@@ -43,8 +43,7 @@ class PlanMeasurementActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val project = intent.getStringExtra("project_name").orEmpty().ifBlank { "پروژه نمونه" }
         val language = SazehbanLanguage.load(this)
-        setContent {
-            MaterialTheme {
+        setContent { SazehbanTheme {
                 CompositionLocalProvider(
                     LocalSazehbanLanguage provides language,
                     androidx.compose.ui.platform.LocalLayoutDirection provides
@@ -59,6 +58,8 @@ class PlanMeasurementActivity : ComponentActivity() {
 @Composable
 private fun PlanMeasurementScreen(project: String) {
     val context = LocalContext.current
+    val planPointColor = MaterialTheme.colorScheme.primary
+    val planLineColor = MaterialTheme.colorScheme.tertiary
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var fileName by remember { mutableStateOf("") }
     var sourceType by remember { mutableStateOf("") }
@@ -117,21 +118,21 @@ private fun PlanMeasurementScreen(project: String) {
     val currentDistanceMeters = currentDistancePx?.let { px -> metersPerPixel?.let { px * it } }
 
     Column(
-        Modifier.fillMaxSize().background(Color(0xFFF3F6FA)).verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("اندازه‌گیری روی نقشه", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("پروژه: $project", color = Color(0xFF0E8178), fontWeight = FontWeight.SemiBold)
+        Text("پروژه: $project", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         Text("فایل PDF یا تصویر پلان را وارد کنید. در این نسخه صفحه اول PDF و اندازه‌گیری طول با مقیاس قابل تنظیم پشتیبانی می‌شود.")
         Button(onClick = { picker.launch(arrayOf("application/pdf", "image/*")) }, modifier = Modifier.fillMaxWidth()) {
             Text("انتخاب نقشه PDF یا تصویر")
         }
         if (bitmap != null) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("$fileName • $sourceType", fontWeight = FontWeight.SemiBold)
                     Canvas(
-                        Modifier.fillMaxWidth().height(360.dp).background(Color(0xFFE7ECF2), RoundedCornerShape(10.dp))
+                        Modifier.fillMaxWidth().height(360.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
                             .pointerInput(bitmap, firstPoint, secondPoint) {
                                 detectTapGestures { tap ->
                                     val bmp = bitmap ?: return@detectTapGestures
@@ -161,10 +162,10 @@ private fun PlanMeasurementScreen(project: String) {
                         val z = secondPoint
                         if (a != null) {
                             val p1 = Offset(ox + a.x * w, oy + a.y * h)
-                            drawCircle(Color(0xFF0E9C91), 8f, p1)
+                            drawCircle(planPointColor, 8f, p1)
                             if (z != null) {
                                 val p2 = Offset(ox + z.x * w, oy + z.y * h)
-                                drawLine(Color(0xFFD97706), p1, p2, 5f)
+                                drawLine(planLineColor, p1, p2, 5f)
                                 drawCircle(Color(0xFFD97706), 8f, p2)
                             }
                         }

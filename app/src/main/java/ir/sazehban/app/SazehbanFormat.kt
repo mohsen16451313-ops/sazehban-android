@@ -49,4 +49,58 @@ object SazehbanFormat {
   if(jdays<186){jm=1+jdays/31;jd=1+jdays%31}else{jm=7+(jdays-186)/30;jd=1+(jdays-186)%30}
   return "%04d/%02d/%02d".format(Locale.US,jy,jm,jd)
  }
+
+ /** Parse a Jalali date entered as yyyy/MM/dd (or yyyy-MM-dd) into epoch millis.
+  * Gregorian ISO dates (year >= 1600) remain accepted for legacy compatibility.
+  */
+ fun parseDateInputToEpochMillis(value: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long? {
+  val normalized = normalizeDigits(value).trim()
+  val match = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})$").matchEntire(normalized) ?: return null
+  val year = match.groupValues[1].toIntOrNull() ?: return null
+  val month = match.groupValues[2].toIntOrNull() ?: return null
+  val day = match.groupValues[3].toIntOrNull() ?: return null
+  val date = runCatching {
+   if (year in 979..1599) jalaliToGregorian(year, month, day)
+   else if (year >= 1600) LocalDate.of(year, month, day)
+   else return null
+  }.getOrNull() ?: return null
+  return date.atStartOfDay(zone).toInstant().toEpochMilli()
+ }
+
+ /** Convert a Jalali calendar date to Gregorian using the 33-year cycle,
+  * then round-trip through the canonical converter to reject invalid leap days.
+  */
+ fun jalaliToGregorian(year: Int, month: Int, day: Int): LocalDate {
+  require(year in 979..3177) { "سال شمسی خارج از محدوده پشتیبانی است." }
+  require(month in 1..12) { "ماه شمسی معتبر نیست." }
+  require(day in 1..31) { "روز شمسی معتبر نیست." }
+  val expectedNewYear = "%04d/01/01".format(Locale.US, year)
+  val gregorianYear = year + 621
+  val startOfJalaliYear = (18..25).asSequence()
+   .map { LocalDate.of(gregorianYear, 3, it) }
+   .firstOrNull { jalaliDate(it.year, it.monthValue, it.dayOfMonth) == expectedNewYear }
+   ?: throw IllegalArgumentException("ابتدای سال شمسی قابل محاسبه نیست.")
+  val offset = when (month) {
+   in 1..6 -> (month - 1) * 31 + day - 1
+   in 7..11 -> 186 + (month - 7) * 30 + day - 1
+   else -> 336 + day - 1
+  }
+  val gregorian = startOfJalaliYear.plusDays(offset.toLong())
+  val expected = "%04d/%02d/%02d".format(Locale.US, year, month, day)
+  require(jalaliDate(gregorian.year, gregorian.monthValue, gregorian.dayOfMonth) == expected) {
+   "تاریخ شمسی واقعی نیست یا روز پایانی سال کبیسه معتبر نیست."
+  }
+  return gregorian
+ }
+
+ fun formatEpochMillisJalali(epochMillis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+  val dateTime = java.time.Instant.ofEpochMilli(epochMillis).atZone(zone)
+  return jalaliDate(dateTime.year, dateTime.monthValue, dateTime.dayOfMonth)
+ }
+
+ fun formatEpochMillisJalaliDateTime(epochMillis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+  val dateTime = java.time.Instant.ofEpochMilli(epochMillis).atZone(zone)
+  return jalaliDateTime(dateTime.year, dateTime.monthValue, dateTime.dayOfMonth, dateTime.hour, dateTime.minute)
+ }
+
 }

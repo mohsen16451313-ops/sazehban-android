@@ -16,7 +16,10 @@
         android:supportsRtl="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/Theme.Sazehban">
+        <activity
+            android:name=".MediaStudioActivity"
+            android:exported="false" />
         <activity
             android:name=".AiAssistantActivity"
             android:exported="false" />
@@ -28,6 +31,9 @@
             android:exported="false" />
         <activity
             android:name=".ProjectPurchasesActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ProjectSalesActivity"
             android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -52,6 +58,9 @@
             android:exported="false" />
         <activity
             android:name=".PlanMeasurementActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ProjectWorkspaceActivity"
             android:exported="false" />
         <activity
             android:name=".MainActivity"

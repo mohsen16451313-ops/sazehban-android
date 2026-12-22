@@ -24,14 +24,31 @@ class AiProviderRuntime(adapters: List<AiProviderAdapter>) {
 
     suspend fun execute(request: AiTaskRequest, prompt: String): String {
         require(prompt.isNotBlank()) { "متن درخواست خالی است." }
-        val decision = AiProviderRouter.choose(request, adaptersById.values.map { it.descriptor })
-        val selected = when (decision) {
-            is AiRouteDecision.Allowed -> decision.provider
-            is AiRouteDecision.Rejected -> throw IllegalStateException(decision.reasons.joinToString("\n"))
+        val remaining = adaptersById.values.toMutableList()
+        val failures = mutableListOf<String>()
+        while (remaining.isNotEmpty()) {
+            val decision = AiProviderRouter.choose(request, remaining.map { it.descriptor })
+            val selected = when (decision) {
+                is AiRouteDecision.Allowed -> decision.provider
+                is AiRouteDecision.Rejected -> {
+                    val detail = (failures + decision.reasons).distinct().joinToString("\n")
+                    throw IllegalStateException(detail)
+                }
+            }
+            val adapter = remaining.firstOrNull { it.descriptor.id == selected.id }
+                ?: throw IllegalStateException("موتور انتخاب‌شده به اجراکننده متصل نیست.")
+            try {
+                val result = adapter.execute(prompt).trim()
+                check(result.isNotBlank()) { "موتور ${selected.displayName} پاسخ خالی برگرداند." }
+                return result
+            } catch (error: Exception) {
+                failures += "${selected.displayName}: ${error.message ?: "خطای نامشخص"}"
+                remaining.removeAll { it.descriptor.id == selected.id }
+            }
         }
-        val adapter = adaptersById[selected.id]
-            ?: throw IllegalStateException("موتور انتخاب‌شده به اجراکننده متصل نیست.")
-        return adapter.execute(prompt)
+        throw IllegalStateException(
+            failures.ifEmpty { listOf("هیچ موتور سازگاری برای این درخواست فعال نیست.") }.joinToString("\n")
+        )
     }
 }
 
@@ -44,7 +61,7 @@ class OpenAiCompatibleChatAdapter(
         displayName = "سرویس گفت‌وگوی سازگار با OpenAI",
         mode = AiExecutionMode.REMOTE,
         capabilities = setOf(AiCapability.CHAT),
-        estimatedCostMicros = 0L,
+        estimatedCostMicros = null,
         priority = 10
     )
 ) : AiProviderAdapter {

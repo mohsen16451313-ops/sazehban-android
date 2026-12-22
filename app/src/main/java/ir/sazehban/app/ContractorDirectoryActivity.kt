@@ -30,6 +30,7 @@ import ir.sazehban.app.data.FinanceContractDocumentEntity
 import ir.sazehban.app.data.FinancePaymentEntity
 import ir.sazehban.app.data.SazehbanDatabase
 import kotlinx.coroutines.launch
+import androidx.room.withTransaction
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -55,7 +56,7 @@ private data class DirectoryContractor(
 private data class ContractorReceipt(
     val id:String,val contractorId:String,val category:String,val amountRial:Long,
     val date:String,val note:String,val filePath:String,val fileName:String,val createdAt:Long,
-    val contractId:String?=null,val paymentId:String?=null
+    val contractId:String?=null,val paymentId:String?=null,val projectName:String=""
 )
 private fun directoryDigits(value:String)=value.map{c->when(c){
     in '۰'..'۹'->('0'.code+c.code-'۰'.code).toChar()
@@ -91,6 +92,8 @@ private fun directoryFinanceKey(base:String,project:String):String{
     return "${base}_project_${encoded}"
 }
 private fun directoryProjectKey(project:String)=MessageDigest.getInstance("SHA-256")
+    .digest(project.trim().lowercase(Locale.ROOT).toByteArray()).take(16).joinToString(""){"%02x".format(it)}
+private fun directoryLegacyProjectKey(project:String)=MessageDigest.getInstance("SHA-256")
     .digest(project.trim().lowercase(Locale.ROOT).toByteArray()).take(12).joinToString(""){"%02x".format(it)}
 private fun validIranianIban(value:String):Boolean{
     val iban=directoryDigits(value)
@@ -119,6 +122,8 @@ private fun validCardNumber(value:String):Boolean{
 private fun directoryMoney(value:String):Long? =
     AccountingNumber.parseMoneyMinor(value.replace("ریال", "").replace("RIAL", "", ignoreCase = true), AccountingCurrency.IRR)
         ?.takeIf { it > 0L }
+private fun directoryDateMillis(value:String):Long? =
+    SazehbanFormat.parseDateInputToEpochMillis(value)
 private fun directoryMoneyText(value:Long)=String.format(Locale.US,"%,d ریال",value)
 
 /** Convert stored timestamps to the Jalali calendar for user-facing financial reports. */
@@ -203,7 +208,7 @@ class ContractorDirectoryActivity:ComponentActivity(){
         val prefs=getSharedPreferences("sazehban_data",Context.MODE_PRIVATE)
         val project=intent.getStringExtra("project_name")?.takeIf{it.isNotBlank()}
             ?:prefs.getString("project_name","پروژه نمونه")?:"پروژه نمونه"
-        setContent{MaterialTheme{ContractorDirectoryScreen(this,project){finish()}}}
+        setContent { SazehbanTheme {ContractorDirectoryScreen(this,project){finish()}}}
     }
 }
 
@@ -215,8 +220,11 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     val scope=rememberCoroutineScope()
     val organizationId="local-default-organization"
     val key=remember(project){directoryProjectKey(project)}
+    val legacyKey=remember(project){directoryLegacyProjectKey(project)}
     val contractorsKey="contractor_directory_v1_"+key
     val receiptsKey="contractor_receipts_v1_"+key
+    val legacyContractorsKey="contractor_directory_v1_"+legacyKey
+    val legacyReceiptsKey="contractor_receipts_v1_"+legacyKey
     var contractors by remember{mutableStateOf<List<DirectoryContractor>>(emptyList())}
     var receipts by remember{mutableStateOf<List<ContractorReceipt>>(emptyList())}
     var message by remember{mutableStateOf("")}
@@ -324,7 +332,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             (0 until a.length()).map{val o=a.getJSONObject(it);ContractorReceipt(
                 o.optString("id"),o.optString("contractorId"),o.optString("category"),o.optLong("amountRial"),
                 o.optString("date"),o.optString("note"),o.optString("filePath"),o.optString("fileName"),o.optLong("createdAt"),
-                o.optString("contractId").takeIf{it.isNotBlank()},o.optString("paymentId").takeIf{it.isNotBlank()}
+                o.optString("contractId").takeIf{it.isNotBlank()},o.optString("paymentId").takeIf{it.isNotBlank()},o.optString("projectName",project)
             )}
         }.getOrDefault(emptyList())
     }
@@ -336,28 +344,53 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
         prefs.edit().putString(contractorsKey,a.toString()).apply();contractors=items
         items.forEach{item->scope.launch{runCatching{persistContractor(item)}.onFailure{message="ثبت در پایگاه حسابداری انجام نشد: ${it.message}"}}}
     }
-    fun saveReceipts(items:List<ContractorReceipt>){
-        val a=JSONArray();items.forEach{r->a.put(JSONObject().put("id",r.id).put("contractorId",r.contractorId)
+    suspend fun saveReceipts(items:List<ContractorReceipt>){
+        val array=JSONArray()
+        items.forEach{r->array.put(JSONObject().put("id",r.id).put("contractorId",r.contractorId)
             .put("category",r.category).put("amountRial",r.amountRial).put("date",r.date).put("note",r.note)
             .put("filePath",r.filePath).put("fileName",r.fileName).put("createdAt",r.createdAt)
-            .put("contractId",r.contractId).put("paymentId",r.paymentId))}
-        prefs.edit().putString(receiptsKey,a.toString()).apply();receipts=items
-        items.forEach{r->scope.launch{
-            runCatching{
-                if(database.finance().receiptById(organizationId,key,r.id)==null){
-                    val parsedDate=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(r.date)?.time}.getOrNull()?:r.createdAt
-                    database.finance().insertReceipt(FinanceContractorReceiptEntity(
+            .put("contractId",r.contractId).put("paymentId",r.paymentId).put("projectName",r.projectName.ifBlank{project}))}
+        val committed=prefs.edit().putString(receiptsKey,array.toString()).commit()
+        if(!committed) throw IllegalStateException("ذخیره فهرست فیش‌های پروژه در حافظه دستگاه ناموفق بود.")
+        receipts=items
+        database.withTransaction {
+            val dao=database.finance()
+            items.forEach{r->
+                if(dao.receiptById(organizationId,key,r.id)==null){
+                    val parsedDate=directoryDateMillis(r.date) ?: throw IllegalArgumentException("تاریخ فیش معتبر نیست.")
+                    dao.insertReceipt(FinanceContractorReceiptEntity(
                         id=r.id,organizationId=organizationId,projectId=key,contractorId=r.contractorId,
                         contractId=r.contractId,paymentId=r.paymentId,category=r.category,amountRial=r.amountRial,
                         receiptDate=parsedDate,description=r.note,attachmentPath=r.filePath,
                         attachmentName=r.fileName,reviewState="DRAFT_REVIEW",createdAt=r.createdAt
                     ))
                 }
-                refreshLinkedRecords(r.contractorId)
-            }.onFailure{message="فیش در دفتر محلی ثبت شد اما ثبت پایدار حسابداری ناموفق بود: ${it.message}"}
-        }}
+            }
+        }
+        items.lastOrNull()?.let{refreshLinkedRecords(it.contractorId)}
     }
     LaunchedEffect(key){
+        // Contractor/receipt records historically used a 12-byte project digest,
+        // while the rest of the app now uses the canonical 16-byte digest.
+        // Migrate both local JSON indexes and Room rows before loading this screen.
+        if(!prefs.contains(contractorsKey) && prefs.contains(legacyContractorsKey)) {
+            prefs.edit().putString(contractorsKey,prefs.getString(legacyContractorsKey,"[]") ?: "[]").apply()
+        }
+        if(!prefs.contains(receiptsKey) && prefs.contains(legacyReceiptsKey)) {
+            prefs.edit().putString(receiptsKey,prefs.getString(legacyReceiptsKey,"[]") ?: "[]").apply()
+        }
+        val legacyTables=listOf("finance_contractors","finance_contractor_bank_accounts",
+            "finance_contractor_receipts","finance_contracts","finance_contract_documents",
+            "finance_payments","finance_expenses","finance_approvals","audit_log")
+        runCatching {
+            database.withTransaction {
+                val sql=database.openHelper.writableDatabase
+                legacyTables.forEach { table ->
+                    sql.execSQL("UPDATE $table SET projectId = ? WHERE organizationId = ? AND projectId = ?",
+                        arrayOf(key,organizationId,legacyKey))
+                }
+            }
+        }.onFailure { message="انتقال سوابق قدیمی استادکاران به شناسه استاندارد پروژه انجام نشد: ${it.message}" }
         load()
         val dao=database.finance()
         // Import the existing local finance ledger once by stable legacy IDs. This preserves old contracts
@@ -446,10 +479,11 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var duplicate by remember{mutableStateOf<DirectoryContractor?>(null)}
     var pending by remember{mutableStateOf<DirectoryContractor?>(null)}
     var category by remember{mutableStateOf("دستمزد")};var amount by remember{mutableStateOf("")}
-    var date by remember{mutableStateOf(SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date()))}
+    var date by remember{mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis()))}
     var note by remember{mutableStateOf("")};var filePath by remember{mutableStateOf("")}
     var fileName by remember{mutableStateOf("")};var receiptFilter by remember{mutableStateOf("همه")}
     var receiptContractId by remember{mutableStateOf("")}
+    var savingReceipt by remember{mutableStateOf(false)}
 
     val contractPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri?->
         if(uri!=null){
@@ -508,7 +542,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     Scaffold(topBar={TopAppBar(title={Text("دفتر استادکاران پروژه")},navigationIcon={TextButton(onClick=onBack){Text("بازگشت")}})}){pad->
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
             item{Card{Column(Modifier.fillMaxWidth().padding(12.dp)){
-                Text("پروژه: "+project,style=MaterialTheme.typography.titleLarge)
+                Text("پروژه فعال و محل ذخیره تمام فیش‌ها و پرونده استادکاران: "+project,style=MaterialTheme.typography.titleLarge)
                 Text("ثبت و جست‌وجو در پروژه جاری یا همه پروژه‌های این سازمان انجام می‌شود.")
                 Text("شماره کامل بانکی ذخیره نمی‌شود؛ برای جست‌وجو، اثرانگشت HMAC مبتنی بر کلید Android Keystore و چهار رقم آخر نگهداری می‌شود.",style=MaterialTheme.typography.bodySmall)
             }}}
@@ -645,7 +679,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                         Text("ساخت پیش‌نویس قرارداد قابل ویرایش و چاپ",style=MaterialTheme.typography.titleSmall)
                         OutlinedTextField(draftEmployer,{draftEmployer=it},label={Text("نام کارفرما / طرف اول")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(draftScope,{draftScope=it},label={Text("شرح دقیق موضوع و محدوده کار")},modifier=Modifier.fillMaxWidth(),minLines=2)
-                        OutlinedTextField(draftStartDate,{draftStartDate=it},label={Text("تاریخ شروع YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(draftStartDate,{draftStartDate=it},label={Text("تاریخ شروع شمسی YYYY/MM/DD")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(draftEndDate,{draftEndDate=it},label={Text("تاریخ پایان / مدت اجرا")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(draftPaymentTerms,{draftPaymentTerms=it},label={Text("مراحل پرداخت، پیش‌پرداخت و صورت‌وضعیت")},modifier=Modifier.fillMaxWidth(),minLines=2)
                         OutlinedTextField(draftObligations,{draftObligations=it},label={Text("تعهدات کارفرما و پیمانکار")},modifier=Modifier.fillMaxWidth(),minLines=2)
@@ -818,15 +852,15 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                         if(paymentMethod=="CHEQUE"){
                             OutlinedTextField(chequeNumber,{chequeNumber=it},label={Text("شماره چک / شناسه صیادی")},modifier=Modifier.fillMaxWidth())
                             OutlinedTextField(paymentBankName,{paymentBankName=it},label={Text("نام بانک چک")},modifier=Modifier.fillMaxWidth())
-                            OutlinedTextField(chequeIssueDate,{chequeIssueDate=it},label={Text("تاریخ صدور چک YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
-                            OutlinedTextField(chequeDueDate,{chequeDueDate=it},label={Text("تاریخ سررسید چک YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(chequeIssueDate,{chequeIssueDate=it},label={Text("تاریخ صدور چک شمسی YYYY/MM/DD")},modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(chequeDueDate,{chequeDueDate=it},label={Text("تاریخ سررسید چک شمسی YYYY/MM/DD")},modifier=Modifier.fillMaxWidth())
                         }
                         OutlinedTextField(paymentNote,{paymentNote=it},label={Text("شرح پرداخت")},modifier=Modifier.fillMaxWidth())
                         Button(onClick={
                             val amountValue=directoryMoney(paymentAmount)
                             val chosenContract=linkedContracts.firstOrNull{it.id==paymentContractId}
-                            val issue=if(paymentMethod=="CHEQUE"&&chequeIssueDate.isNotBlank()) runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(chequeIssueDate)?.time}.getOrNull() else null
-                            val due=if(paymentMethod=="CHEQUE"&&chequeDueDate.isNotBlank()) runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(chequeDueDate)?.time}.getOrNull() else null
+                            val issue=if(paymentMethod=="CHEQUE"&&chequeIssueDate.isNotBlank()) runCatching{SazehbanFormat.parseDateInputToEpochMillis(chequeIssueDate)}.getOrNull() else null
+                            val due=if(paymentMethod=="CHEQUE"&&chequeDueDate.isNotBlank()) runCatching{SazehbanFormat.parseDateInputToEpochMillis(chequeDueDate)}.getOrNull() else null
                             val destinationDigits=directoryDigits(paymentDestinationIdentifier)
                             val sourceDigits=directoryDigits(paymentSourceIdentifier)
                             val destinationValid=when(paymentIdentifierType){
@@ -955,29 +989,40 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                             }
                         }
                         OutlinedTextField(amount,{amount=it},label={Text("مبلغ به ریال")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
-                        OutlinedTextField(date,{date=it},label={Text("تاریخ YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(date,{date=it},label={Text("تاریخ شمسی YYYY/MM/DD")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(note,{note=it},label={Text("شرح یا شماره پیگیری")},modifier=Modifier.fillMaxWidth())
                         OutlinedButton(onClick={picker.launch(arrayOf("image/*","application/pdf"))},modifier=Modifier.fillMaxWidth()){
                             Text(if(fileName.isBlank())"انتخاب عکس یا PDF فیش" else "فایل: "+fileName)
                         }
-                        Button(onClick={
+                        Button(enabled=!savingReceipt,onClick={
                             val n=directoryMoney(amount)
-                            if(n==null||date.isBlank()||filePath.isBlank())message="مبلغ، تاریخ و فایل فیش الزامی است."
+                            val receiptDate=directoryDateMillis(date)
+                            if(n==null)message="مبلغ فیش باید عدد معتبر و بیشتر از صفر باشد."
+                            else if(receiptDate==null)message="تاریخ فیش باید به شکل YYYY/MM/DD شمسی یا YYYY-MM-DD میلادی و یک تاریخ واقعی باشد."
+                            else if(filePath.isBlank()||fileName.isBlank())message="فایل فیش را انتخاب کنید."
                             else{
                                 val r=ContractorReceipt(UUID.randomUUID().toString(),c.id,category.trim().ifBlank{"سایر"},
-                                    n,date.trim(),note.trim(),filePath,fileName,System.currentTimeMillis(),
-                                    receiptContractId.takeIf{it.isNotBlank()},null)
-                                saveReceipts(receipts+r);message="فیش در پرونده همین استادکار و پروژه ذخیره شد؛ پیش‌نویس در انتظار بررسی است."
-                                amount="";note="";filePath="";fileName=""
+                                    n,SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(receiptDate)),note.trim(),filePath,fileName,System.currentTimeMillis(),
+                                    receiptContractId.takeIf{it.isNotBlank()},null,project)
+                                savingReceipt=true
+                                scope.launch{
+                                    runCatching{saveReceipts(receipts+r)}
+                                        .onSuccess{
+                                            message="فیش «${r.fileName}» برای استادکار «${c.name}» در پروژه «${r.projectName}» در دفتر استادکاران و پایگاه داده ثبت شد؛ وضعیت: پیش‌نویس."
+                                            amount="";note="";filePath="";fileName=""
+                                        }
+                                        .onFailure{message="فیش در فهرست محلی پروژه ذخیره شد، اما ثبت آن در دفتر حسابداری کامل نشد. با بازکردن دوباره همین پروژه، انتقال مجدد انجام می‌شود. علت: ${it.message ?: "خطای ذخیره‌سازی"}"}
+                                    savingReceipt=false
+                                }
                             }
-                        },modifier=Modifier.fillMaxWidth()){Text("ذخیره فیش در پروژه")}
+                        },modifier=Modifier.fillMaxWidth()){Text(if(savingReceipt)"در حال ذخیره فیش…" else "ذخیره فیش در پروژه")}
                         TextButton(onClick={selected=null}){Text("بستن")}
                     }}
                 }
                 val roomOwn=linkedReceipts.map{r->ContractorReceipt(
                     r.id,r.contractorId,r.category,r.amountRial,
                     SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(r.receiptDate)),
-                    r.description,r.attachmentPath,r.attachmentName,r.createdAt,r.contractId,r.paymentId
+                    r.description,r.attachmentPath,r.attachmentName,r.createdAt,r.contractId,r.paymentId,project
                 )}
                 val own=(receipts.filter{it.contractorId==c.id}+roomOwn).distinctBy{it.id}
                 item{
@@ -991,6 +1036,7 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                 items(own.filter{receiptFilter=="همه"||it.category.contains(receiptFilter)},key={it.id}){r->
                     Card{Column(Modifier.fillMaxWidth().padding(10.dp)){
                         Text(r.category+" — "+directoryMoneyText(r.amountRial))
+                        Text("پروژه: "+r.projectName.ifBlank{project})
                         Text(r.date+" • "+r.fileName)
                         r.contractId?.let{id->linkedContracts.firstOrNull{it.id==id}?.let{Text("قرارداد مرتبط: "+it.title)}}
                         if(r.note.isNotBlank())Text(r.note)
