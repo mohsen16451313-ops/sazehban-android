@@ -80,7 +80,7 @@ private fun legacyFinanceProjectId(project: String): String = MessageDigest.getI
 
 private data class FinContract(val id: Long, val name: String, val trade: String, val total: Long)
 private data class FinPayment(val id: Long, val contractorId: Long, val name: String, val amount: Long, val note: String, val date: String, val settled: Boolean = false)
-private data class FinExpense(val id: Long, val title: String, val amount: Long, val employee: String, val note: String, val status: String, val accountant: String, val manager: String, val date: String)
+private data class FinExpense(val id: Long, val title: String, val amount: Long, val employee: String, val note: String, val status: String, val accountant: String, val manager: String, val date: String, val paymentMethod: String = "UNSPECIFIED", val paymentTerms: String = "", val paidAmount: Long = 0L, val paymentStatus: String = "UNPAID", val dueDate: Long? = null, val chequeNumber: String? = null, val chequeDueDate: Long? = null)
 
 class FinanceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -322,7 +322,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 "REJECTED" -> "رد شده"
                 else -> "ثبت محلی تأییدنشده"
             }
-            FinExpense(item.createdAt, item.title, item.amount, item.employeeName, item.note, status, "", "", financeDateFromTimestamp(item.createdAt))
+            FinExpense(item.createdAt, item.title, item.amount, item.employeeName, item.note, status, "", "", financeDateFromTimestamp(item.createdAt), item.paymentMethod, item.paymentTerms, item.paidAmount, item.paymentStatus, item.dueDate, item.chequeNumber, item.chequeDueDate)
         })
     }
 
@@ -591,12 +591,13 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 Text(tr("روش پرداخت، مبلغ پرداخت‌شده و تعهد باقی‌مانده همراه هزینه در پرونده مالی پروژه ثبت می‌شوند؛ ثبت محلی به معنی تأیید نهایی نیست."),style=MaterialTheme.typography.bodySmall)
                 Button(onClick={
                     val amount=financeDigits(expenseAmount)
-                    val paid=financeDigits(expensePaidAmount) ?: 0L
+                    val paid=if(expensePaidAmount.isBlank()) 0L else financeDigits(expensePaidAmount)
                     val due=if(expenseDueDate.isNotBlank()) SazehbanFormat.parseDateInputToEpochMillis(expenseDueDate) else null
                     val chequeDue=if(expenseChequeDueDate.isNotBlank()) SazehbanFormat.parseDateInputToEpochMillis(expenseChequeDueDate) else null
                     val employee=employeeName.trim()
                     val title=expenseTitle.trim()
                     if(employee.isBlank()||title.isBlank()||amount==null||amount<=0) notice="نام، شرح و مبلغ معتبر و مثبت لازم است."
+                    else if(paid==null) notice="مبلغ پرداخت‌شده نامعتبر است؛ ورودی خالی فقط به‌معنای صفر است و مقدار نامعتبر پذیرفته نمی‌شود."
                     else if(paid<0L||paid>amount) notice="مبلغ پرداخت‌شده باید بین صفر و مبلغ کل هزینه باشد."
                     else if(expensePaymentMethod in setOf("CREDIT","INSTALLMENT") && due==null) notice="برای خرید نسیه یا اقساطی، تاریخ سررسید شمسی معتبر الزامی است."
                     else if(expensePaymentMethod=="CHEQUE" && (expenseChequeNumber.isBlank()||chequeDue==null)) notice="برای پرداخت چکی، شماره چک و تاریخ سررسید معتبر الزامی است."
@@ -617,7 +618,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                                     createdAt=now, updatedAt=now
                                 ))
                             }.onSuccess {
-                                expenses.add(FinExpense(id,title,amount,employee,expenseNote.trim(),"در انتظار حسابدار","","",financeDate()))
+                                expenses.add(FinExpense(id,title,amount,employee,expenseNote.trim(),"در انتظار حسابدار","","",financeDate(),expensePaymentMethod,expensePaymentTerms.trim(),paid,if(paid==amount) "PAID" else if(paid>0L) "PARTIALLY_PAID" else "UNPAID",due,expenseChequeNumber.trim().ifBlank { null },chequeDue))
                                 expenseTitle="";expenseAmount="";expenseNote="";expensePaymentTerms="";expenseDueDate="";expenseChequeNumber="";expenseChequeDueDate="";expensePaidAmount="0";expensePaymentMethod="CASH"
                                 notice="هزینه و شرایط پرداخت در پرونده مالی همین پروژه ثبت شد؛ هنوز به حسابدار سرور ارسال یا تأیید نشده است."
                             }.onFailure { notice="ثبت هزینه ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
@@ -635,7 +636,13 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 }
                 filteredExpenses.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text(e.title+" — "+financeMoney(e.amount)+" ریال",style=MaterialTheme.typography.titleSmall)
-                    Text(tr("ثبت‌کننده: ")+e.employee+" | "+financeDisplayDate(e.date));Text(tr("شرح: ")+e.note);Text(tr("وضعیت: ")+e.status)
+                    Text(tr("ثبت‌کننده: ")+e.employee+" | "+financeDisplayDate(e.date));Text(tr("شرح: ")+e.note)
+                    val methodLabel = when(e.paymentMethod) { "CASH" -> "نقدی"; "CARD_TO_CARD" -> "کارت‌به‌کارت"; "BANK_TRANSFER" -> "واریز بانکی"; "CHEQUE" -> "چکی"; "CREDIT" -> "نسیه"; "INSTALLMENT" -> "اقساطی"; else -> "تعیین‌نشده" }
+                    Text("روش پرداخت: $methodLabel | پرداخت‌شده: ${financeMoney(e.paidAmount)} ریال | مانده: ${financeMoney((e.amount-e.paidAmount).coerceAtLeast(0L))} ریال")
+                    if(e.paymentTerms.isNotBlank()) Text("شرایط: ${e.paymentTerms}")
+                    if(e.dueDate!=null) Text("سررسید: ${SazehbanFormat.formatJalaliDate(e.dueDate)}")
+                    if(!e.chequeNumber.isNullOrBlank()) Text("چک: ${e.chequeNumber} | سررسید: ${e.chequeDueDate?.let { SazehbanFormat.formatJalaliDate(it) } ?: "ثبت نشده"}")
+                    Text(tr("وضعیت: ")+e.status)
                     Text(tr("تأیید یا رد نهایی این درخواست فقط پس از احراز هویت حسابدار و مدیر در سرور امکان‌پذیر است."),style=MaterialTheme.typography.bodySmall)
                     TextButton(onClick={notice="حذف درخواست هزینه از رابط محلی غیرفعال است؛ سوابق باید با مجوز و ردپای ممیزی اصلاح شوند."},enabled=false){Text(tr("حذف قفل است"))}
                 }}}
