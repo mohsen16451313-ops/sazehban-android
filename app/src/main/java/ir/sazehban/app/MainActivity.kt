@@ -39,6 +39,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
+import androidx.room.withTransaction
+import ir.sazehban.app.data.SazehbanDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -157,11 +162,13 @@ class MainActivity : ComponentActivity() {
 private fun SazehbanApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE) }
+    val projectRenameScope = rememberCoroutineScope()
     migrateLegacyMainAmountsToRial(prefs)
     var language by remember { mutableStateOf(SazehbanLanguage.load(context)) }
     var project by remember { mutableStateOf(prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه") }
     var newProjectName by remember { mutableStateOf("") }
     var projectSearch by remember { mutableStateOf("") }
+    var projectSearchApplied by remember { mutableStateOf("") }
     var projectMessage by remember { mutableStateOf("") }
     var projectToRemove by remember { mutableStateOf<String?>(null) }
     val projects = remember {
@@ -192,46 +199,115 @@ private fun SazehbanApp() {
             "پروژه‌ای با این نام از قبل وجود دارد."
         }
         if (oldName == newName) return
-        val oldEncoded = android.util.Base64.encodeToString(oldName.toByteArray(Charsets.UTF_8),
-            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
-        val newEncoded = android.util.Base64.encodeToString(newName.toByteArray(Charsets.UTF_8),
-            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
-        val editor = prefs.edit()
-        prefs.all.keys.toList().forEach { key ->
-            val oldSuffix = "_project_$oldEncoded"
-            when {
-                key.endsWith(oldSuffix) -> {
-                    val newKey = key.removeSuffix(oldSuffix) + "_project_$newEncoded"
-                    if (!prefs.contains(newKey)) prefs.all[key]?.let { value ->
-                        when (value) {
-                            is String -> editor.putString(newKey, value)
-                            is Int -> editor.putInt(newKey, value)
-                            is Long -> editor.putLong(newKey, value)
-                            is Boolean -> editor.putBoolean(newKey, value)
-                            is Float -> editor.putFloat(newKey, value)
-                            is Set<*> -> editor.putStringSet(newKey, value.filterIsInstance<String>().toSet())
+
+        // Room ledgers use a deterministic project key derived from the name.
+        // Move every scoped row before changing the visible project name, otherwise
+        // a rename makes existing finance/purchase records appear to disappear.
+        projectRenameScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val oldProjectId = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(oldName.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                        .take(16).joinToString("") { "%02x".format(it) }
+                    val newProjectId = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(newName.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                        .take(16).joinToString("") { "%02x".format(it) }
+                    // Older finance builds used a 12-byte digest; include it so a
+                    // rename cannot strand rows that have not yet passed the legacy migration.
+                    val oldLegacyFinanceProjectId = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(oldName.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                        .take(12).joinToString("") { "%02x".format(it) }
+                    val organizationId = "local-default-organization"
+                    val tables = listOf(
+                        "finance_contractors", "finance_contractor_bank_accounts",
+                        "finance_contractor_receipts", "finance_contracts",
+                        "finance_contract_documents", "finance_payments", "finance_expenses",
+                        "finance_approvals", "audit_log", "project_sections",
+                        "purchase_vendors", "purchase_invoices", "purchase_invoice_lines",
+                        "purchase_payment_schedules", "purchase_payments", "sync_outbox"
+                    )
+                    val database = SazehbanDatabase.get(context)
+                    database.withTransaction {
+                        val sql = database.openHelper.writableDatabase
+                        val targetProjectAlreadyRegistered = sql.query(
+                            "SELECT 1 FROM local_projects WHERE organizationId = ? AND (id = ? OR name = ?) LIMIT 1",
+                            arrayOf(organizationId, newProjectId, newName)
+                        ).use { it.moveToFirst() }
+                        check(!targetProjectAlreadyRegistered) {
+                            "پروژه‌ای با شناسه یا نام مقصد در پایگاه داده وجود دارد؛ برای جلوگیری از ادغام اطلاعات، تغییر نام متوقف شد."
+                        }
+                        // Never merge records into a previously used project key by accident.
+                        val targetHasRows = tables.any { table ->
+                            sql.query(
+                                "SELECT 1 FROM $table WHERE organizationId = ? AND projectId = ? LIMIT 1",
+                                arrayOf(organizationId, newProjectId)
+                            ).use { it.moveToFirst() }
+                        }
+                        check(!targetHasRows) {
+                            "برای نام جدید، اطلاعات پروژه‌ای قبلی وجود دارد. برای جلوگیری از ادغام ناخواسته، ابتدا باید آن اطلاعات بررسی شود."
+                        }
+                        listOf(oldProjectId, oldLegacyFinanceProjectId).distinct()
+                            .filter { it != newProjectId }
+                            .forEach { sourceProjectId ->
+                                tables.forEach { table ->
+                                    sql.execSQL(
+                                        "UPDATE $table SET projectId = ? WHERE organizationId = ? AND projectId = ?",
+                                        arrayOf(newProjectId, organizationId, sourceProjectId)
+                                    )
+                                }
+                            }
+                        sql.execSQL(
+                            "UPDATE local_projects SET name = ?, updatedAt = ? WHERE id = ? AND organizationId = ?",
+                            arrayOf(newName, System.currentTimeMillis(), oldProjectId, organizationId)
+                        )
+                    }
+                }
+
+                val oldEncoded = android.util.Base64.encodeToString(oldName.toByteArray(Charsets.UTF_8),
+                    android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+                val newEncoded = android.util.Base64.encodeToString(newName.toByteArray(Charsets.UTF_8),
+                    android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+                val editor = prefs.edit()
+                prefs.all.keys.toList().forEach { key ->
+                    val oldSuffix = "_project_$oldEncoded"
+                    when {
+                        key.endsWith(oldSuffix) -> {
+                            val newKey = key.removeSuffix(oldSuffix) + "_project_$newEncoded"
+                            if (!prefs.contains(newKey)) prefs.all[key]?.let { value ->
+                                when (value) {
+                                    is String -> editor.putString(newKey, value)
+                                    is Int -> editor.putInt(newKey, value)
+                                    is Long -> editor.putLong(newKey, value)
+                                    is Boolean -> editor.putBoolean(newKey, value)
+                                    is Float -> editor.putFloat(newKey, value)
+                                    is Set<*> -> editor.putStringSet(newKey, value.filterIsInstance<String>().toSet())
+                                }
+                            }
+                            editor.remove(key)
+                        }
+                        key == "project_documents_$oldEncoded" -> {
+                            val newKey = "project_documents_$newEncoded"
+                            if (!prefs.contains(newKey)) prefs.getString(key, null)?.let { editor.putString(newKey, it) }
+                            editor.remove(key)
                         }
                     }
-                    editor.remove(key)
                 }
-                key == "project_documents_$oldEncoded" -> {
-                    val newKey = "project_documents_$newEncoded"
-                    if (!prefs.contains(newKey)) prefs.getString(key, null)?.let { editor.putString(newKey, it) }
-                    editor.remove(key)
-                }
+                val index = projects.indexOf(oldName)
+                if (index >= 0) projects[index] = newName else projects.add(newName)
+                project = newName
+                editor.putString("projects_list", JSONArray(projects).toString())
+                    .putString("project_name", newName).apply()
+                projectMessage = "نام پروژه تغییر کرد و اطلاعات مالی و خرید در پایگاه داده نیز به نام جدید منتقل شد."
+            } catch (e: Exception) {
+                projectMessage = e.message ?: "تغییر نام انجام نشد؛ اطلاعات قبلی دست‌نخورده باقی ماند."
             }
         }
-        val index = projects.indexOf(oldName)
-        if (index >= 0) projects[index] = newName else projects.add(newName)
-        project = newName
-        editor.putString("projects_list", JSONArray(projects).toString())
-            .putString("project_name", newName).apply()
-        projectMessage = "نام پروژه تغییر کرد؛ اطلاعات ذخیره‌شده پروژه به نام جدید منتقل شد."
     }
     var title by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var expenseRecorder by remember { mutableStateOf("") }
     var expenseSearch by remember { mutableStateOf("") }
+    var expenseSearchApplied by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var contractDraft by remember { mutableStateOf(ContractorContract()) }
@@ -559,7 +635,11 @@ private fun SazehbanApp() {
                                     Divider()
                                     Text(tr("فهرست پروژه‌های ذخیره‌شده (${projects.size})"), fontWeight = FontWeight.Bold, color = Ink)
                                     OutlinedTextField(projectSearch,{projectSearch=it},label={Text(tr("جست‌وجوی نام پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
-                                    projects.filter { SazehbanSearch.matches(it, projectSearch) }.forEach { savedProject ->
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
+                                        Button(onClick={projectSearchApplied=projectSearch.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
+                                        OutlinedButton(onClick={projectSearch="";projectSearchApplied=""}){Text(tr("پاک‌کردن"))}
+                                    }
+                                    projects.filter { SazehbanSearch.matches(it, projectSearchApplied) }.forEach { savedProject ->
                                         Card(colors = CardDefaults.cardColors(containerColor = if (savedProject == project) Color(0xFFE8F5F3) else Canvas),
                                             shape = RoundedCornerShape(14.dp)) {
                                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -777,8 +857,12 @@ private fun SazehbanApp() {
                     }
                     item {
                         OutlinedTextField(expenseSearch,{expenseSearch=it},label={Text(tr("جست‌وجوی هزینه با شرح، نام ثبت‌کننده، مبلغ یا پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
+                            Button(onClick={expenseSearchApplied=expenseSearch.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
+                            OutlinedButton(onClick={expenseSearch="";expenseSearchApplied=""}){Text(tr("پاک‌کردن"))}
+                        }
                     }
-                    val visibleExpenses = expenses.filter { SazehbanSearch.matchesAny(expenseSearch,it.title,it.amount.toString(),it.project,it.recordedBy) }
+                    val visibleExpenses = expenses.filter { SazehbanSearch.matchesAny(expenseSearchApplied,it.title,it.amount.toString(),it.project,it.recordedBy) }
                     if (visibleExpenses.isEmpty()) {
                         item {
                             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
@@ -831,12 +915,8 @@ private fun SazehbanApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        try {
-                            renameActiveProject(renameProjectName)
-                            showRenameProjectDialog = false
-                        } catch (e: Exception) {
-                            projectMessage = e.message ?: "تغییر نام انجام نشد."
-                        }
+                        renameActiveProject(renameProjectName)
+                        showRenameProjectDialog = false
                     }) { Text(tr("ذخیره تغییرات")) }
                 },
                 dismissButton = {

@@ -118,6 +118,7 @@ private fun BuildingEstimatorScreen(projectName:String){
     var structure by remember{mutableStateOf(prefs.getString(scopedKey("est_structure"),"بتنی")?:"بتنی")}
     var notice by remember{mutableStateOf("")}
     var estimateSearch by remember{mutableStateOf("")}
+    var appliedEstimateSearch by remember{mutableStateOf("")}
     var priceFeedUrl by remember{mutableStateOf(prefs.getString(scopedKey("est_price_feed_url"), "") ?: "")}
     var priceUpdatedAt by remember{mutableStateOf(prefs.getString(scopedKey("est_price_updated_at"), "") ?: "")}
     var priceSource by remember{mutableStateOf(prefs.getString(scopedKey("est_price_source"), "ورود دستی") ?: "ورود دستی")}
@@ -147,13 +148,29 @@ private fun BuildingEstimatorScreen(projectName:String){
             .getOrDefault(Long.MAX_VALUE)
     }
     val overall=stages.mapIndexed{i,s->(progress[s]?:0f)*weights[i]}.sum()/100f
-    fun save(){
+    fun save():Boolean {
+        val landValue=SazehbanFormat.parseDecimal(land,6)?.toDouble()
+        val occupancyValue=SazehbanFormat.parseDecimal(occupancy,6)?.toDouble()
+        val floorValue=SazehbanFormat.parseRial(floors)
+        val basementValue=SazehbanFormat.parseRial(basement)
+        val heightValue=SazehbanFormat.parseDecimal(height,6)?.toDouble()
+        val wasteValue=SazehbanFormat.parseDecimal(waste,6)?.toDouble()
+        val factorsValid=factors.values.all{raw->SazehbanFormat.parseDecimal(raw,6)?.toDouble()?.let{it.isFinite()&&it>=0.0&&it<=1_000_000.0}==true}
+        val pricesValid=prices.values.all{raw->SazehbanFormat.parseRial(raw)?.let{it>=0L}==true}
+        val valid=project.isNotBlank()&&landValue!=null&&landValue.isFinite()&&landValue>0.0&&landValue<=1_000_000_000.0&&
+            occupancyValue!=null&&occupancyValue.isFinite()&&occupancyValue in 0.0..100.0&&
+            floorValue!=null&&floorValue in 1L..200L&&basementValue!=null&&basementValue in 0L..50L&&
+            heightValue!=null&&heightValue.isFinite()&&heightValue>0.0&&heightValue<=100.0&&
+            wasteValue!=null&&wasteValue.isFinite()&&wasteValue in 0.0..50.0&&factorsValid&&pricesValid
+        if(!valid){notice="ذخیره انجام نشد: مساحت، درصدها، تعداد طبقات، ارتفاع، ضرایب و قیمت‌ها باید عدد معتبر و در محدوده مجاز باشند. ورودی نامعتبر به صفر تبدیل نمی‌شود.";return false}
         val e=prefs.edit().putString(scopedKey("est_project"),project).putString(scopedKey("est_city"),selectedCity).putString(scopedKey("est_land"),land).putString(scopedKey("est_occ"),occupancy).putString(scopedKey("est_floors"),floors).putString(scopedKey("est_basement"),basement).putString(scopedKey("est_waste"),waste).putString(scopedKey("est_height"),height).putString(scopedKey("est_structure"),structure)
         factors.forEach{(k,v)->e.putString(scopedKey("est_factor_"+k),v)};prices.forEach{(k,v)->e.putString(scopedKey("est_price_"+selectedCity+"_"+k),v)}
         manualOverrides.forEach{(k,v)->e.putBoolean(scopedKey("est_manual_"+k),v)}
         e.putString(scopedKey("est_price_feed_url"),priceFeedUrl).putString(scopedKey("est_price_updated_at"),priceUpdatedAt).putString(scopedKey("est_price_source"),priceSource)
         stages.forEachIndexed{i,s->e.putFloat(scopedKey("est_progress_"+i),progress[s]?:0f)}
-        e.apply()
+        val committed=e.commit()
+        if(!committed)notice="ذخیره مشخصات پروژه در حافظه دستگاه ناموفق بود."
+        return committed
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
         Text(tr("متره، برآورد مصالح و پیشرفت پروژه"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
@@ -163,11 +180,11 @@ private fun BuildingEstimatorScreen(projectName:String){
         Box {
             OutlinedButton(onClick={cityMenu=true},modifier=Modifier.fillMaxWidth()) { Text(tr("شهر مبنای قیمت: ")+selectedCity) }
             DropdownMenu(expanded=cityMenu,onDismissRequest={cityMenu=false}) {
-                estimateCities.forEach { city -> DropdownMenuItem(text={Text(tr(city))},onClick={save();selectedCity=city;cityMenu=false}) }
+                estimateCities.forEach { city -> DropdownMenuItem(text={Text(tr(city))},onClick={if(save()){selectedCity=city;cityMenu=false}}) }
             }
         }
         OutlinedTextField(newCity,{newCity=it},label={Text(tr("افزودن شهر دیگر"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
-        OutlinedButton(onClick={if(newCity.trim().isNotEmpty()){save();selectedCity=newCity.trim();newCity="";cityMenu=false}},modifier=Modifier.fillMaxWidth()) { Text(tr("استفاده از شهر جدید")) }
+        OutlinedButton(onClick={if(newCity.trim().isNotEmpty()&&save()){selectedCity=newCity.trim();newCity="";cityMenu=false}},modifier=Modifier.fillMaxWidth()) { Text(tr("استفاده از شهر جدید")) }
         Text(tr("قیمت‌ها و دستمزدهای واردشده برای هر شهر جداگانه ذخیره می‌شوند."),style=MaterialTheme.typography.bodySmall)
         Text(tr("مشخصات زمین و ساختمان"),fontWeight=FontWeight.Bold)
         OutlinedTextField(land,{land=SazehbanFormat.normalizeNumericInput(it)},label={Text(tr("مساحت زمین (مترمربع)"))},modifier=Modifier.fillMaxWidth())
@@ -185,10 +202,14 @@ private fun BuildingEstimatorScreen(projectName:String){
             Text(tr("مجموع زیربنا: ")+String.format(Locale.US,"%.2f",total)+" مترمربع",fontWeight=FontWeight.Bold)
             Text(tr("ارتفاع تقریبی روی زمین: ")+String.format(Locale.US,"%.2f",n(height)*floorN)+" متر")
         }}
-        Button(onClick={save();notice="مشخصات پروژه ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره مشخصات"))}
+        Button(onClick={if(save())notice="مشخصات پروژه «$project» ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره مشخصات"))}
         Divider()
         Text(tr("متره مصالح و قیمت"),fontWeight=FontWeight.Bold)
         OutlinedTextField(estimateSearch,{estimateSearch=it},label={Text(tr("جست‌وجوی مصالح، واحد، شرح یا کد قلم"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()){
+            Button(onClick={appliedEstimateSearch=estimateSearch.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
+            OutlinedButton(onClick={estimateSearch="";appliedEstimateSearch=""}){Text(tr("پاک‌کردن"))}
+        }
         Text(tr("تمام مبالغ به ریال هستند. قیمت خودکار از نشانی منبع JSON دریافت می‌شود؛ قیمت دستی هر قلم اولویت دارد و با به‌روزرسانی خودکار بازنویسی نمی‌شود."),style=MaterialTheme.typography.bodySmall)
         OutlinedTextField(priceFeedUrl,{priceFeedUrl=it},label={Text(tr("نشانی منبع قیمت JSON"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
         Text(tr("قالب منبع: {\"city\":\"شیراز\",\"currency\":\"IRR\",\"updatedAt\":\"2026-12-21T10:00:00Z\",\"prices\":{\"concrete\":45000000,\"rebar\":420000}}"),style=MaterialTheme.typography.bodySmall)
@@ -218,7 +239,7 @@ private fun BuildingEstimatorScreen(projectName:String){
                 } catch(e:Exception){notice="به‌روزرسانی انجام نشد: ${e.message ?: "خطای نامشخص"}"}
             }
         },modifier=Modifier.fillMaxWidth()){Text(tr("به‌روزرسانی خودکار قیمت‌ها")) }
-        lines.filter{(item,qty,price)->SazehbanSearch.matchesAny(estimateSearch,item.title,item.note,item.unit,item.key,qty.toString(),price.toString())}.forEach{(item,qty,price)->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        lines.filter{(item,qty,price)->SazehbanSearch.matchesAny(appliedEstimateSearch,item.title,item.note,item.unit,item.key,qty.toString(),price.toString())}.forEach{(item,qty,price)->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Text(tr(item.title),fontWeight=FontWeight.Bold);Text(tr(item.note),style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(factors[item.key]?:item.factor.toString(),{factors[item.key]=SazehbanFormat.normalizeNumericInput(it)},label={Text(tr("ضریب مصرف به ازای هر مترمربع"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
             OutlinedTextField(prices[item.key]?:"0",{prices[item.key]=SazehbanFormat.normalizeNumericInput(it);manualOverrides[item.key]=true},label={Text(tr("قیمت واحد (")+item.unit+") به ریال")},modifier=Modifier.fillMaxWidth(),singleLine=true)
@@ -228,7 +249,7 @@ private fun BuildingEstimatorScreen(projectName:String){
             Text(tr("هزینه: ")+String.format(Locale.US,"%,d",runCatching { BigDecimal.valueOf(qty).multiply(BigDecimal.valueOf(price)).setScale(0,RoundingMode.HALF_UP).longValueExact() }.getOrDefault(Long.MAX_VALUE))+" ریال",fontWeight=FontWeight.SemiBold)
         }}}
         Card{Column(Modifier.padding(12.dp)){Text(tr("جمع اقلام قیمت‌گذاری‌شده"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%,d",sum)+" ریال",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary);Text(tr("اقلام با قیمت صفر در جمع وارد نمی‌شوند."),style=MaterialTheme.typography.bodySmall)}}
-        Button(onClick={save();notice="ضرایب و قیمت‌های واردشده ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره ضرایب و قیمت‌ها"))}
+        Button(onClick={if(save())notice="ضرایب و قیمت‌های پروژه «$project» ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره ضرایب و قیمت‌ها"))}
         Divider()
         Text(tr("گزارش پیشرفت فیزیکی"),fontWeight=FontWeight.Bold)
         Text(tr("درصد هر مرحله را مطابق کار واقعی کارگاه تعیین کن؛ وزن مراحل مجموعاً ۱۰۰ درصد است."),style=MaterialTheme.typography.bodySmall)

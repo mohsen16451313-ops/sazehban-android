@@ -181,7 +181,11 @@ private fun AiAssistantScreen(projectName: String) {
                 OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("آدرس پایه API (HTTPS)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("نام مدل") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("کلید API (فقط در همین دستگاه)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Text("کلید با Android Keystore رمزگذاری می‌شود و در مخزن کد ذخیره نمی‌شود. اتصال آنلاین به کلید معتبر و اینترنت نیاز دارد.", style = MaterialTheme.typography.bodySmall)
+                Text("این نسخه هنوز موتور آفلاین نصب‌شده ندارد. برای پاسخ واقعی آنلاین باید کلید API معتبرِ ارائه‌دهنده را در همین دستگاه وارد کنید؛ اشتراک ChatGPT به‌تنهایی کلید API ایجاد نمی‌کند. کلید با Android Keystore رمزگذاری می‌شود و در مخزن کد ذخیره نمی‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = remoteAiConsent, onCheckedChange = { remoteAiConsent = it })
+                    Text("اجازه می‌دهم متن آزمون و پرسش‌ها به سرویس بیرونی ارسال شود.")
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(enabled = !busy, onClick = { runRequest("فقط بنویس: اتصال هوش مصنوعی سازه‌بان برقرار است.") }, modifier = Modifier.weight(1f)) {
                         Text(if (busy) "در حال اتصال…" else "ذخیره و آزمون اتصال")
@@ -205,10 +209,6 @@ private fun AiAssistantScreen(projectName: String) {
                     Text("ارسال خلاصه اطلاعات پروژه به هوش مصنوعی")
                 }
                 Text("با فعال‌سازی، خلاصه هزینه‌ها، شمار کارکنان و تعداد قراردادهای همین پروژه به سرویس بیرونی ارسال می‌شود؛ شماره تماس و اطلاعات هویتی ارسال نمی‌شود.", style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = remoteAiConsent, onCheckedChange = { remoteAiConsent = it })
-                    Text("رضایت دارم متن درخواست به سرویس هوش مصنوعی بیرونی ارسال شود.")
-                }
                 if (includeProjectContext) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Checkbox(checked = approveSensitiveContext, onCheckedChange = { approveSensitiveContext = it })
@@ -238,8 +238,8 @@ private fun AiAssistantScreen(projectName: String) {
                 }
             }
         }
-        Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
-        Text("محدودیت فعلی: این نسخه گفت‌وگوی آنلاین را متصل می‌کند؛ هنوز اسناد مالی، فایل‌ها و نقشه‌های پروژه را خودکار به مدل نمی‌فرستد. اتصال داده‌های حساس باید با مجوز و کنترل دسترسی تکمیل شود.", style = MaterialTheme.typography.bodySmall)
+        Text(status, color = if(status.contains("ناموفق") || status.contains("نیست") || status.contains("لازم") || status.contains("معتبر")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+        Text("وضعیت قابلیت‌ها: گفت‌وگوی آنلاین فقط پس از تنظیم کلید API و تأیید ارسال فعال است؛ مدل محلی آفلاین، جست‌وجوی اسناد و اتصال خودکار فایل‌ها هنوز در این نسخه پیاده‌سازی نشده‌اند.", style = MaterialTheme.typography.bodySmall)
     }
 }
 

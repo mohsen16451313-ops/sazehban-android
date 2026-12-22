@@ -174,6 +174,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     var usdPaid by remember { mutableStateOf(0L) }
     var usdDue by remember { mutableStateOf(0L) }
     var query by remember { mutableStateOf("") }
+    var appliedQuery by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<PurchaseInvoiceEntity?>(null) }
     var pendingVoid by remember { mutableStateOf<PurchaseInvoiceEntity?>(null) }
     var voidReason by remember { mutableStateOf("") }
@@ -301,8 +302,10 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     val subtotal = parsedLines.sumOf { (_, qty, price) ->
         runCatching { java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact() }.getOrDefault(0L)
     }
-    val discountMinor = purchaseMinor(discount, currency) ?: 0L
-    val taxMinor = purchaseMinor(tax, currency) ?: 0L
+    val parsedDiscountMinor = purchaseMinor(discount, currency)
+    val parsedTaxMinor = purchaseMinor(tax, currency)
+    val discountMinor = parsedDiscountMinor ?: 0L
+    val taxMinor = parsedTaxMinor ?: 0L
     val total = (subtotal - discountMinor + taxMinor).coerceAtLeast(0L)
     val vendorGroups = remember(invoices) { invoices.filter { it.status != "SUBMITTED" }.groupBy { it.vendorNameSnapshot to it.currency } }
 
@@ -428,7 +431,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     val installmentTotal = installmentAmounts.filterNotNull().sum()
                     if (employeeName.isBlank() || vendor.isBlank() || invoiceNo.isBlank() || lineDrafts.isEmpty() || parsedLines.any { it.first.description.isBlank() || it.second <= 0L || it.third <= 0L } || issue == null ||
                         (dueDate.isNotBlank() && due == null) || installmentDrafts.isEmpty() || installmentAmounts.any { it == null || it <= 0L } || installmentDates.any { it == null } || installmentTotal != total ||
-                        discountMinor > subtotal + taxMinor || paid == null || paid > total || (paid > 0L && paidAt == null)
+                        parsedDiscountMinor == null || parsedTaxMinor == null || discountMinor > subtotal + taxMinor || paid == null || paid > total || (paid > 0L && paidAt == null)
                     ) {
                         message = tr("فیلدهای ضروری، مبلغ یا تاریخ را بررسی کن.", "تحقق من الحقول المطلوبة والمبلغ والتاريخ.", "Check required fields, amount and dates.")
                     } else {
@@ -502,6 +505,10 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 Divider()
                 Text(tr("فاکتورهای پروژه", "فواتير المشروع", "Project invoices"), style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(query, { query = it }, label = { Text(tr("جستجوی فروشگاه یا شماره فاکتور", "ابحث عن متجر أو رقم فاتورة", "Search supplier or invoice number")) }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = { appliedQuery = query.trim() }, modifier = Modifier.weight(1f)) { Text(tr("تأیید و اجرای جست‌وجو", "تأكيد البحث", "Apply search")) }
+                    OutlinedButton(onClick = { query = ""; appliedQuery = "" }) { Text(tr("پاک‌کردن", "مسح", "Clear")) }
+                }
                 if (vendorGroups.isNotEmpty()) {
                     Text(tr("حساب تجمیعی فروشگاه‌ها", "الحساب المجمع للمتاجر", "Supplier account summaries"), style = MaterialTheme.typography.titleSmall)
                     vendorGroups.forEach { (key, records) ->
@@ -515,7 +522,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     }
                 }
             }
-            items(invoices.filter { SazehbanSearch.matchesAny(query, it.vendorNameSnapshot, it.invoiceNumber, it.createdBy, it.notes, it.paymentTerms, it.totalMinor.toString(), it.issueDate.toString(), it.dueDate?.toString().orEmpty()) }) { inv ->
+            items(invoices.filter { SazehbanSearch.matchesAny(appliedQuery, it.vendorNameSnapshot, it.invoiceNumber, it.createdBy, it.notes, it.paymentTerms, it.totalMinor.toString(), it.issueDate.toString(), it.dueDate?.toString().orEmpty()) }) { inv ->
                 Card {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
                         Text(inv.vendorNameSnapshot, style = MaterialTheme.typography.titleMedium)
