@@ -36,6 +36,7 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private fun financeKey(base: String, project: String): String {
     val encoded = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8),
@@ -58,6 +59,8 @@ private fun financeFormatInput(input: String): String {
     return normalized
 }
 private fun financeDate() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+private fun financeDateFromTimestamp(value: Long): String =
+    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(value))
 /** Persist the stable Gregorian timestamp format for migrations; show dates in Jalali in the UI. */
 private fun financeDisplayDate(value: String): String {
     val parsed = runCatching {
@@ -114,6 +117,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     val roomProjectId = remember(project) { financeProjectId(project) }
     val oldRoomProjectId = remember(project) { legacyFinanceProjectId(project) }
     val appLanguage = remember { SazehbanLanguage.load(context) }
+    val financeScope = rememberCoroutineScope()
     val speechLocale = when (appLanguage) {
         SazehbanLanguage.PERSIAN -> "fa-IR"
         SazehbanLanguage.ARABIC -> "ar-SA"
@@ -185,7 +189,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
         }
     }
 
-    LaunchedEffect(roomProjectId, contracts.size, payments.size, expenses.size) {
+    LaunchedEffect(roomProjectId) {
         // Migrate old finance rows from the 12-byte project key to the shared
         // 16-byte project key used by purchasing. This keeps both ledgers visible
         // under exactly the same selected project without discarding old records.
@@ -295,6 +299,37 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             prefs.edit().putBoolean(legacyImportKey, true).commit()
         }
 
+        // Room is the source of truth for the screen after legacy import.
+        val dao = database.finance()
+        val roomContracts = dao.contracts(organizationId, roomProjectId)
+        val roomContractors = dao.contractors(organizationId, roomProjectId).associateBy { it.id }
+        val roomPayments = dao.paymentsForProject(organizationId, roomProjectId)
+        val roomExpenses = dao.expenses(organizationId, roomProjectId)
+        contracts.clear()
+        contracts.addAll(roomContracts.mapNotNull { item ->
+            val legacyId = item.id.substringAfterLast('-', "").toLongOrNull()
+            val contractor = roomContractors[item.contractorId]
+            val id = legacyId ?: item.createdAt
+            if (contractor == null) null else FinContract(id, contractor.name, item.title, item.totalAmount)
+        })
+        payments.clear()
+        payments.addAll(roomPayments.mapNotNull { item ->
+            val contract = roomContracts.firstOrNull { it.id == item.contractId } ?: return@mapNotNull null
+            val contractor = roomContractors[item.contractorId] ?: return@mapNotNull null
+            val contractNumericId = contract.id.substringAfterLast('-', "").toLongOrNull() ?: contract.createdAt
+            FinPayment(item.createdAt, contractNumericId, contractor.name, item.amount, item.note, financeDateFromTimestamp(item.createdAt))
+        })
+        expenses.clear()
+        expenses.addAll(roomExpenses.map { item ->
+            val status = when (item.approvalState) {
+                "SUBMITTED" -> "در انتظار حسابدار"
+                "ACCOUNTANT_APPROVED" -> "تأیید حسابدار؛ در انتظار مدیر"
+                "APPROVED" -> "تأیید نهایی"
+                "REJECTED" -> "رد شده"
+                else -> "ثبت محلی تأییدنشده"
+            }
+            FinExpense(item.createdAt, item.title, item.amount, item.employeeName, item.note, status, "", "", financeDateFromTimestamp(item.createdAt))
+        })
     }
 
     var tab by remember(project) { mutableIntStateOf(0) }
@@ -447,7 +482,38 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 OutlinedTextField(contractorName,{contractorName=it},label={Text(tr("نام استادکار"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={ stopOrSpeak("contractor") }){Text(if (isListening && voiceTarget == "contractor") "■" else tr("🎙"))}})
                 OutlinedTextField(trade,{trade=it},label={Text(tr("تخصص / شرح کار"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(contractTotal,{contractTotal=financeFormatInput(it)},label={Text(tr("مبلغ کل قرارداد (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
-                Button(onClick={val n=financeDigits(contractTotal);if(contractorName.isBlank()||n<=0)notice="نام و مبلغ پیش‌نویس را درست وارد کنید." else{contracts.add(FinContract(System.currentTimeMillis(),contractorName.trim(),trade.trim(),n));saveContracts();contractorName="";trade="";contractTotal="";notice="پیش‌نویس اطلاعات استادکار در حافظه همین گوشی ذخیره شد؛ قرارداد معتبر یا امضاشده نیست."}},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پیش‌نویس استادکار"))}
+                Button(onClick={
+                    val amount=financeDigits(contractTotal)
+                    val name=contractorName.trim()
+                    if(name.isBlank()||amount<=0) notice="نام و مبلغ پیش‌نویس را درست وارد کنید."
+                    else {
+                        val id=System.currentTimeMillis()
+                        val contractorId="screen-contractor-$id"
+                        val contractId="screen-contract-$id"
+                        financeScope.launch {
+                            runCatching {
+                                database.withTransaction {
+                                    val now=System.currentTimeMillis()
+                                    database.finance().insertContractorIfAbsent(FinanceContractorEntity(
+                                        id=contractorId, organizationId=organizationId, projectId=roomProjectId,
+                                        name=name, normalizedName=name.lowercase(Locale.ROOT), trade=trade.trim(),
+                                        phone=null, createdAt=now, updatedAt=now
+                                    ))
+                                    database.finance().insertContract(FinanceContractEntity(
+                                        id=contractId, organizationId=organizationId, projectId=roomProjectId,
+                                        contractorId=contractorId, title=trade.trim().ifBlank { "قرارداد استادکار" },
+                                        totalAmount=amount, currency="IRR", status="DRAFT_LOCAL",
+                                        startDate=null, endDate=null, createdAt=now, updatedAt=now
+                                    ))
+                                }
+                            }.onSuccess {
+                                contracts.add(FinContract(id,name,trade.trim(),amount))
+                                contractorName="";trade="";contractTotal=""
+                                notice="پیش‌نویس در پایگاه داده محلی ثبت شد؛ قرارداد معتبر یا امضاشده نیست."
+                            }.onFailure { notice="ذخیره پیش‌نویس ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
+                        }
+                    }
+                },modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پیش‌نویس استادکار"))}
                 Divider()
                 Text(tr("ثبت هر مرحله پرداخت"),style=MaterialTheme.typography.titleMedium)
                 contracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);val contractPaid = payments.filter { it.contractorId == c.id }.fold(BigInteger.ZERO) { sum, item -> sum.add(BigInteger.valueOf(item.amount)) }; val contractBalance = BigInteger.valueOf(c.total).subtract(contractPaid); Text(tr("قرارداد: ")+financeMoney(c.total)+" ریال | پرداخت‌شده: "+financeMoney(contractPaid)+" | "+(if(contractBalance.signum()>=0) tr("مانده: ") + financeMoney(contractBalance) + " ریال" else tr("اضافه‌پرداخت: ") + financeMoney(contractBalance.negate()) + " ریال"))
@@ -467,7 +533,31 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 OutlinedTextField(expenseAmount,{expenseAmount=financeFormatInput(it)},label={Text(tr("مبلغ به ریال"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("amount")}){Text(tr("🎙"))}})
                 OutlinedTextField(expenseNote,{expenseNote=it},label={Text(tr("فروشنده، فاکتور یا توضیح"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("note")}){Text(tr("🎙"))}})
                 Text(tr("گفتار به متن تبدیل می‌شود؛ مبلغ و شرح را بازبینی کنید. هزینه تا تأیید نهایی قطعی نیست."),style=MaterialTheme.typography.bodySmall)
-                Button(onClick={val n=financeDigits(expenseAmount);if(employeeName.isBlank()||expenseTitle.isBlank()||n<=0)notice="نام، شرح و مبلغ معتبر لازم است." else{expenses.add(FinExpense(System.currentTimeMillis(),expenseTitle,n,employeeName,expenseNote,"در انتظار حسابدار","","",financeDate()));saveExpenses();expenseTitle="";expenseAmount="";expenseNote="";notice="هزینه فقط در حافظه همین گوشی ذخیره شد؛ هنوز برای حسابدار ارسال یا تأیید نشده است."}},modifier=Modifier.fillMaxWidth()){Text(tr("ارسال برای تأیید"))}
+                Button(onClick={
+                    val amount=financeDigits(expenseAmount)
+                    val employee=employeeName.trim()
+                    val title=expenseTitle.trim()
+                    if(employee.isBlank()||title.isBlank()||amount<=0) notice="نام، شرح و مبلغ معتبر لازم است."
+                    else {
+                        val id=System.currentTimeMillis()
+                        financeScope.launch {
+                            runCatching {
+                                val now=System.currentTimeMillis()
+                                database.finance().insertExpense(FinanceExpenseEntity(
+                                    id="screen-expense-$id", organizationId=organizationId, projectId=roomProjectId,
+                                    title=title, amount=amount, currency="IRR", employeeName=employee,
+                                    vendorName=null, note=expenseNote.trim(), receiptUri=null,
+                                    approvalState="SUBMITTED", createdBy="local-device-unverified",
+                                    createdAt=now, updatedAt=now
+                                ))
+                            }.onSuccess {
+                                expenses.add(FinExpense(id,title,amount,employee,expenseNote.trim(),"در انتظار حسابدار","","",financeDate()))
+                                expenseTitle="";expenseAmount="";expenseNote=""
+                                notice="هزینه در پایگاه داده محلی ثبت شد؛ هنوز به حسابدار سرور ارسال یا تأیید نشده است."
+                            }.onFailure { notice="ثبت هزینه ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
+                        }
+                    }
+                },modifier=Modifier.fillMaxWidth()){Text(tr("ارسال برای تأیید"))}
             }
             else->{
                 Text(tr("گردش تأیید هزینه‌ها"),style=MaterialTheme.typography.titleMedium)
