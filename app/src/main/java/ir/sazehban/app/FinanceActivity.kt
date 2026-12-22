@@ -59,6 +59,20 @@ private fun financeFormatInput(input: String): String {
     return normalized
 }
 private fun financeDate() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+/** Persist the stable Gregorian timestamp format for migrations; show dates in Jalali in the UI. */
+private fun financeDisplayDate(value: String): String {
+    val parsed = runCatching {
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { isLenient = false }.parse(value)
+    }.getOrNull() ?: return value
+    val calendar = java.util.Calendar.getInstance().apply { time = parsed }
+    return SazehbanFormat.jalaliDateTime(
+        calendar.get(java.util.Calendar.YEAR),
+        calendar.get(java.util.Calendar.MONTH) + 1,
+        calendar.get(java.util.Calendar.DAY_OF_MONTH),
+        calendar.get(java.util.Calendar.HOUR_OF_DAY),
+        calendar.get(java.util.Calendar.MINUTE)
+    )
+}
 private fun financeProjectId(project: String): String = MessageDigest.getInstance("SHA-256")
     .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
     .take(16).joinToString("") { "%02x".format(it) }
@@ -371,7 +385,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 if(selectedContract!=null){OutlinedTextField(payAmount,{payAmount=financeFormatInput(it)},label={Text(tr("مبلغ این مرحله (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("pay")}){Text(if (isListening && voiceTarget == "pay") "■" else tr("🎙"))}});OutlinedTextField(payNote,{payNote=it},label={Text(tr("شرح / شماره رسید"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("paynote")}){Text(tr("🎙"))}});Button(onClick={notice="اجرای پرداخت از این نسخه محلی مجاز نیست؛ ابتدا باید درخواست پرداخت به سرور ارسال و دو تأیید مستقل ثبت شود."},modifier=Modifier.fillMaxWidth(),enabled=false){Text(tr("ثبت پرداخت — قفل امنیتی فعال"))}}
                 OutlinedTextField(search,{search=it},label={Text(tr("جست‌وجوی استادکار با نام"))},modifier=Modifier.fillMaxWidth())
                 Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium)
-                filteredPayments.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(p.name+" | "+financeMoney(p.amount)+" ریال");Text(p.date+" — "+p.note);TextButton(onClick={notice="حذف سابقه پرداخت فقط از مسیر سند اصلاحی و با تأیید مجاز انجام می‌شود."},enabled=false){Text(tr("حذف قفل است"))}}}}
+                filteredPayments.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(p.name+" | "+financeMoney(p.amount)+" ریال");Text(financeDisplayDate(p.date)+" — "+p.note);TextButton(onClick={notice="حذف سابقه پرداخت فقط از مسیر سند اصلاحی و با تأیید مجاز انجام می‌شود."},enabled=false){Text(tr("حذف قفل است"))}}}}
                 Text(tr("جمع پرداخت‌های این پروژه: ")+financeMoney(totalPaid)+" ریال")
             }
             1->{
@@ -388,7 +402,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 Text(tr("حسابدار ابتدا بررسی می‌کند؛ سپس مدیر تأیید نهایی می‌دهد."))
                 expenses.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text(e.title+" — "+financeMoney(e.amount)+" ریال",style=MaterialTheme.typography.titleSmall)
-                    Text(tr("ثبت‌کننده: ")+e.employee+" | "+e.date);Text(tr("شرح: ")+e.note);Text(tr("وضعیت: ")+e.status)
+                    Text(tr("ثبت‌کننده: ")+e.employee+" | "+financeDisplayDate(e.date));Text(tr("شرح: ")+e.note);Text(tr("وضعیت: ")+e.status)
                     Text(tr("تأیید یا رد نهایی این درخواست فقط پس از احراز هویت حسابدار و مدیر در سرور امکان‌پذیر است."),style=MaterialTheme.typography.bodySmall)
                     TextButton(onClick={notice="حذف درخواست هزینه از رابط محلی غیرفعال است؛ سوابق باید با مجوز و ردپای ممیزی اصلاح شوند."},enabled=false){Text(tr("حذف قفل است"))}
                 }}}
