@@ -391,6 +391,9 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                                         ), now
                                     )
                                     if (buyerPaymentMethod == "CHEQUE") {
+                                        require(chequeDao.duplicateChequeCount(org, projectId, "RECEIVED", reference!!) == 0) {
+                                            "این شماره چک قبلاً در دفتر چک‌های دریافتی پروژه ثبت شده است."
+                                        }
                                         chequeDao.insert(ProjectChequeEntity(
                                             id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
                                             direction = "RECEIVED", chequeNumber = reference!!, bankName = buyerChequeBank.trim(),
