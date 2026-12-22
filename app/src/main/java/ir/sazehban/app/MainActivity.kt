@@ -535,6 +535,14 @@ private fun SazehbanApp() {
                             icon = { Text("✦", style = MaterialTheme.typography.titleLarge, color = Color(0xFF6653A6)) },
                             label = { Text(language.text("هوش مصنوعی", "الذكاء الاصطناعي", "AI Studio")) }
                         )
+                        NavigationBarItem(
+                            selected = false,
+                            onClick = {
+                                context.startActivity(Intent(context, MediaStudioActivity::class.java))
+                            },
+                            icon = { Text("▶", style = MaterialTheme.typography.titleLarge, color = Color(0xFF268C83)) },
+                            label = { Text(language.text("استودیوی رسانه", "استوديو الوسائط", "Media Studio")) }
+                        )
                     }
                 }
             ) { padding ->
