@@ -122,8 +122,7 @@ class ProjectPurchasesActivity : ComponentActivity() {
         val projectName = intent.getStringExtra("project_name")?.takeIf { it.isNotBlank() }
             ?: prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه"
         val lang = SazehbanLanguage.load(this)
-        setContent {
-            MaterialTheme {
+        setContent { SazehbanTheme {
                 CompositionLocalProvider(
                     LocalSazehbanLanguage provides lang,
                     LocalLayoutDirection provides if (lang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
