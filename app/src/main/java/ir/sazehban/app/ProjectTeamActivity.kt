@@ -20,12 +20,56 @@ class ProjectTeamActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val project=intent.getStringExtra("project_name").orEmpty().trim();setContent{MaterialTheme{ProjectTeamScreen(project)}}}
 }
 private fun teamKey(project:String)="team_members_project_"+Base64.encodeToString(project.toByteArray(Charsets.UTF_8),Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+private fun teamOpsEmployeeId(teamId:String):Long {
+ val raw=java.util.UUID.nameUUIDFromBytes(teamId.toByteArray(Charsets.UTF_8)).mostSignificantBits and Long.MAX_VALUE
+ return if(raw==0L) 1L else raw
+}
+
+/** Keep the team directory and the workshop employee/payroll register on one project-scoped identity. */
+private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,project:String,members:List<TeamMember>) {
+ val key=teamKey(project)
+ val array=runCatching{JSONArray(prefs.getString("ops_employees_project_"+key.substringAfter("team_members_project_"),"[]")?:"[]")}.getOrElse{JSONArray()}
+ val linkedIds=members.map{it.id}.toSet()
+ members.forEach { member ->
+  val stableId=teamOpsEmployeeId(member.id)
+  var index=-1
+  for(i in 0 until array.length()) {
+   val row=array.optJSONObject(i)?:continue
+   if(row.optString("teamMemberId")==member.id || row.optLong("id",-1L)==stableId ||
+      (member.phone.isNotBlank() && row.optString("phone")==member.phone && row.optString("name").equals(member.name,true))) { index=i;break }
+  }
+  val row=if(index>=0) array.optJSONObject(index)!! else JSONObject()
+  row.put("id",if(index>=0) row.optLong("id",stableId) else stableId)
+   .put("teamMemberId",member.id).put("name",member.name).put("phone",member.phone)
+   .put("role",member.role).put("project",project).put("active",member.active)
+   .put("department",member.department).put("testRecord",member.testRecord)
+   .put("permissions",JSONArray(member.permissions.toList()))
+  if(index>=0) array.put(index,row) else {
+   row.put("payType","ماهانه").put("basePay",0L).put("expectedDays",26)
+    .put("dailyHours",8).put("overtimeFactor",1.4)
+   array.put(row)
+  }
+ }
+ for(i in 0 until array.length()) {
+  val row=array.optJSONObject(i)?:continue
+  val id=row.optString("teamMemberId")
+  if(id.isNotBlank() && id !in linkedIds) row.put("active",false)
+ }
+ prefs.edit().putString("ops_employees_project_"+key.substringAfter("team_members_project_"),array.toString()).commit()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun ProjectTeamScreen(project:String){
  val context=androidx.compose.ui.platform.LocalContext.current
  val prefs=remember{context.getSharedPreferences("sazehban_data",Context.MODE_PRIVATE)}
  val members=remember(project){mutableStateListOf<TeamMember>().apply{runCatching{val a=JSONArray(prefs.getString(teamKey(project),"[]")?:"[]");for(i in 0 until a.length()){val o=a.getJSONObject(i);val p=o.optJSONArray("permissions")?:JSONArray();add(TeamMember(o.optString("id"),o.optString("name"),o.optString("phone"),o.optString("department"),o.optString("role"),(0 until p.length()).map{p.optString(it)}.toSet(),o.optBoolean("testRecord"),o.optBoolean("active",true)))}}}}
- fun persist(){val a=JSONArray();members.forEach{m->val p=JSONArray();m.permissions.forEach{p.put(it)};a.put(JSONObject().put("id",m.id).put("name",m.name).put("phone",m.phone).put("department",m.department).put("role",m.role).put("permissions",p).put("testRecord",m.testRecord).put("active",m.active))};prefs.edit().putString(teamKey(project),a.toString()).apply();val k="team_audit_"+teamKey(project);val log=JSONArray(prefs.getString(k,"[]")?:"[]");log.put(JSONObject().put("at",System.currentTimeMillis()).put("action","team_changed").put("count",members.size));while(log.length()>300)log.remove(0);prefs.edit().putString(k,log.toString()).apply()}
+ fun persist(){
+  val a=JSONArray()
+  members.forEach{m->val p=JSONArray();m.permissions.forEach{p.put(it)};a.put(JSONObject().put("id",m.id).put("name",m.name).put("phone",m.phone).put("department",m.department).put("role",m.role).put("permissions",p).put("testRecord",m.testRecord).put("active",m.active))}
+  val saved=prefs.edit().putString(teamKey(project),a.toString()).commit()
+  if(saved) syncTeamMembersToOperations(prefs,project,members.toList())
+  val k="team_audit_"+teamKey(project);val log=JSONArray(prefs.getString(k,"[]")?:"[]");log.put(JSONObject().put("at",System.currentTimeMillis()).put("action","team_changed").put("count",members.size));while(log.length()>300)log.remove(0);prefs.edit().putString(k,log.toString()).apply()
+ }
  var name by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var department by remember{mutableStateOf("مدیریت پروژه")};var role by remember{mutableStateOf("کارمند")};var testRecord by remember{mutableStateOf(false)};var pendingDeleteId by remember{mutableStateOf<String?>(null)};var editingMemberId by remember{mutableStateOf<String?>(null)};var selectedPermissions by remember{mutableStateOf(setOf("مشاهده پروژه"))};var notice by remember{mutableStateOf("")};var confirmClean by remember{mutableStateOf(false)};var teamSearch by remember{mutableStateOf("")};var appliedTeamSearch by remember{mutableStateOf("")}
  val departments=listOf("مدیریت پروژه","دفتر فنی و مهندسی","حسابداری و مالی","خرید و تدارکات","انبار","کارگاه و اجرا","ایمنی و HSE","کنترل کیفیت","منابع انسانی")
  val roles=listOf("مدیر پروژه","معاون مدیر پروژه","حسابدار","مهندس ناظر","مهندس اجرا","مسئول خرید","انباردار","مسئول HSE","سرپرست کارگاه","استادکار","کارمند")
