@@ -64,6 +64,8 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
     var buyerPaymentDate by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
     var buyerPaymentMethod by remember { mutableStateOf("TRANSFER") }
     var buyerPaymentReference by remember { mutableStateOf("") }
+    var buyerChequeBank by remember { mutableStateOf("") }
+    var buyerChequeDueDate by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
     var saleType by remember { mutableStateOf("CASH") }
     var saleNotes by remember { mutableStateOf("") }
 
@@ -350,7 +352,12 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                 FilterChip(selected = buyerPaymentMethod == "TRANSFER", onClick = { buyerPaymentMethod = "TRANSFER" }, label = { Text("انتقال") })
                 FilterChip(selected = buyerPaymentMethod == "CHEQUE", onClick = { buyerPaymentMethod = "CHEQUE" }, label = { Text("چک") })
             }
-            OutlinedTextField(buyerPaymentReference, { buyerPaymentReference = it }, label = { Text("شماره پیگیری / شناسه چک") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(buyerPaymentReference, { buyerPaymentReference = it }, label = { Text("شماره پیگیری / شماره چک") }, modifier = Modifier.fillMaxWidth())
+            if (buyerPaymentMethod == "CHEQUE") {
+                OutlinedTextField(buyerChequeBank, { buyerChequeBank = it }, label = { Text("بانک چک دریافتی") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(buyerChequeDueDate, { buyerChequeDueDate = it }, label = { Text("سررسید چک شمسی") }, modifier = Modifier.fillMaxWidth())
+                Text("با ثبت دریافت، چک در دفتر چک‌های دریافتی ثبت و به همین پرداخت پیوند داده می‌شود.", style = MaterialTheme.typography.bodySmall)
+            }
             Button(
                 enabled = !saving && selectedSaleId.isNotBlank(),
                 onClick = {
@@ -363,19 +370,39 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                                 ?: error("تاریخ دریافت معتبر نیست.")
                             val selectedSale = sales.firstOrNull { it.id == selectedSaleId } ?: error("قرارداد انتخاب‌شده پیدا نشد.")
                             val now = System.currentTimeMillis()
+                            val paymentId = UUID.randomUUID().toString()
+                            val reference = buyerPaymentReference.trim().ifBlank { null }
+                            val chequeDueEpoch = if (buyerPaymentMethod == "CHEQUE") {
+                                require(!reference.isNullOrBlank()) { "شماره چک الزامی است." }
+                                require(buyerChequeBank.isNotBlank()) { "نام بانک چک الزامی است." }
+                                SazehbanFormat.parseDateInputToEpochMillis(buyerChequeDueDate)
+                                    ?: error("تاریخ سررسید چک معتبر نیست.")
+                            } else null
                             withContext(Dispatchers.IO) {
-                                salesDao.recordSalePayment(
-                                    org, projectId, selectedSaleId,
-                                    UnitSalePaymentEntity(
-                                        id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
-                                        saleId = selectedSaleId, amountMinor = amount, currency = selectedSale.currency,
-                                        paidAt = paidAt, paymentMethod = buyerPaymentMethod,
-                                        referenceNumber = buyerPaymentReference.trim().ifBlank { null },
-                                        note = "دریافت ثبت‌شده از خریدار", createdBy = "local-user", createdAt = now
-                                    ), now
-                                )
+                                db.withTransaction {
+                                    salesDao.recordSalePayment(
+                                        org, projectId, selectedSaleId,
+                                        UnitSalePaymentEntity(
+                                            id = paymentId, organizationId = org, projectId = projectId,
+                                            saleId = selectedSaleId, amountMinor = amount, currency = selectedSale.currency,
+                                            paidAt = paidAt, paymentMethod = buyerPaymentMethod,
+                                            referenceNumber = reference,
+                                            note = "دریافت ثبت‌شده از خریدار", createdBy = "local-user", createdAt = now
+                                        ), now
+                                    )
+                                    if (buyerPaymentMethod == "CHEQUE") {
+                                        chequeDao.insert(ProjectChequeEntity(
+                                            id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
+                                            direction = "RECEIVED", chequeNumber = reference!!, bankName = buyerChequeBank.trim(),
+                                            branchName = null, drawerOrPayee = selectedSale.buyerName, amountMinor = amount,
+                                            currency = selectedSale.currency, issueDate = null, dueDate = chequeDueEpoch!!,
+                                            status = "PENDING", relatedEntityType = "SALE_PAYMENT", relatedEntityId = paymentId,
+                                            notes = "چک مرتبط با دریافت قرارداد ${selectedSale.contractNumber}", createdAt = now, updatedAt = now
+                                        ))
+                                    }
+                                }
                             }
-                            buyerPaymentAmount = ""; buyerPaymentReference = ""
+                            buyerPaymentAmount = ""; buyerPaymentReference = ""; buyerChequeBank = ""
                             message = "دریافت خریدار ثبت و به ترتیب سررسید بین اقساط تخصیص یافت."
                             reload()
                             val refreshedDetails = withContext(Dispatchers.IO) {
