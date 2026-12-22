@@ -46,6 +46,8 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
 
     var units by remember { mutableStateOf<List<ProjectUnitEntity>>(emptyList()) }
     var sales by remember { mutableStateOf<List<UnitSaleEntity>>(emptyList()) }
+    var selectedInstallments by remember { mutableStateOf<List<UnitSaleInstallmentEntity>>(emptyList()) }
+    var selectedPayments by remember { mutableStateOf<List<UnitSalePaymentEntity>>(emptyList()) }
     var cheques by remember { mutableStateOf<List<ProjectChequeEntity>>(emptyList()) }
     var selectedUnitId by remember { mutableStateOf("") }
     var buyer by remember { mutableStateOf("") }
@@ -94,6 +96,19 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
         }
     }
     LaunchedEffect(projectId, directionFilter) { reload() }
+    LaunchedEffect(projectId, selectedSaleId) {
+        if (selectedSaleId.isBlank()) {
+            selectedInstallments = emptyList()
+            selectedPayments = emptyList()
+        } else {
+            val details = withContext(Dispatchers.IO) {
+                salesDao.installments(org, projectId, selectedSaleId) to
+                    salesDao.payments(org, projectId, selectedSaleId)
+            }
+            selectedInstallments = details.first
+            selectedPayments = details.second
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -359,6 +374,35 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("ثبت دریافت و تخصیص خودکار به اقساط") }
+        }
+        Text("اقساط و گردش دریافت قرارداد انتخاب‌شده", style = MaterialTheme.typography.titleLarge)
+        if (selectedSaleId.isNotBlank()) {
+            val selectedContract = sales.firstOrNull { it.id == selectedSaleId }
+            if (selectedContract != null) {
+                Text("قرارداد ${selectedContract.contractNumber} ـ ${selectedContract.buyerName}")
+                Text("پیش‌پرداخت: ${SazehbanFormat.formatRial(selectedContract.downPaymentMinor)} | کل قرارداد: ${SazehbanFormat.formatRial(selectedContract.totalAmountMinor)}")
+            }
+        }
+        if (selectedInstallments.isEmpty()) Text("برای این قرارداد قسط بازی ثبت نشده است.")
+        selectedInstallments.forEachIndexed { index, installment ->
+            val due = installment.dueDate?.let { SazehbanFormat.formatEpochMillisJalali(it) } ?: "بدون سررسید"
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("قسط ${index + 1} ـ $due", style = MaterialTheme.typography.titleSmall)
+                    Text("مبلغ: ${SazehbanFormat.formatRial(installment.amountMinor)} | پرداخت‌شده: ${SazehbanFormat.formatRial(installment.paidMinor)}")
+                    Text("مانده: ${SazehbanFormat.formatRial((installment.amountMinor - installment.paidMinor).coerceAtLeast(0L))} | وضعیت: ${installment.status}")
+                }
+            }
+        }
+        Text("سوابق دریافت خریدار: ${selectedPayments.size}", style = MaterialTheme.typography.titleMedium)
+        selectedPayments.forEach { payment ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("${SazehbanFormat.formatRial(payment.amountMinor)} ـ ${payment.paymentMethod}", style = MaterialTheme.typography.titleSmall)
+                    Text("تاریخ: ${SazehbanFormat.formatEpochMillisJalali(payment.paidAt)} | پیگیری: ${payment.referenceNumber ?: "ندارد"}")
+                    if (payment.note.isNotBlank()) Text(payment.note, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
         Text("قراردادهای ثبت‌شده: ${sales.size}", style = MaterialTheme.typography.titleMedium)
         sales.forEach { sale ->
