@@ -524,7 +524,17 @@ private fun SazehbanApp() {
                             icon = { Text("▦", style = MaterialTheme.typography.titleLarge) },
                             label = { Text(language.text("پروژه‌ها", "المشاريع", "Projects")) }
                         )
-
+                        NavigationBarItem(
+                            selected = false,
+                            onClick = {
+                                context.startActivity(
+                                    Intent(context, AiAssistantActivity::class.java)
+                                        .putExtra("project_name", project)
+                                )
+                            },
+                            icon = { Text("✦", style = MaterialTheme.typography.titleLarge, color = Color(0xFF6653A6)) },
+                            label = { Text(language.text("هوش مصنوعی", "الذكاء الاصطناعي", "AI Studio")) }
+                        )
                     }
                 }
             ) { padding ->
