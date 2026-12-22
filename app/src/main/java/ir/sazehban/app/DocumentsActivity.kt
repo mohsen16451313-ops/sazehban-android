@@ -118,6 +118,7 @@ private fun ProjectDocumentsScreen(project: String) {
     var ocrBusyId by remember { mutableStateOf<String?>(null) }
     var reviewDocument by remember { mutableStateOf<ProjectDocument?>(null) }
     var reviewedText by remember { mutableStateOf("") }
+    var reviewedName by remember { mutableStateOf("") }
     var reviewedCategory by remember { mutableStateOf("") }
 
     fun addStoredFile(file: File, mime: String, displayName: String, selectedCategory: String = category) {
@@ -207,7 +208,8 @@ private fun ProjectDocumentsScreen(project: String) {
                     Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("متن پیشنهادی را اصلاح کنید و دسته‌بندی را تأیید کنید. هنوز هیچ ثبت مالی یا حقوقی انجام نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                    Text("اطلاعات را بررسی کنید؛ فقط پس از تأیید شما در پرونده همین پروژه ذخیره می‌شود.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = reviewedName, onValueChange = { reviewedName = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("نام سند") })
                     OutlinedTextField(value = reviewedCategory, onValueChange = { reviewedCategory = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("دسته‌بندی سند") })
                     OutlinedTextField(value = reviewedText, onValueChange = { reviewedText = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp), label = { Text("متن خوانده‌شده") })
                     Text("تشخیص فعلی برای خط لاتین مناسب‌تر است؛ متن فارسی و عربی ممکن است ناقص باشد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -215,7 +217,11 @@ private fun ProjectDocumentsScreen(project: String) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val updated = doc.copy(category = reviewedCategory.trim().ifBlank { doc.category }, extractedText = reviewedText.trim())
+                    val updated = doc.copy(
+                        name = reviewedName.trim().ifBlank { doc.name },
+                        category = reviewedCategory.trim().ifBlank { doc.category },
+                        extractedText = reviewedText.trim()
+                    )
                     val index = documents.indexOfFirst { it.id == doc.id }
                     if (index >= 0) documents[index] = updated
                     saveProjectDocuments(context, project, documents)
@@ -270,7 +276,7 @@ private fun ProjectDocumentsScreen(project: String) {
             }
             OutlinedTextField(value = search, onValueChange = { search = it },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("جست‌وجو در نام، دسته و نوع فایل") })
+                label = { Text("جست‌وجو در نام، دسته و متن سند") })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(onClick = { appliedSearch = search.trim() }, modifier = Modifier.weight(1f)) { Text("تأیید و اجرای جست‌وجو") }
                 OutlinedButton(onClick = { search = ""; appliedSearch = "" }) { Text("پاک‌کردن") }
@@ -306,6 +312,7 @@ private fun ProjectDocumentsScreen(project: String) {
                                                     if (raw.isBlank()) notice = "متنی از تصویر خوانده نشد؛ تصویر واضح‌تری انتخاب کنید."
                                                     else {
                                                         reviewedText = raw
+                                                        reviewedName = doc.name
                                                         reviewedCategory = when {
                                                             raw.contains("invoice", true) || raw.contains("receipt", true) || raw.contains("فاکتور") || raw.contains("رسید") -> "فاکتور و رسید"
                                                             raw.contains("contract", true) || raw.contains("قرارداد") -> "قرارداد"
