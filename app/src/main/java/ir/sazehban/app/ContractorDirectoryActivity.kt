@@ -208,7 +208,7 @@ class ContractorDirectoryActivity:ComponentActivity(){
         val prefs=getSharedPreferences("sazehban_data",Context.MODE_PRIVATE)
         val project=intent.getStringExtra("project_name")?.takeIf{it.isNotBlank()}
             ?:prefs.getString("project_name","پروژه نمونه")?:"پروژه نمونه"
-        setContent{MaterialTheme{ContractorDirectoryScreen(this,project){finish()}}}
+        setContent { SazehbanTheme {ContractorDirectoryScreen(this,project){finish()}}}
     }
 }
 
