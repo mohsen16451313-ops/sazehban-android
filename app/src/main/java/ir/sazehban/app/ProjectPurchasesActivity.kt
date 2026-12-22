@@ -6,6 +6,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
 import android.net.Uri
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import android.os.Bundle
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -39,6 +42,18 @@ import java.util.UUID
 private const val PURCHASE_ORG = "local-default-organization"
 private data class PurchaseLineDraft(val description: String = "", val quantity: String = "1", val unit: String = "عدد", val unitPrice: String = "")
 private data class PurchaseInstallmentDraft(val amount: String = "", val dueDate: String = "")
+private data class ReceiptOcrDraft(val supplier: String = "", val invoiceNumber: String = "", val date: String = "", val amount: String = "", val rawText: String = "")
+private fun parseReceiptOcr(text: String): ReceiptOcrDraft {
+    val lines = text.lines().map { it.trim() }.filter { it.length >= 2 }
+    val invoice = Regex("""(?i)(?:invoice|receipt|bill|no\\.?|#)\\s*[:：#-]?\\s*([A-Z0-9/-]{3,})""").find(text)?.groupValues?.getOrNull(1).orEmpty()
+    val date = Regex("""\\b(?:20\\d{2}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]20\\d{2})\\b""").find(text)?.value.orEmpty()
+    val amounts = Regex("""(?<![A-Za-z])(?:[$€£]\\s*)?\\d[\\d,]*(?:\\.\\d{1,2})?(?![A-Za-z])""").findAll(text)
+        .map { it.value.trim().removePrefix("$").removePrefix("€").removePrefix("£").trim() }.toList()
+    return ReceiptOcrDraft(
+        supplier = lines.firstOrNull { it.any(Char::isLetter) && !it.contains("invoice", true) && !it.contains("receipt", true) }.orEmpty(),
+        invoiceNumber = invoice, date = date, amount = amounts.lastOrNull().orEmpty(), rawText = text.take(6000)
+    )
+}
 private fun purchaseProjectId(name: String): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(name.trim().lowercase(Locale.ROOT).toByteArray())
     return bytes.take(16).joinToString("") { "%02x".format(it) }
@@ -142,6 +157,12 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
 
     var showPurchaseAdvanced by remember { mutableStateOf(false) }
     var showPurchaseSummaryDetails by remember { mutableStateOf(false) }
+    var receiptOcrDraft by remember { mutableStateOf<ReceiptOcrDraft?>(null) }
+    var receiptOcrBusy by remember { mutableStateOf(false) }
+    var receiptOcrSupplier by remember { mutableStateOf("") }
+    var receiptOcrInvoice by remember { mutableStateOf("") }
+    var receiptOcrDate by remember { mutableStateOf("") }
+    var receiptOcrAmount by remember { mutableStateOf("") }
     var employeeName by remember { mutableStateOf("") }
     var vendor by remember { mutableStateOf("") }
     var section by remember { mutableStateOf("") }
@@ -270,7 +291,33 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
             if (path != null) {
                 receiptAttachment = path
                 receiptAttachmentName = path.substringAfterLast('/')
-                message = tr("رسید خرید در فضای خصوصی برنامه ذخیره شد.", "تم حفظ إيصال الشراء في مساحة التطبيق الخاصة.", "Purchase receipt saved in app-private storage.")
+                if (path.endsWith(".pdf", ignoreCase = true)) {
+                    message = tr("فایل PDF ذخیره شد؛ خواندن خودکار PDF هنوز فعال نیست. اطلاعات را بازبینی و وارد کنید.", "تم حفظ PDF؛ القراءة التلقائية غير متاحة بعد.", "PDF saved; automatic PDF reading is not available yet.")
+                } else {
+                    receiptOcrBusy = true
+                    message = tr("در حال خواندن متن تصویر روی دستگاه…", "جارٍ قراءة نص الصورة على الجهاز…", "Reading image text on this device…")
+                    runCatching {
+                        val image = InputImage.fromFilePath(context, Uri.fromFile(File(context.filesDir, path)))
+                        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(image)
+                            .addOnSuccessListener { result ->
+                                val draft = parseReceiptOcr(result.text)
+                                receiptOcrDraft = draft
+                                receiptOcrSupplier = draft.supplier
+                                receiptOcrInvoice = draft.invoiceNumber
+                                receiptOcrDate = draft.date
+                                receiptOcrAmount = draft.amount
+                                receiptOcrBusy = false
+                                message = tr("متن تصویر خوانده شد؛ اطلاعات پیشنهادی را بررسی و تأیید کنید.", "تمت قراءة الصورة؛ راجع البيانات المقترحة.", "Image text read; review the suggested fields.")
+                            }
+                            .addOnFailureListener {
+                                receiptOcrBusy = false
+                                message = tr("خواندن تصویر ناموفق بود؛ فایل ذخیره شده است.", "تعذرت قراءة الصورة؛ الملف محفوظ.", "Image reading failed; the file is saved.")
+                            }
+                    }.onFailure {
+                        receiptOcrBusy = false
+                        message = tr("پردازش تصویر شروع نشد؛ فایل ذخیره شده است.", "تعذر بدء معالجة الصورة؛ الملف محفوظ.", "Image processing could not start; the file is saved.")
+                    }
+                }
             } else message = tr("ذخیره رسید ناموفق بود.", "فشل حفظ الإيصال.", "Could not store purchase receipt.")
         }
     }
@@ -293,6 +340,43 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     }
     LaunchedEffect(projectId) { refresh() }
     LaunchedEffect(currency) { refresh() }
+
+    receiptOcrDraft?.let { draft ->
+        AlertDialog(
+            onDismissRequest = { receiptOcrDraft = null },
+            title = { Text(tr("بررسی اطلاعات خوانده‌شده", "مراجعة البيانات المقروءة", "Review scanned details")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("این اطلاعات پیشنهادی‌اند؛ پس از تأیید شما وارد فرم می‌شوند و هنوز ثبت مالی انجام نمی‌شود.", "هذه بيانات مقترحة فقط ولن يتم تسجيل قيد مالي الآن.", "These are suggestions only; no financial entry is posted now."), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(receiptOcrSupplier, { receiptOcrSupplier = it }, label = { Text(tr("فروشگاه / تأمین‌کننده", "المتجر / المورد", "Supplier")) })
+                    OutlinedTextField(receiptOcrInvoice, { receiptOcrInvoice = it }, label = { Text(tr("شماره فاکتور", "رقم الفاتورة", "Invoice number")) })
+                    OutlinedTextField(receiptOcrDate, { receiptOcrDate = it }, label = { Text(tr("تاریخ خوانده‌شده", "التاريخ المقروء", "Detected date")) })
+                    OutlinedTextField(receiptOcrAmount, { receiptOcrAmount = it }, label = { Text(tr("مبلغ پیشنهادی؛ واحد پول را کنترل کنید", "المبلغ المقترح؛ تحقق من العملة", "Suggested amount; verify currency")) })
+                    Text(tr("متن خام تشخیص‌داده‌شده", "النص المستخرج", "Recognized text"), style = MaterialTheme.typography.labelMedium)
+                    Text(draft.rawText.take(1000), style = MaterialTheme.typography.bodySmall)
+                    Text(tr("محدودیت فعلی: موتور روی دستگاه متن لاتین را می‌خواند؛ فیش فارسی/عربی ممکن است ناقص تشخیص داده شود.", "المحرك الحالي يدعم الأحرف اللاتينية؛ قد تكون قراءة العربية والفارسية ناقصة.", "Current on-device OCR reads Latin script; Persian/Arabic receipts may be incomplete."), style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (receiptOcrSupplier.isNotBlank()) vendor = receiptOcrSupplier
+                    if (receiptOcrInvoice.isNotBlank()) invoiceNo = receiptOcrInvoice
+                    val normalizedDate = receiptOcrDate.replace('.', '/').replace('-', '/')
+                    if (normalizedDate.isNotBlank() && purchaseDate(normalizedDate) != null) invoiceDate = normalizedDate
+                    if (receiptOcrAmount.isNotBlank()) {
+                        val candidate = purchaseNumericInput(receiptOcrAmount)
+                        if (purchaseMinor(candidate, currency) != null) {
+                            val first = lineDrafts.firstOrNull() ?: PurchaseLineDraft()
+                            lineDrafts = listOf(first.copy(quantity = "1", unit = "مجموع", unitPrice = candidate))
+                        }
+                    }
+                    receiptOcrDraft = null
+                    message = tr("اطلاعات وارد فرم شد؛ پیش از ثبت، همه موارد و مبلغ را کنترل کنید.", "نُقلت البيانات إلى النموذج؛ تحقق منها قبل الحفظ.", "Details copied to the form; verify all fields before saving.")
+                }) { Text(tr("تأیید و انتقال به فرم", "تأكيد ونقل إلى النموذج", "Confirm and fill form")) }
+            },
+            dismissButton = { TextButton(onClick = { receiptOcrDraft = null }) { Text(tr("رد کردن", "تجاهل", "Discard")) } }
+        )
+    }
 
     val parsedLines = lineDrafts.map { line ->
         val qty = AccountingNumber.parseQuantityMilli(line.quantity) ?: 0L
@@ -433,8 +517,8 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 OutlinedButton(onClick = { filePicker.launch(arrayOf("image/*", "application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (attachmentName.isBlank()) tr("افزودن اسکن یا PDF فاکتور", "إرفاق صورة ممسوحة أو PDF", "Attach scanned invoice / PDF") else attachmentName)
                 }
-                OutlinedButton(onClick = { receiptFilePicker.launch(arrayOf("image/*", "application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (receiptAttachmentName.isBlank()) tr("افزودن عکس یا PDF رسید خرید", "إرفاق صورة أو PDF لإيصال الشراء", "Attach purchase receipt image / PDF") else receiptAttachmentName)
+                OutlinedButton(onClick = { receiptFilePicker.launch(arrayOf("image/*", "application/pdf")) }, enabled = !receiptOcrBusy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (receiptOcrBusy) tr("در حال خواندن تصویر…", "جارٍ قراءة الصورة…", "Reading image…") else if (receiptAttachmentName.isBlank()) tr("افزودن عکس یا PDF رسید خرید", "إرفاق صورة أو PDF لإيصال الشراء", "Attach purchase receipt image / PDF") else receiptAttachmentName)
                 }
                 }
                 Button(onClick = {
