@@ -297,7 +297,8 @@ private fun AiAssistantScreen(projectName: String) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("گفت‌وگو با مدل", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("پرسش خود را بنویسید") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-                OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }\n                OutlinedButton(enabled = !busy, onClick = { runRequest("برای یک فیلم کوتاه فارسی درباره پروژه، یک سناریوی اجرایی شامل عنوان، پیام اصلی، ۶ نمای تصویری با شرح حرکت دوربین، متن گویندگی فارسی هر نما، افکت‌های صوتی و پایان‌بندی بنویس. خروجی را به تفکیک نماها و آماده تولید ارائه کن. از ادعای تولید فایل ویدئویی خودداری کن.") }, modifier = Modifier.fillMaxWidth()) { Text("ساخت سناریو و استوری‌بورد فیلم با هوش مصنوعی") }
+                OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }
+                OutlinedButton(enabled = !busy, onClick = { runRequest("برای یک فیلم کوتاه فارسی درباره پروژه، یک سناریوی اجرایی شامل عنوان، پیام اصلی، ۶ نمای تصویری با شرح حرکت دوربین، متن گویندگی فارسی هر نما، افکت‌های صوتی و پایان‌بندی بنویس. خروجی را به تفکیک نماها و آماده تولید ارائه کن. از ادعای تولید فایل ویدئویی خودداری کن.") }, modifier = Modifier.fillMaxWidth()) { Text("ساخت سناریو و استوری‌بورد فیلم با هوش مصنوعی") }
                 Text(speechInputStatus, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(checked = includeProjectContext, onCheckedChange = { includeProjectContext = it })
