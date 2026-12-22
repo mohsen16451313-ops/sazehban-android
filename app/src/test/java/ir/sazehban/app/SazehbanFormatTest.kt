@@ -1,5 +1,6 @@
 package ir.sazehban.app
 
+import java.time.DateTimeException
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -15,6 +16,24 @@ class SazehbanFormatTest {
 
     @Test fun formatsJalaliDateTimeWithZeroPaddedTime() {
         assertEquals("1403/01/01 08:05", SazehbanFormat.jalaliDateTime(2024, 3, 20, 8, 5))
+    }
+
+    @Test fun rejectsInvalidGregorianDates() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            SazehbanFormat.jalaliDate(2023, 2, 29)
+        }
+        org.junit.Assert.assertThrows(DateTimeException::class.java) {
+            SazehbanFormat.jalaliDate(2024, 13, 1)
+        }
+    }
+
+    @Test fun rejectsInvalidClockValues() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            SazehbanFormat.jalaliDateTime(2024, 3, 20, 24, 0)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            SazehbanFormat.jalaliDateTime(2024, 3, 20, 8, 60)
+        }
     }
 
     @Test fun convertsGregorianNowruzBoundariesToJalali() {
