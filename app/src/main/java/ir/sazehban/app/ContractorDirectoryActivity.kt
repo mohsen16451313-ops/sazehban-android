@@ -30,6 +30,7 @@ import ir.sazehban.app.data.FinanceContractDocumentEntity
 import ir.sazehban.app.data.FinancePaymentEntity
 import ir.sazehban.app.data.SazehbanDatabase
 import kotlinx.coroutines.launch
+import androidx.room.withTransaction
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -91,6 +92,8 @@ private fun directoryFinanceKey(base:String,project:String):String{
     return "${base}_project_${encoded}"
 }
 private fun directoryProjectKey(project:String)=MessageDigest.getInstance("SHA-256")
+    .digest(project.trim().lowercase(Locale.ROOT).toByteArray()).take(16).joinToString(""){"%02x".format(it)}
+private fun directoryLegacyProjectKey(project:String)=MessageDigest.getInstance("SHA-256")
     .digest(project.trim().lowercase(Locale.ROOT).toByteArray()).take(12).joinToString(""){"%02x".format(it)}
 private fun validIranianIban(value:String):Boolean{
     val iban=directoryDigits(value)
@@ -215,8 +218,11 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     val scope=rememberCoroutineScope()
     val organizationId="local-default-organization"
     val key=remember(project){directoryProjectKey(project)}
+    val legacyKey=remember(project){directoryLegacyProjectKey(project)}
     val contractorsKey="contractor_directory_v1_"+key
     val receiptsKey="contractor_receipts_v1_"+key
+    val legacyContractorsKey="contractor_directory_v1_"+legacyKey
+    val legacyReceiptsKey="contractor_receipts_v1_"+legacyKey
     var contractors by remember{mutableStateOf<List<DirectoryContractor>>(emptyList())}
     var receipts by remember{mutableStateOf<List<ContractorReceipt>>(emptyList())}
     var message by remember{mutableStateOf("")}
@@ -358,6 +364,27 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
         }}
     }
     LaunchedEffect(key){
+        // Contractor/receipt records historically used a 12-byte project digest,
+        // while the rest of the app now uses the canonical 16-byte digest.
+        // Migrate both local JSON indexes and Room rows before loading this screen.
+        if(!prefs.contains(contractorsKey) && prefs.contains(legacyContractorsKey)) {
+            prefs.edit().putString(contractorsKey,prefs.getString(legacyContractorsKey,"[]") ?: "[]").apply()
+        }
+        if(!prefs.contains(receiptsKey) && prefs.contains(legacyReceiptsKey)) {
+            prefs.edit().putString(receiptsKey,prefs.getString(legacyReceiptsKey,"[]") ?: "[]").apply()
+        }
+        val legacyTables=listOf("finance_contractors","finance_contractor_bank_accounts",
+            "finance_contractor_receipts","finance_contracts","finance_contract_documents",
+            "finance_payments","finance_expenses","finance_approvals","audit_log")
+        runCatching {
+            database.withTransaction {
+                val sql=database.openHelper.writableDatabase
+                legacyTables.forEach { table ->
+                    sql.execSQL("UPDATE $table SET projectId = ? WHERE organizationId = ? AND projectId = ?",
+                        arrayOf(key,organizationId,legacyKey))
+                }
+            }
+        }.onFailure { message="انتقال سوابق قدیمی استادکاران به شناسه استاندارد پروژه انجام نشد: ${it.message}" }
         load()
         val dao=database.finance()
         // Import the existing local finance ledger once by stable legacy IDs. This preserves old contracts
@@ -508,7 +535,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     Scaffold(topBar={TopAppBar(title={Text("دفتر استادکاران پروژه")},navigationIcon={TextButton(onClick=onBack){Text("بازگشت")}})}){pad->
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
             item{Card{Column(Modifier.fillMaxWidth().padding(12.dp)){
-                Text("پروژه: "+project,style=MaterialTheme.typography.titleLarge)
+                Text("پروژه فعال و محل ذخیره تمام فیش‌ها و پرونده استادکاران: "+project,style=MaterialTheme.typography.titleLarge)
                 Text("ثبت و جست‌وجو در پروژه جاری یا همه پروژه‌های این سازمان انجام می‌شود.")
                 Text("شماره کامل بانکی ذخیره نمی‌شود؛ برای جست‌وجو، اثرانگشت HMAC مبتنی بر کلید Android Keystore و چهار رقم آخر نگهداری می‌شود.",style=MaterialTheme.typography.bodySmall)
             }}}
