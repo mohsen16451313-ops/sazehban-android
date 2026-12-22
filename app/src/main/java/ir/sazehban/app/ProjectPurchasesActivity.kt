@@ -298,8 +298,10 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     message = tr("در حال خواندن متن تصویر روی دستگاه…", "جارٍ قراءة نص الصورة على الجهاز…", "Reading image text on this device…")
                     runCatching {
                         val image = InputImage.fromFilePath(context, Uri.fromFile(File(context.filesDir, path)))
-                        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(image)
+                        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                        recognizer.process(image)
                             .addOnSuccessListener { result ->
+                                recognizer.close()
                                 val draft = parseReceiptOcr(result.text)
                                 receiptOcrDraft = draft
                                 receiptOcrSupplier = draft.supplier
@@ -310,6 +312,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                 message = tr("متن تصویر خوانده شد؛ اطلاعات پیشنهادی را بررسی و تأیید کنید.", "تمت قراءة الصورة؛ راجع البيانات المقترحة.", "Image text read; review the suggested fields.")
                             }
                             .addOnFailureListener {
+                                recognizer.close()
                                 receiptOcrBusy = false
                                 message = tr("خواندن تصویر ناموفق بود؛ فایل ذخیره شده است.", "تعذرت قراءة الصورة؛ الملف محفوظ.", "Image reading failed; the file is saved.")
                             }
@@ -362,7 +365,8 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     if (receiptOcrSupplier.isNotBlank()) vendor = receiptOcrSupplier
                     if (receiptOcrInvoice.isNotBlank()) invoiceNo = receiptOcrInvoice
                     val normalizedDate = receiptOcrDate.replace('.', '/').replace('-', '/')
-                    if (normalizedDate.isNotBlank() && purchaseDate(normalizedDate) != null) invoiceDate = normalizedDate
+                    // Apply only visibly Jalali dates; never reinterpret Gregorian dates as Jalali.
+                    if (normalizedDate.matches(Regex("""14\\d{2}/\\d{1,2}/\\d{1,2}""")) && purchaseDate(normalizedDate) != null) invoiceDate = normalizedDate
                     if (receiptOcrAmount.isNotBlank()) {
                         val candidate = purchaseNumericInput(receiptOcrAmount)
                         if (purchaseMinor(candidate, currency) != null) {
