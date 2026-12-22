@@ -261,9 +261,17 @@ private fun AiAssistantScreen(projectName: String) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("دستیار هوشمند سازه‌بان", style = MaterialTheme.typography.headlineSmall)
-        Text("پروژه فعال: " + projectName.ifBlank { "انتخاب نشده" })
-        Text("برای شروع، پرسش یا درخواستت را بنویس؛ تنظیمات فنی فقط در صورت نیاز باز می‌شوند.", style = MaterialTheme.typography.bodySmall)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("دستیار هوشمند سازه‌بان", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("پروژه فعال: " + projectName.ifBlank { "انتخاب نشده" }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("درخواستت را بنویس یا با صدا بیان کن. تنظیمات تخصصی فقط هنگام نیاز باز می‌شوند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
         OutlinedButton(onClick = { advancedSettingsExpanded = !advancedSettingsExpanded }, modifier = Modifier.fillMaxWidth()) {
             Text(if (advancedSettingsExpanded) "بستن تنظیمات پیشرفته" else "تنظیمات پیشرفته و وضعیت موتور")
         }
@@ -330,8 +338,8 @@ private fun AiAssistantScreen(projectName: String) {
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("گفت‌وگو با مدل", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("پرسش خود را بنویسید") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                Text("درخواست شما", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("چه کاری برایتان انجام دهم؟") }, placeholder = { Text("مثلاً هزینه‌های پروژه را تحلیل کن…") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
                 OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }
                 OutlinedButton(enabled = !busy, onClick = { runRequest("برای یک فیلم کوتاه فارسی درباره پروژه، یک سناریوی اجرایی شامل عنوان، پیام اصلی، ۶ نمای تصویری با شرح حرکت دوربین، متن گویندگی فارسی هر نما، افکت‌های صوتی و پایان‌بندی بنویس. خروجی را به تفکیک نماها و آماده تولید ارائه کن. از ادعای تولید فایل ویدئویی خودداری کن.") }, modifier = Modifier.fillMaxWidth()) { Text("ساخت سناریو و استوری‌بورد فیلم با هوش مصنوعی") }
                 Text(speechInputStatus, style = MaterialTheme.typography.bodySmall)
