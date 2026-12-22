@@ -519,7 +519,39 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                     Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)tr("انتخاب شد") else tr("ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
                 }}
                 }
-                if(selectedContract!=null){OutlinedTextField(payAmount,{payAmount=financeFormatInput(it)},label={Text(tr("مبلغ این مرحله (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("pay")}){Text(if (isListening && voiceTarget == "pay") "■" else tr("🎙"))}});OutlinedTextField(payNote,{payNote=it},label={Text(tr("شرح / شماره رسید"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("paynote")}){Text(tr("🎙"))}});Button(onClick={notice="اجرای پرداخت از این نسخه محلی مجاز نیست؛ ابتدا باید درخواست پرداخت به سرور ارسال و دو تأیید مستقل ثبت شود."},modifier=Modifier.fillMaxWidth(),enabled=false){Text(tr("ثبت پرداخت — قفل امنیتی فعال"))}}
+                if(selectedContract!=null){
+                    OutlinedTextField(payAmount,{payAmount=financeFormatInput(it)},label={Text(tr("مبلغ این مرحله (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("pay")}){Text(if (isListening && voiceTarget == "pay") "■" else tr("🎙"))}})
+                    OutlinedTextField(payNote,{payNote=it},label={Text(tr("شرح / شماره رسید"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("paynote")}){Text(tr("🎙"))}})
+                    Text(tr("ثبت زیر فقط پیش‌نویس محلی است و هیچ انتقال وجه یا تأیید بانکی انجام نمی‌دهد."),style=MaterialTheme.typography.bodySmall)
+                    Button(onClick={
+                        val amount=financeDigits(payAmount)
+                        val selectedId=selectedContract
+                        if(amount<=0||selectedId==null) notice="مبلغ معتبر و قرارداد انتخاب‌شده لازم است."
+                        else financeScope.launch {
+                            runCatching {
+                                val dao=database.finance()
+                                val contract=dao.contracts(organizationId,roomProjectId).firstOrNull {
+                                    it.id.endsWith("-$selectedId") || it.createdAt==selectedId
+                                } ?: error("قرارداد در پایگاه داده پیدا نشد.")
+                                val contractor=dao.contractorById(organizationId,roomProjectId,contract.contractorId)
+                                    ?: error("پرونده پیمانکار پیدا نشد.")
+                                val now=System.currentTimeMillis()
+                                dao.insertPayment(FinancePaymentEntity(
+                                    id="screen-payment-$now", organizationId=organizationId, projectId=roomProjectId,
+                                    contractId=contract.id, contractorId=contractor.id, amount=amount,
+                                    currency="IRR", note=payNote.trim(), receiptUri=null,
+                                    approvalState="DRAFT_LOCAL_UNVERIFIED", paymentMethod="UNSPECIFIED",
+                                    createdBy="local-device-unverified", createdAt=now, updatedAt=now
+                                ))
+                                Triple(now,contract,contractor)
+                            }.onSuccess { (now,contract,contractor) ->
+                                payments.add(FinPayment(now,selectedId,contractor.name,amount,payNote.trim(),financeDate()))
+                                payAmount="";payNote=""
+                                notice="پیش‌نویس پرداخت در Room ذخیره شد؛ پرداخت واقعی، تأیید یا تسویه انجام نشده است."
+                            }.onFailure { notice="ثبت پیش‌نویس پرداخت ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
+                        }
+                    },modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پیش‌نویس پرداخت"))}
+                }
                 OutlinedTextField(search,{search=it},label={Text(tr("جست‌وجوی استادکار با نام"))},modifier=Modifier.fillMaxWidth())
                 Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium)
                 filteredPayments.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(p.name+" | "+financeMoney(p.amount)+" ریال");Text(financeDisplayDate(p.date)+" — "+p.note);TextButton(onClick={notice="حذف سابقه پرداخت فقط از مسیر سند اصلاحی و با تأیید مجاز انجام می‌شود."},enabled=false){Text(tr("حذف قفل است"))}}}}
