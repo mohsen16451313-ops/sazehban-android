@@ -31,6 +31,7 @@ import ir.sazehban.app.data.FinanceContractEntity
 import ir.sazehban.app.data.FinancePaymentEntity
 import ir.sazehban.app.data.FinanceExpenseEntity
 import ir.sazehban.app.data.SazehbanDatabase
+import java.math.BigInteger
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -43,6 +44,7 @@ private fun financeKey(base: String, project: String): String {
 }
 private fun financeDigits(s: String): Long = SazehbanFormat.parseRial(s) ?: 0L
 private fun financeMoney(n: Long) = String.format(Locale.US, "%,d", n)
+private fun financeMoney(n: BigInteger) = String.format(Locale.US, "%,d", n)
 private fun financeFormatInput(input: String): String {
     val normalized = input.map { ch ->
         when (ch) {
@@ -403,7 +405,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     }
     val filteredContracts=contracts.filter{search.isBlank()||it.name.contains(search,true)}
     val filteredPayments=payments.filter{search.isBlank()||it.name.contains(search,true)}
-    val totalPaid=payments.sumOf{it.amount}
+    val totalPaid=payments.fold(BigInteger.ZERO){sum,item->sum.add(BigInteger.valueOf(item.amount))}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text(tr("حسابداری و پرداخت‌های پروژه"),style=MaterialTheme.typography.headlineSmall)
         Text(tr("پروژه فعال: $project"))
@@ -437,7 +439,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 Button(onClick={val n=financeDigits(contractTotal);if(contractorName.isBlank()||n<=0)notice="نام و مبلغ پیش‌نویس را درست وارد کنید." else{contracts.add(FinContract(System.currentTimeMillis(),contractorName.trim(),trade.trim(),n));saveContracts();contractorName="";trade="";contractTotal="";notice="پیش‌نویس اطلاعات استادکار در حافظه همین گوشی ذخیره شد؛ قرارداد معتبر یا امضاشده نیست."}},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پیش‌نویس استادکار"))}
                 Divider()
                 Text(tr("ثبت هر مرحله پرداخت"),style=MaterialTheme.typography.titleMedium)
-                contracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);Text(tr("قرارداد: ")+financeMoney(c.total)+" ریال | پرداخت‌شده: "+financeMoney(payments.filter{it.contractorId==c.id}.sumOf{it.amount})+" | مانده: "+financeMoney((c.total-payments.filter{it.contractorId==c.id}.sumOf{it.amount}).coerceAtLeast(0))+" ریال")
+                contracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);val contractPaid = payments.filter { it.contractorId == c.id }.fold(BigInteger.ZERO) { sum, item -> sum.add(BigInteger.valueOf(item.amount)) }; val contractBalance = BigInteger.valueOf(c.total).subtract(contractPaid); Text(tr("قرارداد: ")+financeMoney(c.total)+" ریال | پرداخت‌شده: "+financeMoney(contractPaid)+" | "+(if(contractBalance.signum()>=0) tr("مانده: ") + financeMoney(contractBalance) + " ریال" else tr("اضافه‌پرداخت: ") + financeMoney(contractBalance.negate()) + " ریال"))
                     Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)tr("انتخاب شد") else tr("ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
                 }}
                 }
