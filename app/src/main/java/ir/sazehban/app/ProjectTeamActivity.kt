@@ -26,7 +26,7 @@ private fun teamOpsEmployeeId(teamId:String):Long {
 }
 
 /** Keep the team directory and the workshop employee/payroll register on one project-scoped identity. */
-private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,project:String,members:List<TeamMember>):Boolean {
+private fun buildOperationsEmployeeSnapshot(prefs:android.content.SharedPreferences,project:String,members:List<TeamMember>):Pair<String,String> {
  val key=teamKey(project)
  val array=runCatching{JSONArray(prefs.getString("ops_employees_project_"+key.substringAfter("team_members_project_"),"[]")?:"[]")}.getOrElse{JSONArray()}
  val linkedIds=members.map{it.id}.toSet()
@@ -55,7 +55,8 @@ private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,
   val id=row.optString("teamMemberId")
   if(id.isNotBlank() && id !in linkedIds) row.put("active",false)
  }
- return prefs.edit().putString("ops_employees_project_"+key.substringAfter("team_members_project_"),array.toString()).commit()
+ val operationsKey="ops_employees_project_"+key.substringAfter("team_members_project_")
+ return operationsKey to array.toString()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,10 +67,10 @@ private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,
  fun persist():Boolean{
   val a=JSONArray()
   members.forEach{m->val p=JSONArray();m.permissions.forEach{p.put(it)};a.put(JSONObject().put("id",m.id).put("name",m.name).put("phone",m.phone).put("department",m.department).put("role",m.role).put("permissions",p).put("testRecord",m.testRecord).put("active",m.active))}
-  val saved=prefs.edit().putString(teamKey(project),a.toString()).commit()
-  if(!saved){notice="ذخیره فهرست کارکنان ناموفق بود؛ فضای ذخیره‌سازی دستگاه را بررسی کنید.";return false}
-  val synced=syncTeamMembersToOperations(prefs,project,members.toList())
-  if(!synced){notice="فهرست کارکنان ذخیره شد، اما همگام‌سازی مرکز عملیات ناموفق بود؛ دوباره ذخیره کنید.";return false}
+  val operationsSnapshot=buildOperationsEmployeeSnapshot(prefs,project,members.toList())
+  val saved=prefs.edit().putString(teamKey(project),a.toString())
+   .putString(operationsSnapshot.first,operationsSnapshot.second).commit()
+  if(!saved){notice="ذخیره یکپارچه فهرست کارکنان و مرکز عملیات ناموفق بود؛ هیچ‌کدام از تغییرات ثبت‌شده تأیید نمی‌شود. فضای ذخیره‌سازی دستگاه را بررسی کنید.";return false}
   val k="team_audit_"+teamKey(project);val log=JSONArray(prefs.getString(k,"[]")?:"[]");log.put(JSONObject().put("at",System.currentTimeMillis()).put("action","team_changed").put("count",members.size));while(log.length()>300)log.remove(0);prefs.edit().putString(k,log.toString()).apply()
   return true
  }
