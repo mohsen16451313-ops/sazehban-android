@@ -11,12 +11,12 @@ android {
 
     defaultConfig {
         // شناسه برنامه را برای سازگاری با نصب‌های قبلی تغییر ندهید.
-        // نسخه انتشار 1.28.0 (versionCode: 128)؛ برای نصب به‌روزرسانی، شناسه برنامه ثابت مانده است.
+        // نسخه انتشار 1.29.0 (versionCode: 129)؛ برای نصب به‌روزرسانی، شناسه برنامه ثابت مانده است.
         applicationId = "ir.sazehban.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 128
-        versionName = "1.28.0"
+        versionCode = 129
+        versionName = "1.29.0"
     }
 
     // امضای ثابت انتشار از متغیرهای محیطی CI خوانده می‌شود.
