@@ -948,13 +948,18 @@ private fun SazehbanApp() {
                                                             .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
                                                             .take(16).joinToString("") { "%02x".format(it) }
                                                         val dao = SazehbanDatabase.get(context).projectProfiles()
-                                                        val loadedOwners = withContext(Dispatchers.IO) {
-                                                            dao.owners("local-default-organization", projectId).filterNot { it.archived }
-                                                        }
-                                                        projectOwners = loadedOwners
                                                         val savedAllocations = withContext(Dispatchers.IO) {
                                                             dao.unitOwners("local-default-organization", projectId, unit.id)
                                                         }
+                                                        val loadedOwners = withContext(Dispatchers.IO) {
+                                                            val activeOwners = dao.owners("local-default-organization", projectId)
+                                                            val linkedArchivedOwners = savedAllocations.mapNotNull { allocation ->
+                                                                dao.ownerForProject("local-default-organization", projectId, allocation.ownerId)
+                                                                    ?.takeIf { it.archived }
+                                                            }
+                                                            (activeOwners + linkedArchivedOwners).distinctBy { it.id }
+                                                        }
+                                                        projectOwners = loadedOwners
                                                         unitOwnerShares = if (savedAllocations.isNotEmpty()) {
                                                             savedAllocations.associate { it.ownerId to String.format(Locale.US, "%.2f", it.shareBasisPoints / 100.0) }
                                                         } else {
