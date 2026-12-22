@@ -71,6 +71,7 @@ private fun migrateLegacyOperationsAmountsToRial(prefs: android.content.SharedPr
 
 private fun opsToday(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 private fun opsMoney(s: String): Long = SazehbanFormat.parseRial(s) ?: 0L
+private fun opsMoneyOrNull(s: String): Long? = SazehbanFormat.parseRial(s)
 private fun opsFormat(n: Long): String = String.format(Locale.US, "%,d", n)
 
 class OperationsActivity : ComponentActivity() {
@@ -128,10 +129,12 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
     var cNumber by remember { mutableStateOf("") }; var cBank by remember { mutableStateOf("") }; var cAmount by remember { mutableStateOf("") }; var cDate by remember { mutableStateOf("") }; var cKind by remember { mutableStateOf("پرداختی") }; var cParty by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var opsSearch by remember(activeProject) { mutableStateOf("") }
-    val filteredProjects=projects.filter{SazehbanSearch.matchesAny(opsSearch,it.name,it.address,it.budget.toString())}
-    val filteredEmployees=employees.filter{SazehbanSearch.matchesAny(opsSearch,it.name,it.phone,it.role,it.project,it.basePay.toString())}
-    val filteredAttendance=attendance.filter{SazehbanSearch.matchesAny(opsSearch,it.employeeName,it.date)}
-    val filteredChecks=checks.filter{SazehbanSearch.matchesAny(opsSearch,it.number,it.bank,it.amount.toString(),it.dueDate,it.kind,it.party)}
+    var appliedOpsSearch by remember(activeProject) { mutableStateOf("") }
+    var editingEmployeeId by remember(activeProject) { mutableStateOf<Long?>(null) }
+    val filteredProjects=projects.filter{SazehbanSearch.matchesAny(appliedOpsSearch,it.name,it.address,it.budget.toString())}
+    val filteredEmployees=employees.filter{SazehbanSearch.matchesAny(appliedOpsSearch,it.name,it.phone,it.role,it.project,it.basePay.toString())}
+    val filteredAttendance=attendance.filter{SazehbanSearch.matchesAny(appliedOpsSearch,it.employeeName,it.date)}
+    val filteredChecks=checks.filter{SazehbanSearch.matchesAny(appliedOpsSearch,it.number,it.bank,it.amount.toString(),it.dueDate,it.kind,it.party)}
     val today=opsToday(); val month=SimpleDateFormat("yyyy-MM",Locale.US).format(Date())
     val dueSoon=checks.filter{c->!c.settled && runCatching{val due=SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(c.dueDate)?.time ?: Long.MAX_VALUE;val now=SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(today)?.time ?: System.currentTimeMillis();due>=now && due-now<=259200000L}.getOrDefault(false)}
 
@@ -144,6 +147,11 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
         if(dueSoon.isNotEmpty()) Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFFFF0D5))){Column(Modifier.padding(12.dp)){Text(tr("هشدار: چک نزدیک سررسید"),fontWeight=FontWeight.Bold,color=Color(0xFF8A4B00));dueSoon.forEach{Text(tr("شماره ")+it.number+" | "+it.dueDate+" | "+opsFormat(it.amount)+" ریال")}}}
         ScrollableTabRow(selectedTabIndex=tab){listOf("پروژه‌ها","کارمندان","حضور و غیاب","چک‌ها","حقوق").forEachIndexed{i,label->Tab(selected=tab==i,onClick={tab=i},text={Text(tr(label))})}}
         OutlinedTextField(opsSearch,{opsSearch=it},label={Text(tr("جست‌وجوی سراسری: پروژه، کارمند، حضور، چک، مبلغ، تاریخ و طرف حساب"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp), modifier=Modifier.fillMaxWidth()) {
+            Button(onClick={appliedOpsSearch=opsSearch.trim();notice=if(appliedOpsSearch.isBlank())"فیلتر جست‌وجو پاک شد؛ همه موارد نمایش داده می‌شوند." else "جست‌وجو تأیید و اجرا شد."},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
+            OutlinedButton(onClick={opsSearch="";appliedOpsSearch="";notice="جست‌وجو پاک شد."}){Text(tr("پاک‌کردن"))}
+        }
+        if(appliedOpsSearch.isNotBlank()) Text(tr("فیلتر فعال: $appliedOpsSearch"),style=MaterialTheme.typography.bodySmall)
         when(tab){
             0->{
                 Text(tr("افزودن پروژه"),fontWeight=FontWeight.Bold)
@@ -166,9 +174,30 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 OutlinedTextField(expectedDays,{expectedDays=it},label={Text(tr("روز کاری ماهانه"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(dailyHours,{dailyHours=it},label={Text(tr("ساعت موظفی روزانه"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(overtimeFactor,{overtimeFactor=it},label={Text(tr("ضریب اضافه‌کاری توافق‌شده"))},modifier=Modifier.fillMaxWidth())
-                Button(onClick={val wage=opsMoney(basePay);if(eName.isBlank()||wage<=0)notice="نام و مبلغ قرارداد را وارد کن." else{employees.add(OpsEmployee(System.currentTimeMillis(),eName.trim(),ePhone.trim(),eRole.trim(),eProject.trim().ifBlank { activeProject },payType,wage,(SazehbanFormat.parseRial(expectedDays) ?: 26L).coerceIn(1L,31L).toInt(),(SazehbanFormat.parseRial(dailyHours) ?: 8L).coerceIn(1L,24L).toInt(),(SazehbanFormat.parseDecimal(overtimeFactor,3)?.toDouble()?.takeIf{it.isFinite()} ?: 1.4).coerceIn(1.0,10.0)));saveEmployees();eName="";ePhone="";eRole="";eProject="";basePay="";notice="کارمند ذخیره شد."}},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره کارمند"))}
+                Button(onClick={
+                    val wage=opsMoneyOrNull(basePay)
+                    val days=SazehbanFormat.parseRial(expectedDays)
+                    val hours=SazehbanFormat.parseRial(dailyHours)
+                    val factor=SazehbanFormat.parseDecimal(overtimeFactor,3)?.toDouble()?.takeIf{it.isFinite()}
+                    if(eName.isBlank()||wage==null||wage<=0L||days==null||days !in 1L..31L||hours==null||hours !in 1L..24L||factor==null||factor !in 1.0..10.0) {
+                        notice="نام، مبلغ معتبر، روز کاری ۱ تا ۳۱، ساعت روزانه ۱ تا ۲۴ و ضریب ۱ تا ۱۰ را دقیق وارد کنید."
+                    } else {
+                        val item=OpsEmployee(editingEmployeeId ?: System.currentTimeMillis(),eName.trim(),ePhone.trim(),eRole.trim(),eProject.trim().ifBlank { activeProject },payType,wage,days.toInt(),hours.toInt(),factor)
+                        val existingIndex=employees.indexOfFirst{it.id==editingEmployeeId}
+                        if(existingIndex>=0) employees[existingIndex]=item else employees.add(item)
+                        saveEmployees()
+                        editingEmployeeId=null;eName="";ePhone="";eRole="";eProject="";basePay="";expectedDays="26";dailyHours="8";overtimeFactor="1.4"
+                        notice="اطلاعات کارمند در پروژه «$activeProject» ذخیره شد."
+                    }
+                },modifier=Modifier.fillMaxWidth()){Text(if(editingEmployeeId==null)tr("ذخیره کارمند") else tr("ذخیره ویرایش کارمند"))}
                 Text(tr("کارمندان: ")+employees.size,fontWeight=FontWeight.Bold)
-                filteredEmployees.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(e.name,fontWeight=FontWeight.Bold);Text(e.role+" | "+e.project);Text(tr(e.payType)+": "+opsFormat(e.basePay)+" ریال");Text(tr("تماس: ")+e.phone);TextButton(onClick={employees.remove(e);saveEmployees();notice="کارمند حذف شد."}){Text(tr("حذف کارمند"))}}}}
+                filteredEmployees.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){
+                    Text(e.name,fontWeight=FontWeight.Bold);Text(e.role+" | "+e.project);Text(tr(e.payType)+": "+opsFormat(e.basePay)+" ریال");Text(tr("تماس: ")+e.phone)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        TextButton(onClick={editingEmployeeId=e.id;eName=e.name;ePhone=e.phone;eRole=e.role;eProject=e.project;payType=e.payType;basePay=e.basePay.toString();expectedDays=e.expectedDays.toString();dailyHours=e.dailyHours.toString();overtimeFactor=e.overtimeFactor.toString();notice="اطلاعات کارمند برای ویرایش بارگذاری شد."}){Text(tr("ویرایش"))}
+                        TextButton(onClick={employees.remove(e);saveEmployees();if(editingEmployeeId==e.id)editingEmployeeId=null;notice="کارمند حذف شد."}){Text(tr("حذف کارمند"))}
+                    }
+                }}}
             }
             2->{
                 Text(tr("ثبت ساعت ورود و خروج"),fontWeight=FontWeight.Bold)
@@ -190,7 +219,13 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 OutlinedTextField(cDate,{cDate=it},label={Text(tr("سررسید به شکل YYYY-MM-DD"))},modifier=Modifier.fillMaxWidth())
                 Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("پرداختی","دریافتی").forEach{FilterChip(selected=cKind==it,onClick={cKind=it},label={Text(it)})}}
                 OutlinedTextField(cParty,{cParty=it},label={Text(tr("طرف حساب / در وجه"))},modifier=Modifier.fillMaxWidth())
-                Button(onClick={val valid=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).apply{isLenient=false}.parse(cDate);true}.getOrDefault(false);if(cNumber.isBlank()||cParty.isBlank()||opsMoney(cAmount)<=0||!valid)notice="شماره چک، نام طرف حساب، مبلغ و تاریخ معتبر لازم است." else{checks.add(OpsCheck(System.currentTimeMillis(),cNumber.trim(),cBank.trim(),opsMoney(cAmount),cDate.trim(),cKind,cParty.trim(),false));saveChecks();cNumber="";cBank="";cAmount="";cDate="";cParty="";notice="چک ذخیره شد."}},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره چک"))}
+                Button(onClick={
+                    val parsedAmount=opsMoneyOrNull(cAmount)
+                    val parsedDate=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).apply{isLenient=false}.parse(cDate.trim())}.getOrNull()
+                    val validDate=parsedDate!=null && SimpleDateFormat("yyyy-MM-dd",Locale.US).format(parsedDate)==cDate.trim()
+                    if(cNumber.isBlank()||cParty.isBlank()||parsedAmount==null||parsedAmount<=0L||!validDate)notice="شماره چک، نام طرف حساب، مبلغ عددی مثبت و تاریخ واقعی معتبر لازم است."
+                    else{checks.add(OpsCheck(System.currentTimeMillis(),cNumber.trim(),cBank.trim(),parsedAmount,cDate.trim(),cKind,cParty.trim(),false));saveChecks();cNumber="";cBank="";cAmount="";cDate="";cParty="";notice="چک در پروژه «$activeProject» ذخیره شد."}
+                },modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره چک"))}
                 Text(tr("چک‌های ثبت‌شده: ")+checks.size,fontWeight=FontWeight.Bold)
                 filteredChecks.sortedBy{it.dueDate}.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(tr(c.kind)+" | "+tr("شماره ")+c.number,fontWeight=FontWeight.Bold);Text(c.bank+" | "+c.party);Text(opsFormat(c.amount)+" ریال | سررسید "+c.dueDate);Text(if(c.settled)tr("تسویه شده") else tr("در انتظار تسویه"),color=if(c.settled)Color(0xFF16834A) else Color(0xFFB36A00));Row{TextButton(onClick={val i=checks.indexOf(c);if(i>=0){checks[i]=c.copy(settled=!c.settled);saveChecks()}}){Text(if(c.settled)tr("بازگردانی") else tr("ثبت تسویه"))};TextButton(onClick={checks.remove(c);saveChecks();notice="چک حذف شد."}){Text(tr("حذف"))}}}}}
             }
