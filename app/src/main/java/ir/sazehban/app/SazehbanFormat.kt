@@ -17,7 +17,7 @@ object SazehbanFormat {
   if(maxFractionDigits<0) return null
   val normalized=normalizeNumericInput(value)
   val integerPart="(?:[0-9]+|[0-9]{1,3}(?:[,،٬][0-9]{3})+)"
-  val pattern=Regex("$integerPart(?:\\\\.[0-9]{0,$maxFractionDigits})?")
+  val pattern=Regex("$integerPart(?:\\.[0-9]{0,$maxFractionDigits})?")
   if(!pattern.matches(normalized)) return null
   val canonical=normalized.filterNot { it==',' || it=='،' || it=='٬' }
   return runCatching { BigDecimal(canonical) }.getOrNull()
