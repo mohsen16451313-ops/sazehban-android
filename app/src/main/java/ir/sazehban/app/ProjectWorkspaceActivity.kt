@@ -242,6 +242,9 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                         WorkspaceButton("خریدها، فروشندگان و فاکتورها", "Purchases") {
                             context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", projectName))
                         }
+                        WorkspaceButton("فروش واحدها، قرارداد خریدار و دفتر چک", "Sales") {
+                            context.startActivity(Intent(context, ProjectSalesActivity::class.java).putExtra("project_name", projectName))
+                        }
                         WorkspaceButton("قراردادها، استادکاران و فیش‌ها", "Contractors") {
                             context.startActivity(Intent(context, ContractorDirectoryActivity::class.java).putExtra("project_name", projectName))
                         }
