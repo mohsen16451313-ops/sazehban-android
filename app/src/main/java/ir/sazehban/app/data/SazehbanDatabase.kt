@@ -260,6 +260,48 @@ interface ProjectProfileDao {
         deleteUnitOwners(organizationId, projectId, unitId)
         if (owners.isNotEmpty()) insertUnitOwners(owners)
     }
+
+    @Transaction
+    suspend fun updateUnitWithOwners(
+        organizationId: String,
+        projectId: String,
+        unitId: String,
+        buildingNumber: Int,
+        unitNumber: String,
+        floorNumber: Int,
+        useType: String,
+        areaSqm: Double,
+        parkingNumber: String?,
+        storageNumber: String?,
+        saleStatus: String,
+        salePriceRial: Long,
+        notes: String,
+        updatedAt: Long,
+        owners: List<ProjectUnitOwnerEntity>
+    ): Int {
+        require(buildingNumber > 0) { "شماره ساختمان باید عددی مثبت باشد." }
+        require(unitNumber.isNotBlank()) { "شماره واحد الزامی است." }
+        require(areaSqm >= 0.0 && areaSqm.isFinite()) { "متراژ واحد نامعتبر است." }
+        require(salePriceRial >= 0L) { "قیمت فروش نمی‌تواند منفی باشد." }
+        validateUnitOwnershipShares(owners.map { UnitOwnerShare(it.ownerId, it.shareBasisPoints) })
+        require(owners.all { it.organizationId == organizationId && it.projectId == projectId && it.unitId == unitId }) {
+            "مالکیت واحد به پروژه یا سازمان دیگری تعلق دارد."
+        }
+        owners.forEach { owner ->
+            require(activeOwner(organizationId, projectId, owner.ownerId) != null) {
+                "یکی از مالکان انتخاب‌شده در این پروژه وجود ندارد یا بایگانی شده است."
+            }
+        }
+        val legacyOwnerId = owners.singleOrNull()?.takeIf { it.shareBasisPoints == 10_000 }?.ownerId
+        val changed = updateUnit(
+            organizationId, projectId, unitId, buildingNumber, unitNumber, floorNumber, useType,
+            areaSqm, parkingNumber, storageNumber, legacyOwnerId, saleStatus, salePriceRial, notes, updatedAt
+        )
+        check(changed == 1) { "واحد پیدا نشد یا بایگانی شده است." }
+        deleteUnitOwners(organizationId, projectId, unitId)
+        if (owners.isNotEmpty()) insertUnitOwners(owners)
+        return changed
+    }
 }
 
 @Dao
