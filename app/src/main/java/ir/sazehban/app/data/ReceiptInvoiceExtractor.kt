@@ -28,8 +28,8 @@ data class InvoiceExtractionDraft(
     val discountMinor: ExtractedField<Long>,
     val taxMinor: ExtractedField<Long>,
     val totalMinor: ExtractedField<Long>,
-    val currency: ExtractedField<String>,
-    val lines: List<ExtractedInvoiceLine>,
+    private val amountRegex = Regex("""(?<![\p{L}\d])([0-9][0-9,٬٫. ]{0,18})""")
+    private val dateRegex = Regex("""(?<!\d)(1[34]\d{2}|20\d{2})[/-](0?[1-9]|1[0-2])[/-](0?[1-9]|[12]\d|3[01])(?!\d)""")
     val normalizedOcrText: String,
     val warnings: List<String>
 ) {
