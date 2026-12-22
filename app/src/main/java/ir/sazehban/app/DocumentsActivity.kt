@@ -89,7 +89,7 @@ private suspend fun downloadPersianArabicModels(context: Context) = withContext(
                 "دریافت مدل ${model.code} ناموفق بود (HTTP ${connection.responseCode})."
             }
             val declaredLength = connection.contentLengthLong
-            check(declaredLength in 1..model.maxBytes) { "اندازه مدل ${model.code} معتبر نیست." }
+            check(declaredLength == -1L || declaredLength in 1..model.maxBytes) { "اندازه مدل ${model.code} معتبر نیست." }
             connection.inputStream.use { input ->
                 temporary.outputStream().buffered().use { output ->
                     val buffer = ByteArray(16 * 1024)
@@ -103,7 +103,9 @@ private suspend fun downloadPersianArabicModels(context: Context) = withContext(
                     }
                 }
             }
-            check(temporary.length() == declaredLength) { "دریافت مدل ${model.code} ناقص است." }
+            check(temporary.length() in 1..model.maxBytes && (declaredLength <= 0L || temporary.length() == declaredLength)) {
+                "دریافت مدل ${model.code} ناقص است."
+            }
             check(sha256(temporary) == model.sha256) { "اعتبارسنجی امنیتی مدل ${model.code} ناموفق بود." }
             check(temporary.renameTo(target)) { "ذخیره مدل ${model.code} ناموفق بود." }
         } catch (error: Exception) {
