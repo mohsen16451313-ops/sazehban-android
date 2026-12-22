@@ -64,6 +64,7 @@ private fun buildOperationsEmployeeSnapshot(prefs:android.content.SharedPreferen
  val context=androidx.compose.ui.platform.LocalContext.current
  val prefs=remember{context.getSharedPreferences("sazehban_data",Context.MODE_PRIVATE)}
  val members=remember(project){mutableStateListOf<TeamMember>().apply{runCatching{val a=JSONArray(prefs.getString(teamKey(project),"[]")?:"[]");for(i in 0 until a.length()){val o=a.getJSONObject(i);val p=o.optJSONArray("permissions")?:JSONArray();add(TeamMember(o.optString("id"),o.optString("name"),o.optString("phone"),o.optString("department"),o.optString("role"),(0 until p.length()).map{p.optString(it)}.toSet(),o.optBoolean("testRecord"),o.optBoolean("active",true)))}}}}
+ var notice by remember{mutableStateOf("")}
  fun persist():Boolean{
   val a=JSONArray()
   members.forEach{m->val p=JSONArray();m.permissions.forEach{p.put(it)};a.put(JSONObject().put("id",m.id).put("name",m.name).put("phone",m.phone).put("department",m.department).put("role",m.role).put("permissions",p).put("testRecord",m.testRecord).put("active",m.active))}
@@ -74,7 +75,7 @@ private fun buildOperationsEmployeeSnapshot(prefs:android.content.SharedPreferen
   val k="team_audit_"+teamKey(project);val log=JSONArray(prefs.getString(k,"[]")?:"[]");log.put(JSONObject().put("at",System.currentTimeMillis()).put("action","team_changed").put("count",members.size));while(log.length()>300)log.remove(0);prefs.edit().putString(k,log.toString()).apply()
   return true
  }
- var name by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var department by remember{mutableStateOf("مدیریت پروژه")};var role by remember{mutableStateOf("کارمند")};var testRecord by remember{mutableStateOf(false)};var pendingDeleteId by remember{mutableStateOf<String?>(null)};var editingMemberId by remember{mutableStateOf<String?>(null)};var selectedPermissions by remember{mutableStateOf(setOf("مشاهده پروژه"))};var notice by remember{mutableStateOf("")};var confirmClean by remember{mutableStateOf(false)};var teamSearch by remember{mutableStateOf("")};var appliedTeamSearch by remember{mutableStateOf("")}
+ var name by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var department by remember{mutableStateOf("مدیریت پروژه")};var role by remember{mutableStateOf("کارمند")};var testRecord by remember{mutableStateOf(false)};var pendingDeleteId by remember{mutableStateOf<String?>(null)};var editingMemberId by remember{mutableStateOf<String?>(null)};var selectedPermissions by remember{mutableStateOf(setOf("مشاهده پروژه"))};var confirmClean by remember{mutableStateOf(false)};var teamSearch by remember{mutableStateOf("")};var appliedTeamSearch by remember{mutableStateOf("")}
  val departments=listOf("مدیریت پروژه","دفتر فنی و مهندسی","حسابداری و مالی","خرید و تدارکات","انبار","کارگاه و اجرا","ایمنی و HSE","کنترل کیفیت","منابع انسانی")
  val roles=listOf("مدیر پروژه","معاون مدیر پروژه","حسابدار","مهندس ناظر","مهندس اجرا","مسئول خرید","انباردار","مسئول HSE","سرپرست کارگاه","استادکار","کارمند")
  val permissions=listOf("مشاهده پروژه","ثبت اطلاعات","ویرایش اطلاعات","ثبت هزینه","مشاهده مالی","تأیید هزینه","مدیریت خرید","مدیریت اسناد","گزارش‌گیری","مدیریت کارکنان","حذف اطلاعات")
