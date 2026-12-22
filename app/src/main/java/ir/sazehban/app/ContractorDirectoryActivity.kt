@@ -1017,7 +1017,7 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                             message="فیش «${r.fileName}» برای استادکار «${c.name}» در پروژه «${r.projectName}» در دفتر استادکاران و پایگاه داده ثبت شد؛ وضعیت: پیش‌نویس."
                                             amount="";note="";filePath="";fileName=""
                                         }
-                                        .onFailure{message="ثبت فیش کامل نشد: ${it.message ?: "خطای ذخیره‌سازی"}"}
+                                        .onFailure{message="فیش در فهرست محلی پروژه ذخیره شد، اما ثبت آن در دفتر حسابداری کامل نشد. با بازکردن دوباره همین پروژه، انتقال مجدد انجام می‌شود. علت: ${it.message ?: "خطای ذخیره‌سازی"}"}
                                     savingReceipt=false
                                 }
                             }
