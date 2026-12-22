@@ -178,6 +178,9 @@ interface ProjectProfileDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertOwners(owners: List<ProjectOwnerEntity>)
 
+    @Query("SELECT * FROM project_owners WHERE id = :ownerId AND organizationId = :organizationId AND projectId = :projectId LIMIT 1")
+    suspend fun ownerForProject(organizationId: String, projectId: String, ownerId: String): ProjectOwnerEntity?
+
     @Query("SELECT * FROM project_owners WHERE id = :ownerId AND organizationId = :organizationId AND projectId = :projectId AND archived = 0 LIMIT 1")
     suspend fun activeOwner(organizationId: String, projectId: String, ownerId: String): ProjectOwnerEntity?
 
@@ -287,9 +290,13 @@ interface ProjectProfileDao {
         require(owners.all { it.organizationId == organizationId && it.projectId == projectId && it.unitId == unitId }) {
             "مالکیت واحد به پروژه یا سازمان دیگری تعلق دارد."
         }
+        val existingOwnerIds = unitOwners(organizationId, projectId, unitId).map { it.ownerId }.toSet()
         owners.forEach { owner ->
-            require(activeOwner(organizationId, projectId, owner.ownerId) != null) {
-                "یکی از مالکان انتخاب‌شده در این پروژه وجود ندارد یا بایگانی شده است."
+            val active = activeOwner(organizationId, projectId, owner.ownerId) != null
+            val archivedButAlreadyLinked = owner.ownerId in existingOwnerIds &&
+                ownerForProject(organizationId, projectId, owner.ownerId)?.archived == true
+            require(active || archivedButAlreadyLinked) {
+                "مالک جدید باید فعال باشد؛ مالک بایگانی‌شده فقط در صورت حفظ ارتباط قبلی مجاز است."
             }
         }
         val legacyOwnerId = owners.singleOrNull()?.takeIf { it.shareBasisPoints == 10_000 }?.ownerId
