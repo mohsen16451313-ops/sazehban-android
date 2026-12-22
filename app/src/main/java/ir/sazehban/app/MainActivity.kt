@@ -1233,11 +1233,18 @@ private fun SazehbanApp() {
                                             .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
                                             .take(16).joinToString("") { "%02x".format(it) }
                                         withContext(Dispatchers.IO) {
-                                            val changed = SazehbanDatabase.get(context).projectProfiles().updateUnit(
+                                            val profileDao = SazehbanDatabase.get(context).projectProfiles()
+                                            val ownerId = unitOwnerId.trim().ifBlank { null }
+                                            if (ownerId != null) {
+                                                check(profileDao.activeOwner("local-default-organization", projectId, ownerId) != null) {
+                                                    "مالک انتخاب‌شده در همین پروژه وجود ندارد یا بایگانی شده است."
+                                                }
+                                            }
+                                            val changed = profileDao.updateUnit(
                                                 "local-default-organization", projectId, target.id, building!!,
                                                 unitNumber.trim(), floor!!, unitUseType, area!!,
                                                 unitParking.trim().ifBlank { null }, unitStorage.trim().ifBlank { null },
-                                                unitOwnerId.trim().ifBlank { null }, unitSaleStatus, price, unitNotes.trim(),
+                                                ownerId, unitSaleStatus, price, unitNotes.trim(),
                                                 System.currentTimeMillis()
                                             )
                                             check(changed == 1) { "واحد پیدا نشد یا بایگانی شده است." }
