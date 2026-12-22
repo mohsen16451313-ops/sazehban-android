@@ -99,6 +99,7 @@ private fun AiAssistantScreen(projectName: String) {
     var remoteAiConsent by remember { mutableStateOf(false) }
     var freeRemoteConfirmed by remember { mutableStateOf(false) }
     var approveSensitiveContext by remember { mutableStateOf(false) }
+    var advancedSettingsExpanded by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
     val speechInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -262,6 +263,11 @@ private fun AiAssistantScreen(projectName: String) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("دستیار هوشمند سازه‌بان", style = MaterialTheme.typography.headlineSmall)
         Text("پروژه فعال: " + projectName.ifBlank { "انتخاب نشده" })
+        Text("برای شروع، پرسش یا درخواستت را بنویس؛ تنظیمات فنی فقط در صورت نیاز باز می‌شوند.", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = { advancedSettingsExpanded = !advancedSettingsExpanded }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (advancedSettingsExpanded) "بستن تنظیمات پیشرفته" else "تنظیمات پیشرفته و وضعیت موتور")
+        }
+        if (advancedSettingsExpanded) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("وضعیت هوش مصنوعی روی همین گوشی", style = MaterialTheme.typography.titleMedium)
@@ -320,6 +326,7 @@ private fun AiAssistantScreen(projectName: String) {
                     status = "کلید ذخیره‌شده از این دستگاه پاک شد."
                 }, modifier = Modifier.fillMaxWidth()) { Text("پاک‌کردن کلید ذخیره‌شده") }
             }
+        }
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
