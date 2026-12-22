@@ -46,6 +46,27 @@ private fun purchaseProjectId(name: String): String {
 private fun purchaseDate(s: String): Long? = runCatching {
     LocalDate.parse(s.trim(), DateTimeFormatter.ISO_LOCAL_DATE).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 }.getOrNull()
+private fun purchaseNumericInput(input: String, allowDecimal: Boolean, maxDecimals: Int): String {
+    val normalized = AccountingNumber.normalize(input).replace("٫", ".")
+    val output = StringBuilder()
+    var decimalSeen = false
+    var decimalCount = 0
+    normalized.forEach { ch ->
+        when {
+            ch in '0'..'9' -> {
+                if (!decimalSeen || decimalCount < maxDecimals) output.append(ch)
+                if (decimalSeen) decimalCount++
+            }
+            ch == '.' && allowDecimal && !decimalSeen -> {
+                output.append(ch)
+                decimalSeen = true
+            }
+        }
+    }
+    return output.toString()
+}
+private fun purchaseMoneyInput(input: String, currency: String): String =
+    purchaseNumericInput(input, currency == AccountingCurrency.USD, if (currency == AccountingCurrency.USD) 2 else 0)
 private fun purchaseMinor(s: String, currency: String): Long? =
     AccountingNumber.parseMoneyMinor(s, currency)
 private fun purchaseMoney(n: Long, currency: String) =
@@ -365,10 +386,10 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                             Text(tr("ردیف ", "البند ", "Line ") + (index + 1))
                             OutlinedTextField(line.description, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(description = v) } }, label = { Text(tr("شرح کالا / خدمات", "وصف السلعة / الخدمة", "Item / service")) }, modifier = Modifier.fillMaxWidth())
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(line.quantity, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(quantity = v) } }, label = { Text(tr("تعداد", "الكمية", "Quantity")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                                OutlinedTextField(line.quantity, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(quantity = purchaseNumericInput(v, true, 3)) } }, label = { Text(tr("تعداد", "الكمية", "Quantity")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                                 OutlinedTextField(line.unit, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(unit = v) } }, label = { Text(tr("واحد", "الوحدة", "Unit")) }, modifier = Modifier.weight(1f))
                             }
-                            OutlinedTextField(line.unitPrice, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(unitPrice = v) } }, label = { Text(tr("قیمت واحد", "سعر الوحدة", "Unit price")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(line.unitPrice, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(unitPrice = purchaseMoneyInput(v, currency)) } }, label = { Text(tr("قیمت واحد", "سعر الوحدة", "Unit price")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                             if (lineDrafts.size > 1) TextButton(onClick = { lineDrafts = lineDrafts.filterIndexed { i, _ -> i != index } }) { Text(tr("حذف ردیف", "حذف البند", "Remove line")) }
                         }
                     }
@@ -377,8 +398,8 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     Text(tr("＋ افزودن ردیف کالا", "＋ إضافة بند", "＋ Add line item"))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(discount, { discount = it }, label = { Text(tr("تخفیف", "الخصم", "Discount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(tax, { tax = it }, label = { Text(tr("مالیات", "الضريبة", "Tax")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(discount, { discount = purchaseMoneyInput(it, currency) }, label = { Text(tr("تخفیف", "الخصم", "Discount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(tax, { tax = purchaseMoneyInput(it, currency) }, label = { Text(tr("مالیات", "الضريبة", "Tax")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 }
                 Text(tr("جمع فاکتور: ", "إجمالي الفاتورة: ", "Invoice total: ") + purchaseMoney(total, currency), style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(terms, { terms = it }, label = { Text(tr("شرایط پرداخت", "شروط الدفع", "Payment terms")) }, modifier = Modifier.fillMaxWidth())
@@ -387,7 +408,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     Card {
                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(tr("قسط ", "القسط ", "Installment ") + (index + 1))
-                            OutlinedTextField(installment.amount, { value -> installmentDrafts = installmentDrafts.toMutableList().also { it[index] = installment.copy(amount = value) } }, label = { Text(tr("مبلغ قسط", "مبلغ القسط", "Installment amount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(installment.amount, { value -> installmentDrafts = installmentDrafts.toMutableList().also { it[index] = installment.copy(amount = purchaseMoneyInput(value, currency)) } }, label = { Text(tr("مبلغ قسط", "مبلغ القسط", "Installment amount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(installment.dueDate, { value -> installmentDrafts = installmentDrafts.toMutableList().also { it[index] = installment.copy(dueDate = value) } }, label = { Text(tr("سررسید YYYY-MM-DD", "تاريخ الاستحقاق YYYY-MM-DD", "Due date YYYY-MM-DD")) }, modifier = Modifier.fillMaxWidth())
                             if (installmentDrafts.size > 1) TextButton(onClick = { installmentDrafts = installmentDrafts.filterIndexed { i, _ -> i != index } }) { Text(tr("حذف قسط", "حذف القسط", "Remove installment")) }
                         }
@@ -395,7 +416,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 }
                 OutlinedButton(onClick = { installmentDrafts = installmentDrafts + PurchaseInstallmentDraft(dueDate = LocalDate.now().plusDays(60L * (installmentDrafts.size + 1)).toString()) }, modifier = Modifier.fillMaxWidth()) { Text(tr("＋ افزودن قسط", "＋ إضافة قسط", "＋ Add installment")) }
                 OutlinedTextField(notes, { notes = it }, label = { Text(tr("توضیحات", "ملاحظات", "Notes")) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-                OutlinedTextField(initialPaid, { initialPaid = it }, label = { Text(tr("پرداخت انجام‌شده تا این لحظه", "المدفوع حتى الآن", "Paid so far")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(initialPaid, { initialPaid = purchaseMoneyInput(it, currency) }, label = { Text(tr("پرداخت انجام‌شده تا این لحظه", "المدفوع حتى الآن", "Paid so far")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ پرداخت", "تاريخ الدفع", "Payment date")) }, modifier = Modifier.fillMaxWidth())
                 var expanded by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
@@ -459,7 +480,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                         remainingInitialPaid -= allocated
                                         PurchasePaymentScheduleEntity(
                                             scheduleIds[index], PURCHASE_ORG, projectId, invoiceId, amount, allocated, currency,
-                                            method, terms.trim(), installmentDates[index], if (allocated > 0L) paidAt else null, null, null,
+                                            method, listOf(terms.trim(), "ثبت‌کننده: ${employeeName.trim()}", "پروژه: $projectName").filter { it.isNotBlank() }.joinToString(" | "), installmentDates[index], if (allocated > 0L) paidAt else null, null, null,
                                             "PENDING_APPROVAL",
                                             now, now
                                         ).copy(receiptPath = if (index == 0) receiptAttachment else null)
@@ -547,7 +568,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     paymentHistory.forEach { p ->
                         Text(purchaseMoney(p.amountMinor, p.currency) + " • " + java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(p.paidAt)) + " • " + p.paymentMethod + (p.referenceNumber?.let { " • " + it } ?: ""))
                     }
-                    OutlinedTextField(nextPayment, { nextPayment = it }, label = { Text(tr("مبلغ پرداخت جدید", "مبلغ الدفعة الجديدة", "New payment amount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(nextPayment, { nextPayment = purchaseMoneyInput(it, inv.currency) }, label = { Text(tr("مبلغ پرداخت جدید", "مبلغ الدفعة الجديدة", "New payment amount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ واقعی پرداخت", "تاريخ الدفع الفعلي", "Actual payment date")) }, modifier = Modifier.fillMaxWidth())
                     var paymentMethodExpanded by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(expanded = paymentMethodExpanded, onExpandedChange = { paymentMethodExpanded = it }) {
@@ -563,7 +584,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         val amount = purchaseMinor(nextPayment, inv.currency)
                         val date = purchaseDate(paidDate)
                         val outstanding = schedules.sumOf { (it.amountMinor - it.paidMinor).coerceAtLeast(0L) }
-                        if (amount == null || amount <= 0L || date == null || schedules.isEmpty() || amount > outstanding) {
+                        if (employeeName.isBlank() || amount == null || amount <= 0L || date == null || schedules.isEmpty() || amount > outstanding) {
                             message = tr("مبلغ، تاریخ یا مانده قابل پرداخت معتبر نیست.", "المبلغ أو التاريخ أو الرصيد غير صالح.", "Invalid amount, date or remaining balance.")
                         } else scope.launch {
                             val changed = db.withTransaction {
@@ -576,10 +597,11 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                     val now = System.currentTimeMillis()
                                     val updated = dao.recordPayment(schedule.id, PURCHASE_ORG, projectId, accumulated, date, nextPaymentMethod, reference.ifBlank { null }, schedule.receiptPath, state, now)
                                     if (updated != 1) throw IllegalStateException("به‌روزرسانی قسط ناموفق بود.")
+                                    require(employeeName.isNotBlank()) { "نام ثبت‌کننده برای هر پرداخت الزامی است." }
                                     dao.insertPayment(PurchasePaymentEntity(
                                         UUID.randomUUID().toString(), PURCHASE_ORG, projectId, inv.id, schedule.id,
                                         allocation.amountMinor, inv.currency, nextPaymentMethod, date, reference.ifBlank { null },
-                                        null, "ثبت پرداخت جدید", now
+                                        null, "ثبت پرداخت جدید | ثبت‌کننده: ${employeeName.trim()} | پروژه: $projectName", now
                                     ))
                                     updatedCount++
                                 }
