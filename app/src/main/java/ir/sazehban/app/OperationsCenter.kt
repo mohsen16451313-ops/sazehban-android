@@ -167,7 +167,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 OutlinedTextField(eName,{eName=it},label={Text(tr("نام و نام خانوادگی"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(ePhone,{ePhone=it},label={Text(tr("شماره تماس"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(eRole,{eRole=it},label={Text(tr("سمت / تخصص"))},modifier=Modifier.fillMaxWidth())
-                OutlinedTextField(eProject,{eProject=it},label={Text(tr("پروژه محل خدمت"))},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(value=activeProject,onValueChange={},readOnly=true,label={Text(tr("پروژه محل خدمت؛ از پروژه فعال تعیین می‌شود"))},modifier=Modifier.fillMaxWidth())
                 Text(tr("نوع قرارداد پرداخت"))
                 Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("ماهانه","روزانه","ساعتی").forEach{FilterChip(selected=payType==it,onClick={payType=it},label={Text(tr(it))})}}
                 OutlinedTextField(basePay,{basePay=opsFormatInput(it)},label={Text(tr("مبلغ پایه قرارداد به ریال"))},modifier=Modifier.fillMaxWidth())
@@ -182,7 +182,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                     if(eName.isBlank()||wage==null||wage<=0L||days==null||days !in 1L..31L||hours==null||hours !in 1L..24L||factor==null||factor !in 1.0..10.0) {
                         notice="نام، مبلغ معتبر، روز کاری ۱ تا ۳۱، ساعت روزانه ۱ تا ۲۴ و ضریب ۱ تا ۱۰ را دقیق وارد کنید."
                     } else {
-                        val item=OpsEmployee(editingEmployeeId ?: System.currentTimeMillis(),eName.trim(),ePhone.trim(),eRole.trim(),eProject.trim().ifBlank { activeProject },payType,wage,days.toInt(),hours.toInt(),factor)
+                        val item=OpsEmployee(editingEmployeeId ?: System.currentTimeMillis(),eName.trim(),ePhone.trim(),eRole.trim(),activeProject,payType,wage,days.toInt(),hours.toInt(),factor)
                         val existingIndex=employees.indexOfFirst{it.id==editingEmployeeId}
                         if(existingIndex>=0) employees[existingIndex]=item else employees.add(item)
                         saveEmployees()
@@ -194,7 +194,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 filteredEmployees.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){
                     Text(e.name,fontWeight=FontWeight.Bold);Text(e.role+" | "+e.project);Text(tr(e.payType)+": "+opsFormat(e.basePay)+" ریال");Text(tr("تماس: ")+e.phone)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        TextButton(onClick={editingEmployeeId=e.id;eName=e.name;ePhone=e.phone;eRole=e.role;eProject=e.project;payType=e.payType;basePay=e.basePay.toString();expectedDays=e.expectedDays.toString();dailyHours=e.dailyHours.toString();overtimeFactor=e.overtimeFactor.toString();notice="اطلاعات کارمند برای ویرایش بارگذاری شد."}){Text(tr("ویرایش"))}
+                        TextButton(onClick={editingEmployeeId=e.id;eName=e.name;ePhone=e.phone;eRole=e.role;eProject=activeProject;payType=e.payType;basePay=e.basePay.toString();expectedDays=e.expectedDays.toString();dailyHours=e.dailyHours.toString();overtimeFactor=e.overtimeFactor.toString();notice="اطلاعات کارمند برای ویرایش بارگذاری شد."}){Text(tr("ویرایش"))}
                         TextButton(onClick={employees.remove(e);saveEmployees();if(editingEmployeeId==e.id)editingEmployeeId=null;notice="کارمند حذف شد."}){Text(tr("حذف کارمند"))}
                     }
                 }}}
