@@ -524,18 +524,7 @@ private fun SazehbanApp() {
                             icon = { Text("▦", style = MaterialTheme.typography.titleLarge) },
                             label = { Text(language.text("پروژه‌ها", "المشاريع", "Projects")) }
                         )
-                        NavigationBarItem(
-                            selected = selectedTab == 2,
-                            onClick = { selectedTab = 2 },
-                            icon = { Text("▤", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("هزینه‌ها", "المصروفات", "Costs")) }
-                        )
-                        NavigationBarItem(
-                            selected = false,
-                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java).putExtra("project_name", project)) },
-                            icon = { Text("⚙", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("کارگاه", "الموقع", "Site")) }
-                        )
+
                     }
                 }
             ) { padding ->
