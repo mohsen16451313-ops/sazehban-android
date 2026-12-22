@@ -50,13 +50,14 @@ import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
-private val Navy = Color(0xFF30284A)
-private val NavySoft = Color(0xFF51466F)
-private val Teal = Color(0xFF7565B2)
-private val Gold = Color(0xFFE7DDFB)
-private val Canvas = Color(0xFFF7F5FB)
-private val Ink = Color(0xFF29243A)
-private val Muted = Color(0xFF746E82)
+// Restrained Iranian palette: deep turquoise, warm ivory and a small brass accent.
+private val Navy = Color(0xFF173B3D)
+private val NavySoft = Color(0xFF31585A)
+private val Teal = Color(0xFF145B62)
+private val Gold = Color(0xFFE9DDC4)
+private val Canvas = Color(0xFFF4F7F4)
+private val Ink = Color(0xFF1D3030)
+private val Muted = Color(0xFF647575)
 
 private data class Expense(val title: String, val amount: Long, val project: String, val recordedBy: String = "")
 
@@ -535,7 +536,7 @@ private fun SazehbanApp() {
                                         .putExtra("project_name", project)
                                 )
                             },
-                            icon = { Text("✦", style = MaterialTheme.typography.titleLarge, color = Color(0xFF6653A6)) },
+                            icon = { Text("✦", style = MaterialTheme.typography.titleLarge, color = Teal) },
                             label = { Text(language.text("هوش مصنوعی و استودیو", "الذكاء الاصطناعي والاستوديو", "AI & Studio")) }
                         )
                     }
@@ -549,7 +550,7 @@ private fun SazehbanApp() {
                     item {
                         Column(
                             modifier = Modifier.fillMaxWidth()
-                                .background(Brush.linearGradient(listOf(Color(0xFF31264D), Color(0xFF6653A6), Color(0xFF9385C7))), RoundedCornerShape(26.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFF173B3D), Color(0xFF145B62), Color(0xFF397B78))), RoundedCornerShape(26.dp))
                                 .padding(20.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
