@@ -140,6 +140,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     val scope = rememberCoroutineScope()
     val tr: (String, String, String) -> String = { fa, ar, en -> lang.text(fa, ar, en) }
 
+    var showPurchaseAdvanced by remember { mutableStateOf(false) }
     var employeeName by remember { mutableStateOf("") }
     var vendor by remember { mutableStateOf("") }
     var section by remember { mutableStateOf("") }
@@ -361,19 +362,26 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 OutlinedTextField(employeeName, { employeeName = it }, label = { Text(tr("نام کارمند ثبت‌کننده", "اسم الموظف المسجل", "Employee / submitter name")) },
                     modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { startVoice("employee") }) { Text("🎙") } })
                 OutlinedTextField(vendor, { vendor = it }, label = { Text(tr("نام فروشگاه / تأمین‌کننده", "اسم المتجر / المورد", "Store / supplier")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(section, { section = it }, label = { Text(tr("بخش پروژه", "قسم المشروع", "Project section")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(invoiceNo, { invoiceNo = it }, label = { Text(tr("شماره فاکتور", "رقم الفاتورة", "Invoice number")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(invoiceDate, { invoiceDate = it }, label = { Text(tr("تاریخ فاکتور شمسی YYYY/MM/DD", "تاريخ الفاتورة YYYY/MM/DD", "Invoice date YYYY/MM/DD")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(dueDate, { dueDate = it }, label = { Text(tr("تاریخ سررسید شمسی YYYY/MM/DD", "تاريخ الاستحقاق", "Due date YYYY/MM/DD")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(onClick = { showPurchaseAdvanced = !showPurchaseAdvanced }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (showPurchaseAdvanced) tr("بستن جزئیات بیشتر", "إخفاء التفاصيل الإضافية", "Hide extra details") else tr("جزئیات بیشتر (اختیاری)", "تفاصيل إضافية (اختياري)", "More details (optional)"))
+                }
+                if (showPurchaseAdvanced) {
+                    OutlinedTextField(section, { section = it }, label = { Text(tr("بخش پروژه", "قسم المشروع", "Project section")) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(dueDate, { dueDate = it }, label = { Text(tr("تاریخ سررسید شمسی YYYY/MM/DD", "تاريخ الاستحقاق", "Due date YYYY/MM/DD")) }, modifier = Modifier.fillMaxWidth())
+                }
                 Text(tr("ریز اقلام فاکتور", "تفاصيل بنود الفاتورة", "Invoice line items"), style = MaterialTheme.typography.titleSmall)
                 lineDrafts.forEachIndexed { index, line ->
                     Card {
                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(tr("ردیف ", "البند ", "Line ") + (index + 1))
                             OutlinedTextField(line.description, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(description = v) } }, label = { Text(tr("شرح کالا / خدمات", "وصف السلعة / الخدمة", "Item / service")) }, modifier = Modifier.fillMaxWidth())
+                            if (showPurchaseAdvanced) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(line.quantity, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(quantity = purchaseNumericInput(v)) } }, label = { Text(tr("تعداد", "الكمية", "Quantity")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                                 OutlinedTextField(line.unit, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(unit = v) } }, label = { Text(tr("واحد", "الوحدة", "Unit")) }, modifier = Modifier.weight(1f))
+                            }
                             }
                             OutlinedTextField(line.unitPrice, { v -> lineDrafts = lineDrafts.toMutableList().also { it[index] = line.copy(unitPrice = purchaseMoneyInput(v, currency)) } }, label = { Text(tr("قیمت واحد", "سعر الوحدة", "Unit price")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                             if (lineDrafts.size > 1) TextButton(onClick = { lineDrafts = lineDrafts.filterIndexed { i, _ -> i != index } }) { Text(tr("حذف ردیف", "حذف البند", "Remove line")) }
@@ -383,6 +391,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 OutlinedButton(onClick = { lineDrafts = lineDrafts + PurchaseLineDraft() }, modifier = Modifier.fillMaxWidth()) {
                     Text(tr("＋ افزودن ردیف کالا", "＋ إضافة بند", "＋ Add line item"))
                 }
+                if (showPurchaseAdvanced) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(discount, { discount = purchaseMoneyInput(it, currency) }, label = { Text(tr("تخفیف", "الخصم", "Discount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                     OutlinedTextField(tax, { tax = purchaseMoneyInput(it, currency) }, label = { Text(tr("مالیات", "الضريبة", "Tax")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
@@ -418,6 +427,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 }
                 OutlinedButton(onClick = { receiptFilePicker.launch(arrayOf("image/*", "application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (receiptAttachmentName.isBlank()) tr("افزودن عکس یا PDF رسید خرید", "إرفاق صورة أو PDF لإيصال الشراء", "Attach purchase receipt image / PDF") else receiptAttachmentName)
+                }
                 }
                 Button(onClick = {
                     val issue = purchaseDate(invoiceDate)
