@@ -332,6 +332,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     var paymentRecorder by remember(project) { mutableStateOf("") }
     var search by remember(project) { mutableStateOf("") }
     var expenseTitle by remember(project) { mutableStateOf("") }; var expenseAmount by remember(project) { mutableStateOf("") }; var employeeName by remember(project) { mutableStateOf("") }; var expenseNote by remember(project) { mutableStateOf("") }
+    var expenseSearch by remember(project) { mutableStateOf("") }
     var voiceTarget by remember(project) { mutableStateOf("title") }
     var pendingVoiceTarget by remember(project) { mutableStateOf("title") }
     var voicePreview by remember(project) { mutableStateOf("") }
@@ -444,8 +445,9 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             speechRecognizer?.destroy()
         }
     }
-    val filteredContracts=contracts.filter{SazehbanSearch.matchesAny(search,it.name,it.trade)}
-    val filteredPayments=payments.filter{SazehbanSearch.matchesAny(search,it.name,it.note)}
+    val filteredContracts=contracts.filter{SazehbanSearch.matchesAny(search,it.name,it.trade,it.total.toString())}
+    val filteredPayments=payments.filter{SazehbanSearch.matchesAny(search,it.name,it.note,it.amount.toString(),it.date)}
+    val filteredExpenses=expenses.filter{SazehbanSearch.matchesAny(expenseSearch,it.title,it.employee,it.note,it.status,it.amount.toString(),it.date)}
     val totalPaid=payments.filter { it.settled }.fold(BigInteger.ZERO){sum,item->sum.add(BigInteger.valueOf(item.amount))}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text(tr("حسابداری و پرداخت‌های پروژه"),style=MaterialTheme.typography.headlineSmall)
@@ -496,7 +498,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                                     ))
                                     database.finance().insertContract(FinanceContractEntity(
                                         id=contractId, organizationId=organizationId, projectId=roomProjectId,
-                                        contractorId=contractorId, title=trade.trim().ifBlank { "قرارداد استادکار" },
+                                        contractorId=contractorId, title=listOf(trade.trim().ifBlank { "قرارداد استادکار" }, "پروژه: $project").joinToString(" | "),
                                         totalAmount=amount, currency="IRR", status="DRAFT_LOCAL",
                                         startDate=null, endDate=null, createdAt=now, updatedAt=now
                                     ))
@@ -536,7 +538,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                                 dao.insertPayment(FinancePaymentEntity(
                                     id="screen-payment-$now", organizationId=organizationId, projectId=roomProjectId,
                                     contractId=contract.id, contractorId=contractor.id, amount=amount,
-                                    currency="IRR", note=payNote.trim(), receiptUri=null,
+                                    currency="IRR", note=listOf(payNote.trim(), "پروژه: $project").filter { it.isNotBlank() }.joinToString(" | "), receiptUri=null,
                                     approvalState="DRAFT_LOCAL_UNVERIFIED", paymentMethod="UNSPECIFIED",
                                     createdBy="local-device-unverified:${paymentRecorder.trim()}", createdAt=now, updatedAt=now
                                 ))
@@ -556,6 +558,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             }
             1->{
                 Text(tr("ثبت هزینه توسط کارمند"),style=MaterialTheme.typography.titleMedium)
+                Text(tr("پروژه فعال: $project"))
                 OutlinedTextField(employeeName,{employeeName=it},label={Text(tr("نام ثبت‌کننده"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("employee")}){Text(tr("🎙"))}})
                 OutlinedTextField(expenseTitle,{expenseTitle=it},label={Text(tr("شرح هزینه"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("title")}){Text(tr("🎙"))}})
                 OutlinedTextField(expenseAmount,{expenseAmount=financeFormatInput(it)},label={Text(tr("مبلغ به ریال"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("amount")}){Text(tr("🎙"))}})
@@ -574,7 +577,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                                 database.finance().insertExpense(FinanceExpenseEntity(
                                     id="screen-expense-$id", organizationId=organizationId, projectId=roomProjectId,
                                     title=title, amount=amount, currency="IRR", employeeName=employee,
-                                    vendorName=null, note=expenseNote.trim(), receiptUri=null,
+                                    vendorName=null, note=listOf(expenseNote.trim(), "پروژه: $project").filter { it.isNotBlank() }.joinToString(" | "), receiptUri=null,
                                     approvalState="SUBMITTED", createdBy="local-device-unverified:$employee",
                                     createdAt=now, updatedAt=now
                                 ))
@@ -590,7 +593,8 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             else->{
                 Text(tr("گردش تأیید هزینه‌ها"),style=MaterialTheme.typography.titleMedium)
                 Text(tr("حسابدار ابتدا بررسی می‌کند؛ سپس مدیر تأیید نهایی می‌دهد."))
-                expenses.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                OutlinedTextField(expenseSearch,{expenseSearch=it},label={Text(tr("جست‌وجوی هزینه با شرح، نام ثبت‌کننده، مبلغ یا تاریخ"))},modifier=Modifier.fillMaxWidth())
+                filteredExpenses.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text(e.title+" — "+financeMoney(e.amount)+" ریال",style=MaterialTheme.typography.titleSmall)
                     Text(tr("ثبت‌کننده: ")+e.employee+" | "+financeDisplayDate(e.date));Text(tr("شرح: ")+e.note);Text(tr("وضعیت: ")+e.status)
                     Text(tr("تأیید یا رد نهایی این درخواست فقط پس از احراز هویت حسابدار و مدیر در سرور امکان‌پذیر است."),style=MaterialTheme.typography.bodySmall)
