@@ -186,16 +186,24 @@ private fun AiAssistantScreen(projectName: String) {
                     Checkbox(checked = remoteAiConsent, onCheckedChange = { remoteAiConsent = it })
                     Text("اجازه می‌دهم متن آزمون و پرسش‌ها به سرویس بیرونی ارسال شود.")
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !busy, onClick = { runRequest("فقط بنویس: اتصال هوش مصنوعی سازه‌بان برقرار است.") }, modifier = Modifier.weight(1f)) {
-                        Text(if (busy) "در حال اتصال…" else "ذخیره و آزمون اتصال")
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(enabled = !busy, onClick = {
-                        AiSecretStore.clear(context)
-                        apiKey = ""
-                        status = "کلید ذخیره‌شده از این دستگاه پاک شد."
-                    }) { Text("پاک‌کردن کلید") }
+                        try {
+                            saveSettings()
+                            status = "تنظیمات سرویس ذخیره شد. برای بررسی دسترسی، «آزمون اتصال» را اجرا کنید."
+                        } catch (e: Exception) {
+                            status = e.message ?: "ذخیره تنظیمات ناموفق بود."
+                        }
+                    }, modifier = Modifier.weight(1f)) { Text("ذخیره تنظیمات") }
+                    Button(enabled = !busy, onClick = { runRequest("فقط بنویس: اتصال هوش مصنوعی سازه‌بان برقرار است.") }, modifier = Modifier.weight(1f)) {
+                        Text(if (busy) "در حال اتصال…" else "آزمون اتصال")
+                    }
                 }
+                OutlinedButton(enabled = !busy, onClick = {
+                    AiSecretStore.clear(context)
+                    apiKey = ""
+                    status = "کلید ذخیره‌شده از این دستگاه پاک شد."
+                }, modifier = Modifier.fillMaxWidth()) { Text("پاک‌کردن کلید ذخیره‌شده") }
             }
         }
         Card(Modifier.fillMaxWidth()) {
@@ -215,7 +223,19 @@ private fun AiAssistantScreen(projectName: String) {
                         Text("تأیید جداگانه ارسال خلاصه مالی و داخلی این پروژه")
                     }
                 }
-                Button(enabled = !busy && prompt.isNotBlank(), onClick = { runRequest(prompt.trim()) }, modifier = Modifier.fillMaxWidth()) { Text("ارسال پرسش") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        enabled = !busy && prompt.isNotBlank(),
+                        onClick = { runRequest(prompt.trim()) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (busy) "در حال ارسال…" else "ارسال پرسش") }
+                    OutlinedButton(
+                        enabled = !busy && (prompt.isNotBlank() || answer.isNotBlank()),
+                        onClick = { prompt = ""; answer = ""; status = "متن گفت‌وگو پاک شد." },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("گفت‌وگوی جدید") }
+                }
+                Text("برای پاسخ واقعی، اتصال معتبر و کلید API لازم است؛ بدون آن دکمه ارسال خطای روشن نشان می‌دهد و پاسخ ساختگی تولید نمی‌کند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (answer.isNotBlank()) {
                     Text("پاسخ مدل", style = MaterialTheme.typography.titleSmall)
                     Text(answer, style = MaterialTheme.typography.bodyMedium)
