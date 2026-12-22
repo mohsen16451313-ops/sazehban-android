@@ -7,6 +7,7 @@ on:
       - feature/on-device-ai-core-v1
       - feature/ai-orchestrator-governed-routing-v1
       - fix/ops-team-search-project-ledger-v1
+      - feature/voice-first-project-intelligence-v1
   push:
     branches:
       - main
@@ -21,6 +22,7 @@ on:
       - fix/finance-reject-invalid-amount-v1
       - fix/ops-team-search-project-ledger-v1
       - fix/employee-ai-search-v129
+      - feature/document-center-conversion-v1
 # Every capability commit on this branch is built before release review.
 permissions:
   contents: read

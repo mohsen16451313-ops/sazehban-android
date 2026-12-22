@@ -2,6 +2,8 @@ package ir.sazehban.app
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -152,6 +154,37 @@ private fun recognizePersianArabic(context: Context, imageFile: File): String {
     }
 }
 
+private fun recognizePersianArabicPdf(context: Context, pdfFile: File): String {
+    val descriptor = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
+    val renderer = PdfRenderer(descriptor)
+    val engine = TessBaseAPI()
+    try {
+        require(renderer.pageCount in 1..30) { "تعداد صفحات PDF باید بین ۱ تا ۳۰ باشد؛ فایل را به بخش‌های کوچک‌تر تقسیم کنید." }
+        check(engine.init(tesseractRoot(context).absolutePath, "fas+ara")) { "موتور فارسی و عربی آماده نشد؛ مدل‌های زبانی را دریافت کنید." }
+        val output = StringBuilder()
+        for (index in 0 until renderer.pageCount) {
+            val page = renderer.openPage(index)
+            try {
+                val scale = minOf(1.0, 2200.0 / maxOf(page.width, page.height).toDouble())
+                val width = (page.width * scale).toInt().coerceAtLeast(1)
+                val height = (page.height * scale).toInt().coerceAtLeast(1)
+                val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                try {
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    engine.setImage(bitmap)
+                    val pageText = engine.getUTF8Text().orEmpty().trim()
+                    if (pageText.isNotBlank()) output.append("\n--- صفحه ").append(index + 1).append(" ---\n").append(pageText)
+                    check(output.length <= 60_000) { "متن استخراج‌شده بیش از حد مجاز است؛ PDF را به بخش‌های کوچک‌تر تقسیم کنید." }
+                } finally { bitmap.recycle() }
+            } finally { page.close() }
+        }
+        return output.toString().trim()
+    } finally {
+        engine.recycle()
+        renderer.close()
+        descriptor.close()
+    }
+}
 private data class ProjectDocument(
     val id: String, val name: String, val uri: String, val mimeType: String,
     val category: String, val addedAt: Long, val storedPath: String = "", val extractedText: String = ""
@@ -254,6 +287,8 @@ private fun ProjectDocumentsScreen(project: String) {
     var reviewedText by remember { mutableStateOf("") }
     var reviewedName by remember { mutableStateOf("") }
     var reviewedCategory by remember { mutableStateOf("") }
+    var pendingExportText by remember { mutableStateOf("") }
+    var pendingExportName by remember { mutableStateOf("document") }
 
     fun addStoredFile(file: File, mime: String, displayName: String, selectedCategory: String = category) {
         val relative = file.relativeTo(context.filesDir).path
@@ -264,6 +299,29 @@ private fun ProjectDocumentsScreen(project: String) {
     fun chosenName(extension: String): String {
         val base = safeFileName(documentName.ifBlank { "سند_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}" })
         return if (base.endsWith(extension, true)) base else "$base$extension"
+    }
+
+
+    val exportTxtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(pendingExportText) }
+                    ?: error("امکان نوشتن فایل خروجی وجود ندارد.")
+            }.onSuccess { notice = "نسخه متنی سند ذخیره شد." }
+                .onFailure { notice = "ساخت خروجی متنی ناموفق بود: ${it.message}" }
+        }
+    }
+    val exportCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            runCatching {
+                val rows = pendingExportText.lineSequence().mapIndexed { index, line ->
+                    "${index + 1},\"${line.replace("\"", "\"\"")}\""
+                }.joinToString("\n", "row,text\n")
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write("\uFEFF"); it.write(rows) }
+                    ?: error("امکان نوشتن فایل خروجی وجود ندارد.")
+            }.onSuccess { notice = "نسخه CSV سند ذخیره شد." }
+                .onFailure { notice = "ساخت خروجی CSV ناموفق بود: ${it.message}" }
+        }
     }
 
     val scannerOptions = remember {
@@ -285,13 +343,17 @@ private fun ProjectDocumentsScreen(project: String) {
                     saved++
                 }.onFailure { notice = "ذخیره PDF ناموفق بود: ${it.message}" }
             }
-            scan?.pages?.forEachIndexed { index, page ->
-                runCatching {
-                    val name = if ((scan.pdf) == null) chosenName("_${index + 1}.jpg") else chosenName("_${index + 1}.jpg")
-                    val file = copyIntoProject(context, project, page.imageUri, name)
-                    addStoredFile(file, "image/jpeg", name, "اسکن")
-                    saved++
-                }.onFailure { notice = "ذخیره تصویر صفحه ${index + 1} ناموفق بود: ${it.message}" }
+            // وقتی PDF چندصفحه‌ای موجود است، آن را سند اصلی نگه می‌داریم؛
+            // ثبت دوباره تک‌تک تصاویر باعث چندپارگی و تکرار یک سند در فهرست می‌شود.
+            if (scan?.pdf == null) {
+                scan?.pages?.forEachIndexed { index, page ->
+                    runCatching {
+                        val name = chosenName("_${index + 1}.jpg")
+                        val file = copyIntoProject(context, project, page.imageUri, name)
+                        addStoredFile(file, "image/jpeg", name, "اسکن")
+                        saved++
+                    }.onFailure { notice = "ذخیره تصویر صفحه ${index + 1} ناموفق بود: ${it.message}" }
+                }
             }
             documentName = ""
             if (saved > 0) notice = "اسکن واقعی انجام شد؛ $saved فایل با نام و در پرونده «$project» ذخیره شد."
@@ -402,8 +464,8 @@ private fun ProjectDocumentsScreen(project: String) {
                             camera.launch(providerUri(context, file))
                         } catch (e: Exception) { notice = "آماده‌سازی دوربین ناموفق بود: ${e.message}" }
                     }, modifier = Modifier.fillMaxWidth()) { Text("📷 عکس معمولی با دوربین") }
-                    OutlinedButton(onClick = { picker.launch(arrayOf("application/pdf", "image/*", "video/*")) },
-                        modifier = Modifier.fillMaxWidth()) { Text("＋ انتخاب PDF، عکس یا فیلم") }
+                    OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) },
+                        modifier = Modifier.fillMaxWidth()) { Text("＋ انتخاب فایل در قالب‌های مختلف") }
                     Text("اسکن هوشمند، لبه‌های صفحه را تشخیص می‌دهد و خروجی PDF چندصفحه‌ای یا تصویر اصلاح‌شده می‌سازد. فایل‌ها در فضای خصوصی برنامه و پوشه همین پروژه ذخیره می‌شوند؛ پشتیبان‌گیری منظم ضروری است.",
                         style = MaterialTheme.typography.bodySmall)
                 }
@@ -472,8 +534,22 @@ private fun ProjectDocumentsScreen(project: String) {
                         if (doc.extractedText.isNotBlank()) Text("متن استخراج‌شده ذخیره شده • ${doc.extractedText.length} نویسه", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         Text(SazehbanFormat.formatEpochMillisJalaliDateTime(doc.addedAt),
                             style = MaterialTheme.typography.labelSmall)
+                        if (doc.extractedText.isNotBlank()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = {
+                                    pendingExportText = doc.extractedText
+                                    pendingExportName = safeFileName(doc.name.substringBeforeLast('.', doc.name))
+                                    exportTxtLauncher.launch("${pendingExportName}.txt")
+                                }, modifier = Modifier.weight(1f)) { Text("خروجی TXT") }
+                                OutlinedButton(onClick = {
+                                    pendingExportText = doc.extractedText
+                                    pendingExportName = safeFileName(doc.name.substringBeforeLast('.', doc.name))
+                                    exportCsvLauncher.launch("${pendingExportName}.csv")
+                                }, modifier = Modifier.weight(1f)) { Text("خروجی CSV") }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (doc.mimeType.startsWith("image/") && doc.storedPath.isNotBlank()) {
+                            if ((doc.mimeType.startsWith("image/") || doc.mimeType == "application/pdf") && doc.storedPath.isNotBlank()) {
                                 OutlinedButton(enabled = ocrBusyId == null, onClick = {
                                     val file = File(context.filesDir, doc.storedPath)
                                     if (!file.exists()) notice = "فایل تصویر در حافظه پروژه پیدا نشد."
@@ -481,7 +557,10 @@ private fun ProjectDocumentsScreen(project: String) {
                                         ocrBusyId = doc.id
                                         documentScope.launch {
                                             val result = runCatching {
-                                                if (ocrModelsReady) {
+                                                if (doc.mimeType == "application/pdf") {
+                                                    check(ocrModelsReady) { "برای خواندن PDF فارسی و عربی، ابتدا مدل‌های OCR را دریافت کنید." }
+                                                    withContext(Dispatchers.IO) { recognizePersianArabicPdf(context, file) }
+                                                } else if (ocrModelsReady) {
                                                     withContext(Dispatchers.IO) { recognizePersianArabic(context, file) }
                                                 } else {
                                                     val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
