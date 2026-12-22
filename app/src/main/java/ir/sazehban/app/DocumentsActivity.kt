@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -31,7 +34,7 @@ import java.util.Locale
 
 private data class ProjectDocument(
     val id: String, val name: String, val uri: String, val mimeType: String,
-    val category: String, val addedAt: Long, val storedPath: String = ""
+    val category: String, val addedAt: Long, val storedPath: String = "", val extractedText: String = ""
 )
 
 private fun documentStoreKey(project: String): String {
@@ -48,7 +51,7 @@ private fun readProjectDocuments(context: Context, project: String): MutableList
             val item = array.getJSONObject(i)
             ProjectDocument(item.getString("id"), item.getString("name"), item.optString("uri", ""),
                 item.optString("mimeType", "application/octet-stream"), item.optString("category", "سایر"),
-                item.optLong("addedAt"), item.optString("storedPath", ""))
+                item.optLong("addedAt"), item.optString("storedPath", ""), item.optString("extractedText", ""))
         }
     } catch (_: Exception) { mutableListOf() }
 }
@@ -57,7 +60,7 @@ private fun saveProjectDocuments(context: Context, project: String, documents: L
     documents.forEach { doc ->
         array.put(JSONObject().put("id", doc.id).put("name", doc.name).put("uri", doc.uri)
             .put("mimeType", doc.mimeType).put("category", doc.category)
-            .put("addedAt", doc.addedAt).put("storedPath", doc.storedPath))
+            .put("addedAt", doc.addedAt).put("storedPath", doc.storedPath).put("extractedText", doc.extractedText))
     }
     context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE).edit()
         .putString(documentStoreKey(project), array.toString()).apply()
@@ -112,6 +115,10 @@ private fun ProjectDocumentsScreen(project: String) {
     var notice by remember { mutableStateOf("") }
     var documentName by remember { mutableStateOf("") }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var ocrBusyId by remember { mutableStateOf<String?>(null) }
+    var reviewDocument by remember { mutableStateOf<ProjectDocument?>(null) }
+    var reviewedText by remember { mutableStateOf("") }
+    var reviewedCategory by remember { mutableStateOf("") }
 
     fun addStoredFile(file: File, mime: String, displayName: String, selectedCategory: String = category) {
         val relative = file.relativeTo(context.filesDir).path
@@ -191,6 +198,31 @@ private fun ProjectDocumentsScreen(project: String) {
         }
     }
 
+    reviewDocument?.let { doc ->
+        AlertDialog(
+            onDismissRequest = { reviewDocument = null },
+            title = { Text("بررسی متن سند") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("متن پیشنهادی را اصلاح کنید و دسته‌بندی را تأیید کنید. هنوز هیچ ثبت مالی یا حقوقی انجام نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = reviewedCategory, onValueChange = { reviewedCategory = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("دسته‌بندی سند") })
+                    OutlinedTextField(value = reviewedText, onValueChange = { reviewedText = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp), label = { Text("متن خوانده‌شده") })
+                    Text("تشخیص فعلی برای خط لاتین مناسب‌تر است؛ متن فارسی و عربی ممکن است ناقص باشد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val updated = doc.copy(category = reviewedCategory.trim().ifBlank { doc.category }, extractedText = reviewedText.trim())
+                    val index = documents.indexOfFirst { it.id == doc.id }
+                    if (index >= 0) documents[index] = updated
+                    saveProjectDocuments(context, project, documents)
+                    reviewDocument = null
+                    notice = "متن و دسته‌بندی در پرونده همین پروژه ذخیره شد."
+                }) { Text("تأیید و ذخیره") }
+            },
+            dismissButton = { TextButton(onClick = { reviewDocument = null }) { Text("انصراف") } }
+        )
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("مرکز اسناد پروژه", style = MaterialTheme.typography.headlineSmall)
@@ -242,7 +274,7 @@ private fun ProjectDocumentsScreen(project: String) {
             }
             if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
             Text("تعداد اسناد: ${documents.size}", style = MaterialTheme.typography.titleMedium)
-            val filtered = documents.filter { SazehbanSearch.matchesAny(appliedSearch, it.name, it.category, it.mimeType) }
+            val filtered = documents.filter { SazehbanSearch.matchesAny(appliedSearch, it.name, it.category, it.mimeType, it.extractedText) }
             if (filtered.isEmpty()) Text("سندی مطابق جست‌وجو پیدا نشد.")
             filtered.forEach { doc ->
                 Card {
@@ -250,9 +282,43 @@ private fun ProjectDocumentsScreen(project: String) {
                         Text(doc.name, style = MaterialTheme.typography.titleSmall)
                         Text("دسته: ${doc.category}", style = MaterialTheme.typography.bodySmall)
                         Text("نوع: ${doc.mimeType}", style = MaterialTheme.typography.bodySmall)
+                        if (doc.extractedText.isNotBlank()) Text("متن استخراج‌شده ذخیره شده • ${doc.extractedText.length} نویسه", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         Text(SazehbanFormat.formatEpochMillisJalaliDateTime(doc.addedAt),
                             style = MaterialTheme.typography.labelSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (doc.mimeType.startsWith("image/") && doc.storedPath.isNotBlank()) {
+                                OutlinedButton(enabled = ocrBusyId == null, onClick = {
+                                    val file = File(context.filesDir, doc.storedPath)
+                                    if (!file.exists()) notice = "فایل تصویر در حافظه پروژه پیدا نشد."
+                                    else {
+                                        ocrBusyId = doc.id
+                                        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                                        runCatching {
+                                            val image = InputImage.fromFilePath(context, Uri.fromFile(file))
+                                            recognizer.process(image)
+                                                .addOnSuccessListener { result ->
+                                                    recognizer.close()
+                                                    ocrBusyId = null
+                                                    val raw = result.text.trim()
+                                                    if (raw.isBlank()) notice = "متنی از تصویر خوانده نشد؛ تصویر واضح‌تری انتخاب کنید."
+                                                    else {
+                                                        reviewedText = raw
+                                                        reviewedCategory = when {
+                                                            raw.contains("invoice", true) || raw.contains("receipt", true) || raw.contains("فاکتور") || raw.contains("رسید") -> "فاکتور و رسید"
+                                                            raw.contains("contract", true) || raw.contains("قرارداد") -> "قرارداد"
+                                                            raw.contains("permit", true) || raw.contains("مجوز") -> "مجوز"
+                                                            raw.contains("plan", true) || raw.contains("نقشه") -> "نقشه"
+                                                            else -> doc.category
+                                                        }
+                                                        reviewDocument = doc
+                                                        notice = "متن تصویر آماده بازبینی است."
+                                                    }
+                                                }
+                                                .addOnFailureListener { recognizer.close(); ocrBusyId = null; notice = "خواندن متن تصویر ناموفق بود؛ فایل اصلی محفوظ است." }
+                                        }.onFailure { recognizer.close(); ocrBusyId = null; notice = "پردازش تصویر شروع نشد؛ فایل اصلی محفوظ است." }
+                                    }
+                                }) { Text(if (ocrBusyId == doc.id) "در حال خواندن…" else if (doc.extractedText.isBlank()) "خواندن متن" else "بازبینی متن") }
+                            }
                             Button(onClick = {
                                 try {
                                     val uri = documentDisplayUri(context, doc)
