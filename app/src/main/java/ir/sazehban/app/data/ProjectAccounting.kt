@@ -35,6 +35,7 @@ object AccountingCurrency {
 object AccountingNumber {
     fun normalize(input: String): String = input.trim()
         .replace(",", "")
+        .replace("،", "")
         .replace("٬", "")
         .replace("٫", ".")
         .replace(" ", "")
