@@ -764,7 +764,9 @@ private fun SazehbanApp() {
                                                 above == null || above < 0 || below == null || below < 0 || above + below == 0 -> "تعداد طبقات نامعتبر است."
                                                 residential == null || commercial == null || office == null || parking == null || storage == null || listOf(residential, commercial, office, parking, storage).any { it < 0 } -> "تعداد واحدها، پارکینگ یا انباری نامعتبر است."
                                                 owners.isEmpty() || owners.size != projectOwnersText.lines().count { it.isNotBlank() } -> "اطلاعات مالکین ناقص است؛ قالب هر خط: نام | سهم درصد | آورده ریال"
+                                                owners.any { it.second <= 0.0 || it.second > 100.0 || it.third < 0L } -> "سهم هر مالک باید بیشتر از صفر و حداکثر ۱۰۰ درصد باشد و آورده نمی‌تواند منفی باشد."
                                                 kotlin.math.abs(shareTotal - 100.0) > 0.0001 -> "مجموع سهم مالکین باید دقیقاً ۱۰۰ درصد باشد."
+                                                owners.sumOf { (it.second * 100.0).roundToInt() } != 10000 -> "سهم‌ها پس از تبدیل به واحد دقیق درصدی باید جمعاً ۱۰۰٫۰۰ درصد باشند."
                                                 totalUnits > 1000 -> "تعداد واحدها بیش از حد مجاز است."
                                                 else -> null
                                             }
@@ -815,7 +817,7 @@ private fun SazehbanApp() {
                                                                         projectId = projectId,
                                                                         name = owner.first,
                                                                         normalizedName = SazehbanSearch.normalize(owner.first),
-                                                                        shareBasisPoints = (owner.second * 100.0).toInt(),
+                                                                        shareBasisPoints = (owner.second * 100.0).roundToInt(),
                                                                         contributionAmountRial = owner.third,
                                                                         createdAt = now,
                                                                         updatedAt = now
