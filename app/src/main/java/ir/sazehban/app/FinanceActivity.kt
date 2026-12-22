@@ -538,13 +538,13 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                                 dao.insertPayment(FinancePaymentEntity(
                                     id="screen-payment-$now", organizationId=organizationId, projectId=roomProjectId,
                                     contractId=contract.id, contractorId=contractor.id, amount=amount,
-                                    currency="IRR", note=listOf(payNote.trim(), "پروژه: $project").filter { it.isNotBlank() }.joinToString(" | "), receiptUri=null,
+                                    currency="IRR", note=listOf(payNote.trim(), "ثبت‌کننده: ${paymentRecorder.trim()}", "پروژه: $project").filter { it.isNotBlank() }.joinToString(" | "), receiptUri=null,
                                     approvalState="DRAFT_LOCAL_UNVERIFIED", paymentMethod="UNSPECIFIED",
                                     createdBy="local-device-unverified:${paymentRecorder.trim()}", createdAt=now, updatedAt=now
                                 ))
                                 Triple(now,contract,contractor)
                             }.onSuccess { (now,contract,contractor) ->
-                                payments.add(FinPayment(now,selectedId,contractor.name,amount,payNote.trim(),financeDate()))
+                                payments.add(FinPayment(now,selectedId,contractor.name,amount,listOf(payNote.trim(), "ثبت‌کننده: ${paymentRecorder.trim()}", "پروژه: $project").filter { it.isNotBlank() }.joinToString(" | "),financeDate()))
                                 payAmount="";payNote="";paymentRecorder=""
                                 notice="پیش‌نویس پرداخت با نام ثبت‌کننده و شناسه پروژه در Room ذخیره شد؛ پرداخت واقعی، تأیید یا تسویه انجام نشده است."
                             }.onFailure { notice="ثبت پیش‌نویس پرداخت ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
