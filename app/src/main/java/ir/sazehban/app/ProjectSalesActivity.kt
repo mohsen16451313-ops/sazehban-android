@@ -1,0 +1,272 @@
+package ir.sazehban.app
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.room.withTransaction
+import ir.sazehban.app.data.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.UUID
+
+class ProjectSalesActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val projectName = intent.getStringExtra("project_name").orEmpty().ifBlank { "پروژه نمونه" }
+        setContent { SazehbanTheme { ProjectSalesScreen(this, projectName) } }
+    }
+}
+
+private fun salesProjectId(name: String): String = MessageDigest.getInstance("SHA-256")
+    .digest(name.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+    .take(16).joinToString("") { "%02x".format(it) }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProjectSalesScreen(context: Context, projectName: String) {
+    val org = "local-default-organization"
+    val projectId = remember(projectName) { salesProjectId(projectName) }
+    val db = remember { SazehbanDatabase.get(context) }
+    val salesDao = remember { db.projectSales() }
+    val chequeDao = remember { db.projectCheques() }
+    val profiles = remember { db.projectProfiles() }
+    val scope = rememberCoroutineScope()
+
+    var units by remember { mutableStateOf<List<ProjectUnitEntity>>(emptyList()) }
+    var sales by remember { mutableStateOf<List<UnitSaleEntity>>(emptyList()) }
+    var cheques by remember { mutableStateOf<List<ProjectChequeEntity>>(emptyList()) }
+    var selectedUnitId by remember { mutableStateOf("") }
+    var buyer by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var contractNo by remember { mutableStateOf("") }
+    var total by remember { mutableStateOf("") }
+    var downPayment by remember { mutableStateOf("0") }
+    var contractDate by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
+    var dueDate by remember { mutableStateOf("") }
+    var saleType by remember { mutableStateOf("CASH") }
+    var saleNotes by remember { mutableStateOf("") }
+
+    var chequeDirection by remember { mutableStateOf("RECEIVED") }
+    var chequeNumber by remember { mutableStateOf("") }
+    var bank by remember { mutableStateOf("") }
+    var drawer by remember { mutableStateOf("") }
+    var chequeAmount by remember { mutableStateOf("") }
+    var chequeDue by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
+    var chequeNotes by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var directionFilter by remember { mutableStateOf("") }
+
+    suspend fun reload() {
+        val loaded = withContext(Dispatchers.IO) {
+            Triple(
+                profiles.units(org, projectId),
+                salesDao.sales(org, projectId),
+                chequeDao.cheques(org, projectId, directionFilter)
+            )
+        }
+        units = loaded.first
+        sales = loaded.second
+        cheques = loaded.third
+        if (selectedUnitId.isBlank()) selectedUnitId = units.firstOrNull()?.id.orEmpty()
+    }
+    LaunchedEffect(projectId, directionFilter) { reload() }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("فروش واحدها و دفتر چک", style = MaterialTheme.typography.headlineSmall)
+        Text("پروژه: $projectName", style = MaterialTheme.typography.bodyMedium)
+        Text("قرارداد فروش", style = MaterialTheme.typography.titleLarge)
+
+        if (units.isEmpty()) {
+            Text("ابتدا در پرونده پروژه، ساختمان و واحد را ثبت کنید.")
+        } else {
+            var unitMenu by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(expanded = unitMenu, onExpandedChange = { unitMenu = !unitMenu }) {
+                OutlinedTextField(
+                    value = units.firstOrNull { it.id == selectedUnitId }?.let { "ساختمان ${it.buildingNumber} ـ واحد ${it.unitNumber}" }.orEmpty(),
+                    onValueChange = {}, readOnly = true, label = { Text("واحد مورد معامله") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(unitMenu) },
+                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                )
+                ExposedDropdownMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {
+                    units.forEach { unit ->
+                        DropdownMenuItem(
+                            text = { Text("ساختمان ${unit.buildingNumber} ـ واحد ${unit.unitNumber}") },
+                            onClick = { selectedUnitId = unit.id; unitMenu = false }
+                        )
+                    }
+                }
+            }
+        }
+        OutlinedTextField(buyer, { buyer = it }, label = { Text("نام خریدار") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(phone, { phone = it }, label = { Text("تلفن خریدار") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(contractNo, { contractNo = it }, label = { Text("شماره قرارداد") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(contractDate, { contractDate = it }, label = { Text("تاریخ قرارداد شمسی") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(total, { total = it }, label = { Text("مبلغ کل قرارداد (ریال)") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(downPayment, { downPayment = it }, label = { Text("پیش‌پرداخت (ریال)") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(dueDate, { dueDate = it }, label = { Text("سررسید مانده / قسط اول (شمسی)") }, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = saleType == "CASH", onClick = { saleType = "CASH" }, label = { Text("نقدی") })
+            FilterChip(selected = saleType == "INSTALLMENT", onClick = { saleType = "INSTALLMENT" }, label = { Text("اقساطی") })
+        }
+        OutlinedTextField(saleNotes, { saleNotes = it }, label = { Text("شرایط و توضیحات قرارداد") }, modifier = Modifier.fillMaxWidth())
+        Button(
+            enabled = !saving && units.isNotEmpty(),
+            onClick = {
+                scope.launch {
+                    saving = true
+                    try {
+                        val buyerName = buyer.trim()
+                        val number = contractNo.trim()
+                        val amount = SazehbanFormat.parseRial(total) ?: error("مبلغ کل قرارداد نامعتبر است.")
+                        val down = SazehbanFormat.parseRial(downPayment) ?: error("پیش‌پرداخت نامعتبر است.")
+                        require(buyerName.isNotBlank() && number.isNotBlank()) { "نام خریدار و شماره قرارداد الزامی است." }
+                        require(amount > 0L && down in 0..amount) { "مبلغ قرارداد یا پیش‌پرداخت نامعتبر است." }
+                        require(selectedUnitId.isNotBlank()) { "واحد مورد معامله را انتخاب کنید." }
+                        val contractEpoch = SazehbanFormat.parseDateInputToEpochMillis(contractDate)
+                            ?: error("تاریخ قرارداد شمسی معتبر نیست.")
+                        val outstanding = amount - down
+                        val now = System.currentTimeMillis()
+                        val saleId = UUID.randomUUID().toString()
+                        val sale = UnitSaleEntity(
+                            id = saleId, organizationId = org, projectId = projectId, unitId = selectedUnitId,
+                            buyerName = buyerName, buyerNormalized = SazehbanFormat.normalizeSearchText(buyerName),
+                            buyerPhone = phone.trim().ifBlank { null }, contractNumber = number,
+                            contractDate = contractEpoch, saleType = saleType, currency = "IRR",
+                            totalAmountMinor = amount, downPaymentMinor = down,
+                            status = if (outstanding == 0L) "PAID" else "ACTIVE",
+                            notes = saleNotes.trim(), createdAt = now, updatedAt = now
+                        )
+                        val dueEpoch = dueDate.trim().takeIf { it.isNotBlank() }?.let {
+                            SazehbanFormat.parseDateInputToEpochMillis(it) ?: error("سررسید واردشده معتبر نیست.")
+                        }
+                        db.withTransaction {
+                            salesDao.insertSale(sale)
+                            if (outstanding > 0L) {
+                                salesDao.insertInstallments(listOf(UnitSaleInstallmentEntity(
+                                    id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
+                                    saleId = saleId, amountMinor = outstanding, currency = "IRR",
+                                    dueDate = dueEpoch, createdAt = now, updatedAt = now
+                                )))
+                            }
+                            if (down > 0L) {
+                                salesDao.insertPayment(UnitSalePaymentEntity(
+                                    id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
+                                    saleId = saleId, amountMinor = down, currency = "IRR", paidAt = now,
+                                    paymentMethod = "CASH", referenceNumber = null, note = "پیش‌پرداخت قرارداد",
+                                    createdBy = "local-user", createdAt = now
+                                ))
+                            }
+                        }
+                        buyer = ""; phone = ""; contractNo = ""; total = ""; downPayment = "0"; saleNotes = ""
+                        message = "قرارداد فروش ثبت شد."
+                        reload()
+                    } catch (e: Exception) { message = e.message ?: "ثبت قرارداد ناموفق بود." }
+                    finally { saving = false }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (saving) "در حال ثبت..." else "ثبت قرارداد فروش") }
+
+        Divider()
+        Text("دفتر چک‌های پروژه", style = MaterialTheme.typography.titleLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = chequeDirection == "RECEIVED", onClick = { chequeDirection = "RECEIVED"; directionFilter = "RECEIVED" }, label = { Text("چک دریافتی") })
+            FilterChip(selected = chequeDirection == "ISSUED", onClick = { chequeDirection = "ISSUED"; directionFilter = "ISSUED" }, label = { Text("چک پرداختی") })
+        }
+        OutlinedTextField(chequeNumber, { chequeNumber = it }, label = { Text("شماره چک") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(bank, { bank = it }, label = { Text("بانک و شعبه") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(drawer, { drawer = it }, label = { Text(if (chequeDirection == "RECEIVED") "صادرکننده چک" else "ذی‌نفع / دریافت‌کننده") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(chequeAmount, { chequeAmount = it }, label = { Text("مبلغ چک (ریال)") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(chequeDue, { chequeDue = it }, label = { Text("تاریخ سررسید شمسی") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(chequeNotes, { chequeNotes = it }, label = { Text("توضیحات") }, modifier = Modifier.fillMaxWidth())
+        Button(
+            enabled = !saving,
+            onClick = {
+                scope.launch {
+                    saving = true
+                    try {
+                        val number = chequeNumber.trim()
+                        val amount = SazehbanFormat.parseRial(chequeAmount) ?: error("مبلغ چک نامعتبر است.")
+                        val due = SazehbanFormat.parseDateInputToEpochMillis(chequeDue) ?: error("تاریخ سررسید چک معتبر نیست.")
+                        require(number.isNotBlank() && bank.isNotBlank() && drawer.isNotBlank() && amount > 0L) {
+                            "شماره چک، بانک، نام صادرکننده/ذی‌نفع و مبلغ الزامی است."
+                        }
+                        val now = System.currentTimeMillis()
+                        withContext(Dispatchers.IO) {
+                            chequeDao.insert(ProjectChequeEntity(
+                                id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
+                                direction = chequeDirection, chequeNumber = number, bankName = bank.trim(),
+                                branchName = null, drawerOrPayee = drawer.trim(), amountMinor = amount,
+                                currency = "IRR", issueDate = null, dueDate = due, status = "PENDING",
+                                relatedEntityType = null, relatedEntityId = null, notes = chequeNotes.trim(),
+                                createdAt = now, updatedAt = now
+                            ))
+                        }
+                        chequeNumber = ""; bank = ""; drawer = ""; chequeAmount = ""; chequeNotes = ""
+                        message = "چک در دفتر پروژه ثبت شد."
+                        reload()
+                    } catch (e: Exception) { message = e.message ?: "ثبت چک ناموفق بود." }
+                    finally { saving = false }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("ثبت چک") }
+
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
+        Divider()
+        Text("قراردادهای ثبت‌شده: ${sales.size}", style = MaterialTheme.typography.titleMedium)
+        sales.forEach { sale ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("${sale.contractNumber} ـ ${sale.buyerName}", style = MaterialTheme.typography.titleSmall)
+                    Text("مبلغ: ${SazehbanFormat.formatRial(sale.totalAmountMinor)} ریال | وضعیت: ${sale.status}")
+                    Text("تلفن: ${sale.buyerPhone ?: "ثبت نشده"}")
+                }
+            }
+        }
+        Text("چک‌های ثبت‌شده: ${cheques.size}", style = MaterialTheme.typography.titleMedium)
+        cheques.forEach { cheque ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${if (cheque.direction == "RECEIVED") "دریافتی" else "پرداختی"} ـ ${cheque.chequeNumber}", style = MaterialTheme.typography.titleSmall)
+                    Text("${cheque.drawerOrPayee} | ${cheque.bankName}")
+                    Text("مبلغ: ${SazehbanFormat.formatRial(cheque.amountMinor)} ریال | وضعیت: ${cheque.status}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val next = when {
+                            cheque.direction == "RECEIVED" && cheque.status == "PENDING" -> "DEPOSITED"
+                            cheque.direction == "RECEIVED" && cheque.status == "DEPOSITED" -> "CLEARED"
+                            cheque.direction == "ISSUED" && cheque.status == "PENDING" -> "DELIVERED"
+                            cheque.direction == "ISSUED" && cheque.status == "DELIVERED" -> "CLEARED"
+                            else -> null
+                        }
+                        if (next != null) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { chequeDao.transition(org, projectId, cheque.id, next, System.currentTimeMillis()) }; reload() }
+                                        .onFailure { message = it.message ?: "تغییر وضعیت ناموفق بود." }
+                                }
+                            }) { Text(when(next) { "DEPOSITED" -> "ثبت در بانک"; "DELIVERED" -> "تحویل شد"; else -> "تسویه شد" }) }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
