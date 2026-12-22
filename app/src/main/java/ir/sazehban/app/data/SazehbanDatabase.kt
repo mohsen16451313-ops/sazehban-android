@@ -27,6 +27,74 @@ data class LocalProjectEntity(
 )
 
 @Entity(
+    tableName = "project_profiles",
+    indices = [Index(value = ["organizationId", "projectId"], unique = true)]
+)
+data class ProjectProfileEntity(
+    @PrimaryKey val projectId: String,
+    val organizationId: String,
+    val address: String = "",
+    val deedNumber: String = "",
+    val permitNumber: String = "",
+    val projectType: String = "MIXED",
+    val landAreaSqm: Double = 0.0,
+    val grossFloorAreaSqm: Double = 0.0,
+    val netAreaSqm: Double = 0.0,
+    val buildingCount: Int = 1,
+    val floorsAbove: Int = 0,
+    val floorsBelow: Int = 0,
+    val residentialUnitCount: Int = 0,
+    val commercialUnitCount: Int = 0,
+    val officeUnitCount: Int = 0,
+    val parkingCount: Int = 0,
+    val storageCount: Int = 0,
+    val notes: String = "",
+    val updatedAt: Long
+)
+
+@Entity(
+    tableName = "project_owners",
+    indices = [Index(value = ["organizationId", "projectId"]), Index(value = ["organizationId", "projectId", "normalizedName"])]
+)
+data class ProjectOwnerEntity(
+    @PrimaryKey val id: String,
+    val organizationId: String,
+    val projectId: String,
+    val name: String,
+    val normalizedName: String,
+    val shareBasisPoints: Int,
+    val contributionAmountRial: Long = 0L,
+    val notes: String = "",
+    val createdAt: Long,
+    val updatedAt: Long,
+    val archived: Boolean = false
+)
+
+@Entity(
+    tableName = "project_units",
+    indices = [Index(value = ["organizationId", "projectId"]), Index(value = ["organizationId", "projectId", "unitNumber"], unique = true)]
+)
+data class ProjectUnitEntity(
+    @PrimaryKey val id: String,
+    val organizationId: String,
+    val projectId: String,
+    val buildingNumber: Int = 1,
+    val unitNumber: String,
+    val floorNumber: Int,
+    val useType: String,
+    val areaSqm: Double = 0.0,
+    val parkingNumber: String? = null,
+    val storageNumber: String? = null,
+    val ownerId: String? = null,
+    val saleStatus: String = "UNASSIGNED",
+    val salePriceRial: Long = 0L,
+    val notes: String = "",
+    val createdAt: Long,
+    val updatedAt: Long,
+    val archived: Boolean = false
+)
+
+@Entity(
     tableName = "sync_outbox",
     indices = [
         Index(value = ["state", "createdAt"]),
@@ -74,6 +142,33 @@ interface LocalProjectDao {
 }
 
 @Dao
+interface ProjectProfileDao {
+    @Query("SELECT * FROM project_profiles WHERE organizationId = :organizationId AND projectId = :projectId LIMIT 1")
+    suspend fun profile(organizationId: String, projectId: String): ProjectProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveProfile(profile: ProjectProfileEntity)
+
+    @Query("SELECT * FROM project_owners WHERE organizationId = :organizationId AND projectId = :projectId AND archived = 0 ORDER BY normalizedName")
+    suspend fun owners(organizationId: String, projectId: String): List<ProjectOwnerEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertOwners(owners: List<ProjectOwnerEntity>)
+
+    @Query("UPDATE project_owners SET archived = 1, updatedAt = :updatedAt WHERE organizationId = :organizationId AND projectId = :projectId")
+    suspend fun archiveOwners(organizationId: String, projectId: String, updatedAt: Long): Int
+
+    @Query("SELECT * FROM project_units WHERE organizationId = :organizationId AND projectId = :projectId AND archived = 0 ORDER BY buildingNumber, floorNumber, unitNumber")
+    suspend fun units(organizationId: String, projectId: String): List<ProjectUnitEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertUnits(units: List<ProjectUnitEntity>)
+
+    @Query("UPDATE project_units SET archived = 1, updatedAt = :updatedAt WHERE organizationId = :organizationId AND projectId = :projectId")
+    suspend fun archiveUnits(organizationId: String, projectId: String, updatedAt: Long): Int
+}
+
+@Dao
 interface SyncOutboxDao {
     @Query("SELECT * FROM sync_outbox WHERE organizationId = :organizationId AND state = 'PENDING' ORDER BY createdAt ASC LIMIT :limit")
     suspend fun pendingForOrganization(organizationId: String, limit: Int = 100): List<SyncOutboxEntity>
@@ -101,12 +196,13 @@ interface SyncOutboxDao {
 }
 
 @Database(
-    entities = [LocalProjectEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class],
-    version = 9,
+    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class],
+    version = 10,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
     abstract fun projects(): LocalProjectDao
+    abstract fun projectProfiles(): ProjectProfileDao
     abstract fun outbox(): SyncOutboxDao
     abstract fun finance(): FinanceDao
     abstract fun projectAccounting(): ProjectAccountingDao
@@ -229,6 +325,19 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS project_profiles (projectId TEXT NOT NULL, organizationId TEXT NOT NULL, address TEXT NOT NULL, deedNumber TEXT NOT NULL, permitNumber TEXT NOT NULL, projectType TEXT NOT NULL, landAreaSqm REAL NOT NULL, grossFloorAreaSqm REAL NOT NULL, netAreaSqm REAL NOT NULL, buildingCount INTEGER NOT NULL, floorsAbove INTEGER NOT NULL, floorsBelow INTEGER NOT NULL, residentialUnitCount INTEGER NOT NULL, commercialUnitCount INTEGER NOT NULL, officeUnitCount INTEGER NOT NULL, parkingCount INTEGER NOT NULL, storageCount INTEGER NOT NULL, notes TEXT NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(projectId))")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_project_profiles_organizationId_projectId ON project_profiles(organizationId, projectId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS project_owners (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, name TEXT NOT NULL, normalizedName TEXT NOT NULL, shareBasisPoints INTEGER NOT NULL, contributionAmountRial INTEGER NOT NULL, notes TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, archived INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_project_owners_organizationId_projectId ON project_owners(organizationId, projectId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_project_owners_organizationId_projectId_normalizedName ON project_owners(organizationId, projectId, normalizedName)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS project_units (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, buildingNumber INTEGER NOT NULL, unitNumber TEXT NOT NULL, floorNumber INTEGER NOT NULL, useType TEXT NOT NULL, areaSqm REAL NOT NULL, parkingNumber TEXT, storageNumber TEXT, ownerId TEXT, saleStatus TEXT NOT NULL, salePriceRial INTEGER NOT NULL, notes TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, archived INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_project_units_organizationId_projectId ON project_units(organizationId, projectId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_project_units_organizationId_projectId_unitNumber ON project_units(organizationId, projectId, unitNumber)")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -237,7 +346,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { INSTANCE = it }
             }
     }
 }
