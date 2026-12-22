@@ -37,6 +37,23 @@ class AiProviderRouterTest {
         assertTrue((result as AiRouteDecision.Rejected).reasons.any { it.contains("رضایت") })
     }
 
+    @Test fun sensitiveDataNeedsSeparateHumanApprovalForRemote() {
+        val result = AiProviderRouter.choose(
+            AiTaskRequest("t-sensitive", AiCapability.CHAT, AiDataClass.FINANCIAL,
+                remoteDataConsent = true, humanApproved = false),
+            listOf(remote.copy(capabilities = setOf(AiCapability.CHAT)))
+        )
+        assertTrue(result is AiRouteDecision.Rejected)
+        assertTrue((result as AiRouteDecision.Rejected).reasons.any { it.contains("تأیید انسانی") })
+    }
+
+    @Test fun requiredApprovalBlocksExecutionUntilApproved() {
+        val request = AiTaskRequest("t-approval", AiCapability.CHAT, AiDataClass.PUBLIC,
+            requiresHumanApproval = true, humanApproved = false)
+        assertTrue(AiProviderRouter.choose(request, listOf(local)) is AiRouteDecision.Rejected)
+        assertTrue(AiProviderRouter.choose(request.copy(humanApproved = true), listOf(local)) is AiRouteDecision.Allowed)
+    }
+
     @Test fun remoteProviderMustFitCostCeiling() {
         val result = AiProviderRouter.choose(
             AiTaskRequest("t3", AiCapability.VIDEO_GENERATION, AiDataClass.PUBLIC,
