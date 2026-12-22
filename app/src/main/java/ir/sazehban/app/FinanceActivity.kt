@@ -135,9 +135,8 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     val expenses = remember(project) { mutableStateListOf<FinExpense>().apply {
         runCatching { val a=JSONArray(prefs.getString(financeKey("fin_expenses",project),"[]")); for(i in 0 until a.length()){val o=a.getJSONObject(i);add(FinExpense(o.optLong("id"),o.optString("title"),o.optLong("amount"),o.optString("employee"),o.optString("note"),o.optString("status","در انتظار حسابدار"),o.optString("accountant"),o.optString("manager"),o.optString("date"))) } }
     } }
-    fun saveContracts(){val a=JSONArray();contracts.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("trade",it.trade).put("total",it.total))};prefs.edit().putString(financeKey("fin_contracts",project),a.toString()).apply()}
-    fun savePayments(){val a=JSONArray();payments.forEach{a.put(JSONObject().put("id",it.id).put("contractorId",it.contractorId).put("name",it.name).put("amount",it.amount).put("note",it.note).put("date",it.date))};prefs.edit().putString(financeKey("fin_payments",project),a.toString()).apply()}
-    fun saveExpenses(){val a=JSONArray();expenses.forEach{a.put(JSONObject().put("id",it.id).put("title",it.title).put("amount",it.amount).put("employee",it.employee).put("note",it.note).put("status",it.status).put("accountant",it.accountant).put("manager",it.manager).put("date",it.date))};prefs.edit().putString(financeKey("fin_expenses",project),a.toString()).apply()}
+    // SharedPreferences is read only by the one-time legacy importer below.
+    // All current finance writes and screen reloads go through Room.
 
     // One-time compatibility conversion: legacy entries were entered in toman.
     // Persist all converted ledgers and the completion marker in ONE synchronous
