@@ -490,7 +490,7 @@ private fun SazehbanApp() {
                                     Text(language.text("مدیریت هوشمند ساخت‌وساز", "الإدارة الذكية للبناء", "Smart Construction Management"), color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
                                     Text(tr("بسم الله الرحمن الرحیم"), color = Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text(tr("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵"), color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
-                            Text(tr("نسخه " + BuildConfig.VERSION_NAME + " | مدیریت یکپارچه پروژه"), color = Gold, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("نسخه " + BuildConfig.VERSION_NAME + " | ساخت " + BuildConfig.VERSION_CODE + " | مدیریت یکپارچه پروژه"), color = Gold, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     TextButton(onClick = { language = language.next(); SazehbanLanguage.save(context, language) }) { Text(language.nativeName, color = Gold, fontWeight = FontWeight.Bold) }
@@ -818,7 +818,7 @@ private fun SazehbanApp() {
                                     Text(tr("درباره سازه‌بان"), fontWeight = FontWeight.Bold, color = Navy)
                                     Text(tr("تیم سازنده: گروه فنی و مهندسی رایکا"), color = Ink)
                                     Text(tr("با کمک هوش مصنوعی ChatGPT"), color = Ink)
-                                    Text(tr("نسخه " + BuildConfig.VERSION_NAME + " | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران"), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text(tr("نسخه " + BuildConfig.VERSION_NAME + " | ساخت " + BuildConfig.VERSION_CODE + " | مبنای فرم: قرارداد عمومی پیمانکاری با توجه به چارچوب حقوقی ایران"), color = Muted, style = MaterialTheme.typography.bodySmall)
                                     Text(tr("این فرم نمونه است و جایگزین بررسی و تنظیم حقوقی قرارداد متناسب با پروژه، قوانین کار، بیمه و مالیات نیست."), color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -890,7 +890,7 @@ private fun SazehbanApp() {
                     }
                     item {
                         Text(
-                            "نسخه " + BuildConfig.VERSION_NAME + " آزمایشی: اطلاعات این نسخه روی همین گوشی ذخیره می‌شود؛ همگام‌سازی ابری و چندسازمانی هنوز فعال نیست.",
+                            "نسخه " + BuildConfig.VERSION_NAME + " | ساخت " + BuildConfig.VERSION_CODE + " آزمایشی: اطلاعات این نسخه روی همین گوشی ذخیره می‌شود؛ همگام‌سازی ابری و چندسازمانی هنوز فعال نیست.",
                             color = Muted,
                             style = MaterialTheme.typography.bodySmall
                         )
