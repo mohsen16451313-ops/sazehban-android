@@ -28,6 +28,8 @@ data class InvoiceExtractionDraft(
     val discountMinor: ExtractedField<Long>,
     val taxMinor: ExtractedField<Long>,
     val totalMinor: ExtractedField<Long>,
+    val currency: ExtractedField<String>,
+    val lines: List<ExtractedInvoiceLine>,
     val normalizedOcrText: String,
     val warnings: List<String>
 ) {
