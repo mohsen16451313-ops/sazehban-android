@@ -208,7 +208,13 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             }
             prefs.edit().putBoolean(projectKeyMigration, true).apply()
         }
-        val dao = database.finance()
+        // The legacy JSON import is a one-time migration per project. The marker is
+        // written only after the Room transaction commits; a crash before that point
+        // safely retries because every imported row has a deterministic ID and IGNORE.
+        val legacyImportKey = financeKey("finance_legacy_json_to_room_v1", project)
+        if (!prefs.getBoolean(legacyImportKey, false)) {
+            val dao = database.finance()
+            database.withTransaction {
         // Import contracts, payments and expenses atomically. Every legacy row uses a
         // deterministic ID and IGNORE semantics, so retries cannot overwrite reviewed data.
         database.withTransaction {
@@ -282,6 +288,9 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                     updatedAt = createdAt
                 ))
             }
+            }
+            // If this preference commit fails, the next visit retries the idempotent import.
+            prefs.edit().putBoolean(legacyImportKey, true).commit()
         }
 
     }
