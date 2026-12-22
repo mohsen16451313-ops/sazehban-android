@@ -45,9 +45,9 @@ private data class PurchaseInstallmentDraft(val amount: String = "", val dueDate
 private data class ReceiptOcrDraft(val supplier: String = "", val invoiceNumber: String = "", val date: String = "", val amount: String = "", val rawText: String = "")
 private fun parseReceiptOcr(text: String): ReceiptOcrDraft {
     val lines = text.lines().map { it.trim() }.filter { it.length >= 2 }
-    val invoice = Regex("""(?i)(?:invoice|receipt|bill|no\\.?|#)\\s*[:：#-]?\\s*([A-Z0-9/-]{3,})""").find(text)?.groupValues?.getOrNull(1).orEmpty()
-    val date = Regex("""\\b(?:20\\d{2}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]20\\d{2})\\b""").find(text)?.value.orEmpty()
-    val amounts = Regex("""(?<![A-Za-z])(?:[$€£]\\s*)?\\d[\\d,]*(?:\\.\\d{1,2})?(?![A-Za-z])""").findAll(text)
+    val invoice = Regex("""(?i)(?:invoice|receipt|bill|no\.?|#)\s*[:：#-]?\s*([A-Z0-9/-]{3,})""").find(text)?.groupValues?.getOrNull(1).orEmpty()
+    val date = Regex("""\b(?:20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]20\d{2})\b""").find(text)?.value.orEmpty()
+    val amounts = Regex("""(?<![A-Za-z])(?:[$€£]\s*)?\d[\d,]*(?:\.\d{1,2})?(?![A-Za-z])""").findAll(text)
         .map { it.value.trim().removePrefix("$").removePrefix("€").removePrefix("£").trim() }.toList()
     return ReceiptOcrDraft(
         supplier = lines.firstOrNull { it.any(Char::isLetter) && !it.contains("invoice", true) && !it.contains("receipt", true) }.orEmpty(),
@@ -366,7 +366,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     if (receiptOcrInvoice.isNotBlank()) invoiceNo = receiptOcrInvoice
                     val normalizedDate = receiptOcrDate.replace('.', '/').replace('-', '/')
                     // Apply only visibly Jalali dates; never reinterpret Gregorian dates as Jalali.
-                    if (normalizedDate.matches(Regex("""14\\d{2}/\\d{1,2}/\\d{1,2}""")) && purchaseDate(normalizedDate) != null) invoiceDate = normalizedDate
+                    if (normalizedDate.matches(Regex("""14\d{2}/\d{1,2}/\d{1,2}""")) && purchaseDate(normalizedDate) != null) invoiceDate = normalizedDate
                     if (receiptOcrAmount.isNotBlank()) {
                         val candidate = purchaseNumericInput(receiptOcrAmount)
                         if (purchaseMinor(candidate, currency) != null) {
