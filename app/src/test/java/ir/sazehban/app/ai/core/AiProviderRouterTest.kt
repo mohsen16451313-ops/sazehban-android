@@ -63,6 +63,39 @@ class AiProviderRouterTest {
         assertTrue(result is AiRouteDecision.Rejected)
     }
 
+    @Test fun unknownProviderCostCannotBypassExplicitBudgetCeiling() {
+        val unknownCostProvider = local.copy(
+            id = "unknown-cost",
+            mode = AiExecutionMode.REMOTE,
+            estimatedCostMicros = null
+        )
+        val result = AiProviderRouter.choose(
+            AiTaskRequest(
+                "t-budget-unknown", AiCapability.CHAT, AiDataClass.PUBLIC,
+                remoteDataConsent = true, maxEstimatedCostMicros = 0
+            ),
+            listOf(unknownCostProvider)
+        )
+        assertTrue(result is AiRouteDecision.Rejected)
+        assertTrue((result as AiRouteDecision.Rejected).reasons.any { it.contains("برآورد معتبر هزینه") })
+    }
+
+    @Test fun unknownProviderCostIsAllowedOnlyWhenNoBudgetCeilingWasRequested() {
+        val unknownCostProvider = local.copy(
+            id = "unknown-cost",
+            mode = AiExecutionMode.REMOTE,
+            estimatedCostMicros = null
+        )
+        val result = AiProviderRouter.choose(
+            AiTaskRequest(
+                "t-budget-unspecified", AiCapability.CHAT, AiDataClass.PUBLIC,
+                remoteDataConsent = true
+            ),
+            listOf(unknownCostProvider)
+        )
+        assertTrue(result is AiRouteDecision.Allowed)
+    }
+
     @Test fun preferredProviderWinsOnlyWhenEligible() {
         val result = AiProviderRouter.choose(
             AiTaskRequest("t4", AiCapability.CHAT, AiDataClass.PUBLIC,
