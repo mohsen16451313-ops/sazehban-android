@@ -333,6 +333,12 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     var search by remember(project) { mutableStateOf("") }
     var appliedSearch by remember(project) { mutableStateOf("") }
     var expenseTitle by remember(project) { mutableStateOf("") }; var expenseAmount by remember(project) { mutableStateOf("") }; var employeeName by remember(project) { mutableStateOf("") }; var expenseNote by remember(project) { mutableStateOf("") }
+    var expensePaymentMethod by remember(project) { mutableStateOf("CASH") }
+    var expensePaymentTerms by remember(project) { mutableStateOf("") }
+    var expenseDueDate by remember(project) { mutableStateOf("") }
+    var expenseChequeNumber by remember(project) { mutableStateOf("") }
+    var expenseChequeDueDate by remember(project) { mutableStateOf("") }
+    var expensePaidAmount by remember(project) { mutableStateOf("0") }
     var expenseSearch by remember(project) { mutableStateOf("") }
     var appliedExpenseSearch by remember(project) { mutableStateOf("") }
     var voiceTarget by remember(project) { mutableStateOf("title") }
@@ -569,12 +575,31 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 OutlinedTextField(expenseTitle,{expenseTitle=it},label={Text(tr("شرح هزینه"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("title")}){Text(tr("🎙"))}})
                 OutlinedTextField(expenseAmount,{expenseAmount=financeFormatInput(it)},label={Text(tr("مبلغ به ریال"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("amount")}){Text(tr("🎙"))}})
                 OutlinedTextField(expenseNote,{expenseNote=it},label={Text(tr("فروشنده، فاکتور یا توضیح"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("note")}){Text(tr("🎙"))}})
-                Text(tr("گفتار به متن تبدیل می‌شود؛ مبلغ و شرح را بازبینی کنید. هزینه تا تأیید نهایی قطعی نیست."),style=MaterialTheme.typography.bodySmall)
+                Text(tr("روش پرداخت هزینه"))
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()) {
+                    listOf("CASH" to "نقدی","CARD_TO_CARD" to "کارت‌به‌کارت","BANK_TRANSFER" to "واریز بانکی","CHEQUE" to "چکی","CREDIT" to "نسیه","INSTALLMENT" to "اقساطی").forEach { (key,label) ->
+                        FilterChip(selected=expensePaymentMethod==key,onClick={expensePaymentMethod=key},label={Text(label)})
+                    }
+                }
+                OutlinedTextField(expensePaymentTerms,{expensePaymentTerms=it},label={Text(tr("شرایط پرداخت / توافق با فروشنده"))},modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(expensePaidAmount,{expensePaidAmount=financeFormatInput(it)},label={Text(tr("مبلغ پرداخت‌شده تا این لحظه (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
+                if(expensePaymentMethod in setOf("CREDIT","INSTALLMENT")) OutlinedTextField(expenseDueDate,{expenseDueDate=it},label={Text(tr("سررسید / تاریخ تسویه (شمسی)"))},modifier=Modifier.fillMaxWidth())
+                if(expensePaymentMethod=="CHEQUE") {
+                    OutlinedTextField(expenseChequeNumber,{expenseChequeNumber=it},label={Text(tr("شماره چک پرداختی"))},modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(expenseChequeDueDate,{expenseChequeDueDate=it},label={Text(tr("تاریخ سررسید چک (شمسی)"))},modifier=Modifier.fillMaxWidth())
+                }
+                Text(tr("روش پرداخت، مبلغ پرداخت‌شده و تعهد باقی‌مانده همراه هزینه در پرونده مالی پروژه ثبت می‌شوند؛ ثبت محلی به معنی تأیید نهایی نیست."),style=MaterialTheme.typography.bodySmall)
                 Button(onClick={
                     val amount=financeDigits(expenseAmount)
+                    val paid=financeDigits(expensePaidAmount) ?: 0L
+                    val due=if(expenseDueDate.isNotBlank()) SazehbanFormat.parseDateInputToEpochMillis(expenseDueDate) else null
+                    val chequeDue=if(expenseChequeDueDate.isNotBlank()) SazehbanFormat.parseDateInputToEpochMillis(expenseChequeDueDate) else null
                     val employee=employeeName.trim()
                     val title=expenseTitle.trim()
-                    if(employee.isBlank()||title.isBlank()||amount==null||amount<=0) notice="نام، شرح و مبلغ معتبر و مثبت لازم است؛ مبلغ نامعتبر یا خالی به صفر تبدیل نمی‌شود."
+                    if(employee.isBlank()||title.isBlank()||amount==null||amount<=0) notice="نام، شرح و مبلغ معتبر و مثبت لازم است."
+                    else if(paid<0L||paid>amount) notice="مبلغ پرداخت‌شده باید بین صفر و مبلغ کل هزینه باشد."
+                    else if(expensePaymentMethod in setOf("CREDIT","INSTALLMENT") && due==null) notice="برای خرید نسیه یا اقساطی، تاریخ سررسید شمسی معتبر الزامی است."
+                    else if(expensePaymentMethod=="CHEQUE" && (expenseChequeNumber.isBlank()||chequeDue==null)) notice="برای پرداخت چکی، شماره چک و تاریخ سررسید معتبر الزامی است."
                     else {
                         val id=System.currentTimeMillis()
                         financeScope.launch {
@@ -584,13 +609,17 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                                     id="screen-expense-$id", organizationId=organizationId, projectId=roomProjectId,
                                     title=title, amount=amount, currency="IRR", employeeName=employee,
                                     vendorName=null, note=listOf(expenseNote.trim(), "پروژه: $project").filter { it.isNotBlank() }.joinToString(" | "), receiptUri=null,
-                                    approvalState="SUBMITTED", createdBy="local-device-unverified:$employee",
+                                    approvalState="SUBMITTED", paymentMethod=expensePaymentMethod,
+                                    paymentTerms=expensePaymentTerms.trim(), dueDate=due,
+                                    chequeNumber=expenseChequeNumber.trim().ifBlank { null }, chequeDueDate=chequeDue,
+                                    paidAmount=paid, paymentStatus=if(paid==amount) "PAID" else if(paid>0L) "PARTIALLY_PAID" else "UNPAID",
+                                    createdBy="local-device-unverified:$employee",
                                     createdAt=now, updatedAt=now
                                 ))
                             }.onSuccess {
                                 expenses.add(FinExpense(id,title,amount,employee,expenseNote.trim(),"در انتظار حسابدار","","",financeDate()))
-                                expenseTitle="";expenseAmount="";expenseNote=""
-                                notice="هزینه در پایگاه داده محلی ثبت شد؛ هنوز به حسابدار سرور ارسال یا تأیید نشده است."
+                                expenseTitle="";expenseAmount="";expenseNote="";expensePaymentTerms="";expenseDueDate="";expenseChequeNumber="";expenseChequeDueDate="";expensePaidAmount="0";expensePaymentMethod="CASH"
+                                notice="هزینه و شرایط پرداخت در پرونده مالی همین پروژه ثبت شد؛ هنوز به حسابدار سرور ارسال یا تأیید نشده است."
                             }.onFailure { notice="ثبت هزینه ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
                         }
                     }
