@@ -49,7 +49,7 @@ private fun financeFormatInput(input: String): String {
             in '٠'..'٩' -> ('0'.code + ch.code - '٠'.code).toChar()
             else -> ch
         }
-    }.filter(Char::isDigit).take(15).joinToString("")
+    }.filter(Char::isDigit).joinToString("")
     // Never insert grouping separators while the user is typing: that moves the cursor
     // and can reorder trailing zeros on some Persian/Arabic keyboards.
     return normalized
