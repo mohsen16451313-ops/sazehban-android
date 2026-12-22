@@ -29,6 +29,9 @@ import ir.sazehban.app.ai.core.AiTaskRequest
 import ir.sazehban.app.ai.core.OpenAiCompatibleChatAdapter
 import ir.sazehban.app.ai.local.OnDeviceAiProfile
 import ir.sazehban.app.ai.local.LocalGeminiNanoEngine
+import ir.sazehban.app.ai.local.LocalGeminiNanoAdapter
+import ir.sazehban.app.ai.core.AiProviderDescriptor
+import ir.sazehban.app.ai.core.AiExecutionMode
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import kotlinx.coroutines.launch
@@ -94,6 +97,7 @@ private fun AiAssistantScreen(projectName: String) {
     var busy by remember { mutableStateOf(false) }
     var includeProjectContext by remember { mutableStateOf(false) }
     var remoteAiConsent by remember { mutableStateOf(false) }
+    var freeRemoteConfirmed by remember { mutableStateOf(false) }
     var approveSensitiveContext by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
@@ -188,46 +192,61 @@ private fun AiAssistantScreen(projectName: String) {
             try {
                 val localStatus = localEngine.checkStatus()
                 localModelStatus = localStatus
-                if (localStatus == FeatureStatus.AVAILABLE) {
-                    answer = localEngine.generate(enrichedPrompt)
-                    status = "پاسخ با موتور محلی Gemini Nano تولید شد؛ داده از دستگاه خارج نشد."
-                    localModelStatusText = "مدل محلی آماده است."
-                    return@launch
-                }
                 if (localStatus == FeatureStatus.DOWNLOADABLE) {
                     localModelStatusText = "مدل محلی قابل دریافت است؛ ابتدا دریافت مدل را اجرا کنید."
                 } else if (localStatus == FeatureStatus.DOWNLOADING) {
                     localModelStatusText = "مدل محلی هنوز در حال دریافت است."
-                } else {
+                } else if (localStatus != FeatureStatus.AVAILABLE) {
                     localModelStatusText = "موتور محلی روی این دستگاه پشتیبانی نمی‌شود."
                 }
 
-                val config = saveSettings()
-                val key = AiSecretStore.load(context)
-                if (key.isNullOrBlank()) {
-                    status = "موتور محلی در دسترس نیست و کلید سرویس بیرونی نیز تنظیم نشده است. در این وضعیت پاسخ ساختگی تولید نمی‌شود."
+                val adapters = mutableListOf<ir.sazehban.app.ai.core.AiProviderAdapter>()
+                if (localStatus == FeatureStatus.AVAILABLE) {
+                    adapters += LocalGeminiNanoAdapter(localEngine)
+                }
+
+                if (remoteAiConsent && freeRemoteConfirmed) {
+                    val config = saveSettings()
+                    val key = AiSecretStore.load(context)
+                    if (!key.isNullOrBlank()) {
+                        val freeEndpointDescriptor = AiProviderDescriptor(
+                            id = "user-confirmed-free-openai-compatible",
+                            displayName = "سرویس بیرونی با سقف هزینه صفر (تأیید کاربر)",
+                            mode = AiExecutionMode.REMOTE,
+                            capabilities = setOf(AiCapability.CHAT),
+                            estimatedCostMicros = 0L,
+                            priority = 10
+                        )
+                        adapters += OpenAiCompatibleChatAdapter(config, key, freeEndpointDescriptor)
+                    }
+                }
+
+                if (adapters.isEmpty()) {
+                    status = if (!remoteAiConsent) {
+                        "موتور محلی آماده نیست. برای مسیر بیرونی باید رضایت ارسال داده و تأیید رایگان‌بودن سرویس را فعال کنید."
+                    } else if (!freeRemoteConfirmed) {
+                        "برای حفظ شرط رایگان‌بودن، سرویس بیرونی تا زمان تأیید صریح سقف هزینه صفر فعال نمی‌شود."
+                    } else {
+                        "هیچ موتور سازگار و آماده‌ای پیدا نشد؛ پاسخ ساختگی تولید نمی‌شود."
+                    }
                     return@launch
                 }
-                if (!remoteAiConsent) {
-                    status = "موتور محلی در دسترس نیست. برای استفاده از سرویس بیرونی باید رضایت صریح ارسال داده را فعال کنید."
-                    return@launch
-                }
-                if (includeProjectContext && !approveSensitiveContext) {
-                    status = "خلاصه مالی پروژه داده حساس محسوب می‌شود؛ برای ارسال به سرویس بیرونی تأیید جداگانه لازم است."
-                    return@launch
-                }
-                val runtime = AiProviderRuntime(
-                    listOf(OpenAiCompatibleChatAdapter(config, key))
-                )
+
+                val runtime = AiProviderRuntime(adapters)
                 val request = AiTaskRequest(
                     taskId = java.util.UUID.randomUUID().toString(),
                     capability = AiCapability.CHAT,
                     dataClass = if (includeProjectContext) AiDataClass.FINANCIAL else AiDataClass.PUBLIC,
                     remoteDataConsent = remoteAiConsent,
+                    maxEstimatedCostMicros = 0L,
                     humanApproved = approveSensitiveContext
                 )
                 answer = runtime.execute(request, enrichedPrompt)
-                status = "پاسخ از سرویس بیرونی دریافت شد."
+                status = if (localStatus == FeatureStatus.AVAILABLE) {
+                    "پاسخ از موتور ترکیبی دریافت شد؛ موتور محلی اولویت داشت و در صورت خطا مسیر رایگان بیرونی بررسی شد."
+                } else {
+                    "پاسخ از سرویس بیرونی تأییدشده با سقف هزینه صفر دریافت شد."
+                }
             } catch (e: Exception) {
                 status = e.message ?: "اجرای موتور هوش مصنوعی ناموفق بود."
             } finally {
@@ -273,6 +292,11 @@ private fun AiAssistantScreen(projectName: String) {
                     Checkbox(checked = remoteAiConsent, onCheckedChange = { remoteAiConsent = it })
                     Text("اجازه می‌دهم متن آزمون و پرسش‌ها به سرویس بیرونی ارسال شود.")
                 }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = freeRemoteConfirmed, onCheckedChange = { freeRemoteConfirmed = it })
+                    Text("تأیید می‌کنم endpoint انتخابی من رایگان است و سقف هزینه آن صفر است.")
+                }
+                Text("این تأیید، رایگان‌بودن سرویس را از طرف ارائه‌دهنده تضمین نمی‌کند؛ فقط موتورهایی با هزینه اعلام‌شده صفر را می‌پذیریم. سهمیه رایگان سرویس‌ها ممکن است محدود یا تغییرپذیر باشد. کلید و شرایط سرویس را پیش از استفاده بررسی کنید.", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(enabled = !busy, onClick = {
                         try {
