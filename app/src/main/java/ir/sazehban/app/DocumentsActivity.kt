@@ -294,6 +294,17 @@ private fun ProjectDocumentsScreen(project: String) {
             }
             if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
             Text("تعداد اسناد: ${documents.size}", style = MaterialTheme.typography.titleMedium)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Text(
+                    "نکته درباره خواندن متن: موتور فعلی ML Kit برای متن لاتین است؛ خواندن فارسی و عربی هنوز تضمین‌شده نیست. متن استخراج‌شده را پیش از ذخیره حتماً بازبینی کنید. فایل اصلی بدون تغییر نگهداری می‌شود.",
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             val filtered = documents.filter { SazehbanSearch.matchesAny(appliedSearch, it.name, it.category, it.mimeType, it.extractedText) }
             if (filtered.isEmpty()) Text("سندی مطابق جست‌وجو پیدا نشد.")
             filtered.forEach { doc ->
