@@ -4,10 +4,16 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 class UnifiedAiStudioActivity : ComponentActivity() {
@@ -36,36 +42,98 @@ private fun UnifiedAiStudioScreen(
     onOpenAssistant: () -> Unit,
     onOpenMedia: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxSize().padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().background(colors.background).padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("هوش مصنوعی و استودیو", style = MaterialTheme.typography.headlineSmall)
-        if (projectName.isNotBlank()) {
-            Text("پروژه فعال: $projectName", style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("هوش مصنوعی و استودیو", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    if (projectName.isBlank()) "ابزارهای هوشمند سازه‌بان" else "پروژه فعال: $projectName",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            Surface(color = colors.primaryContainer, shape = RoundedCornerShape(16.dp)) {
+                Text("AI", modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold)
+            }
         }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("دستیار هوشمند", style = MaterialTheme.typography.titleLarge)
-                Text("پرسش، تحلیل، خلاصه، گزارش و تبدیل گفتار به متن.", style = MaterialTheme.typography.bodySmall)
-                Button(onClick = onOpenAssistant, modifier = Modifier.fillMaxWidth()) {
-                    Text("شروع گفتگو")
+
+        // One clear entry point for the most common task.
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.primary),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().background(
+                    Brush.linearGradient(listOf(Color(0xFF145B62), Color(0xFF1E7477)))
+                ).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("✦", color = Color(0xFFFFDFA8), style = MaterialTheme.typography.headlineMedium)
+                Text("چه کاری انجام دهیم؟", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    "سؤال بپرسید، اطلاعات را بررسی کنید یا برای پروژه گزارش تهیه کنید.",
+                    color = Color(0xFFE2F1EF),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Button(
+                    onClick = onOpenAssistant,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF145B62))
+                ) {
+                    Text("شروع کار با دستیار", fontWeight = FontWeight.Bold)
                 }
             }
         }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ساخت و تدوین رسانه", style = MaterialTheme.typography.titleLarge)
-                Text("انتخاب عکس، گویندگی، صدا و ساخت فایل ویدئویی.", style = MaterialTheme.typography.bodySmall)
-                Button(onClick = onOpenMedia, modifier = Modifier.fillMaxWidth()) {
-                    Text("ساخت ویدئو")
+
+        Text("ابزارهای استودیو", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(color = colors.tertiaryContainer, shape = RoundedCornerShape(16.dp)) {
+                    Text("▶", modifier = Modifier.padding(15.dp), color = colors.onTertiaryContainer, style = MaterialTheme.typography.titleLarge)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("ساخت ویدئو و رسانه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("عکس، متن، گویندگی و تدوین خروجی", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                Button(onClick = onOpenMedia, shape = RoundedCornerShape(14.dp)) {
+                    Text("ورود")
                 }
             }
         }
-        Text(
-            "همه ابزارها از همین بخش در دسترس‌اند؛ فقط کار موردنیاز را انتخاب کنید.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = colors.surfaceVariant,
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Row(
+                Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("✓", color = colors.primary, fontWeight = FontWeight.Bold)
+                Text(
+                    "کارهای اصلی در دسترس‌اند؛ تنظیمات تخصصی فقط هنگام نیاز نمایش داده می‌شوند.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+            }
+        }
     }
 }
