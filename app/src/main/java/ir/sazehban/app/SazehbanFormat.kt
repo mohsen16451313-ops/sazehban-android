@@ -55,7 +55,7 @@ object SazehbanFormat {
   */
  fun parseDateInputToEpochMillis(value: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long? {
   val normalized = normalizeDigits(value).trim()
-  val match = Regex("^(\\\\d{4})[-/](\\\\d{1,2})[-/](\\\\d{1,2})$").matchEntire(normalized) ?: return null
+  val match = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})$").matchEntire(normalized) ?: return null
   val year = match.groupValues[1].toIntOrNull() ?: return null
   val month = match.groupValues[2].toIntOrNull() ?: return null
   val day = match.groupValues[3].toIntOrNull() ?: return null
