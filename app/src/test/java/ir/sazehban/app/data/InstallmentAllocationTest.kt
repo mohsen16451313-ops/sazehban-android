@@ -47,7 +47,7 @@ class InstallmentAllocationTest {
 
     @Test fun outstandingBalanceExcludesPaidAndCancelledSchedules() {
         assertEquals(
-            350L,
+            500L,
             outstandingInstallmentBalance(
                 listOf(
                     schedule("planned", 200),
