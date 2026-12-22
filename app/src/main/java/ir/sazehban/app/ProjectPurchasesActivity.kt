@@ -474,6 +474,17 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                         ).copy(receiptPath = if (index == 0) receiptAttachment else null)
                                     }
                                     dao.insertPaymentSchedule(scheduleRows)
+                                    // Initial paid amounts are real ledger entries too; keep them
+                                    // visible in payment history with the same project and submitter.
+                                    scheduleRows.filter { it.paidMinor > 0L }.forEach { schedule ->
+                                        dao.insertPayment(PurchasePaymentEntity(
+                                            UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, schedule.id,
+                                            schedule.paidMinor, currency, method, schedule.paidAt ?: now, null,
+                                            schedule.receiptPath,
+                                            "پرداخت اولیه فاکتور | ثبت‌کننده: ${employeeName.trim()} | پروژه: $projectName",
+                                            now
+                                        ))
+                                    }
                                 }
                             }
                             if (saved.isSuccess) {
