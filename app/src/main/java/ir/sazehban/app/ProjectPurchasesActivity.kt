@@ -301,8 +301,10 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     val subtotal = parsedLines.sumOf { (_, qty, price) ->
         runCatching { java.math.BigDecimal.valueOf(qty).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact() }.getOrDefault(0L)
     }
-    val discountMinor = purchaseMinor(discount, currency) ?: 0L
-    val taxMinor = purchaseMinor(tax, currency) ?: 0L
+    val parsedDiscountMinor = purchaseMinor(discount, currency)
+    val parsedTaxMinor = purchaseMinor(tax, currency)
+    val discountMinor = parsedDiscountMinor ?: 0L
+    val taxMinor = parsedTaxMinor ?: 0L
     val total = (subtotal - discountMinor + taxMinor).coerceAtLeast(0L)
     val vendorGroups = remember(invoices) { invoices.filter { it.status != "SUBMITTED" }.groupBy { it.vendorNameSnapshot to it.currency } }
 
@@ -428,7 +430,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     val installmentTotal = installmentAmounts.filterNotNull().sum()
                     if (employeeName.isBlank() || vendor.isBlank() || invoiceNo.isBlank() || lineDrafts.isEmpty() || parsedLines.any { it.first.description.isBlank() || it.second <= 0L || it.third <= 0L } || issue == null ||
                         (dueDate.isNotBlank() && due == null) || installmentDrafts.isEmpty() || installmentAmounts.any { it == null || it <= 0L } || installmentDates.any { it == null } || installmentTotal != total ||
-                        discountMinor > subtotal + taxMinor || paid == null || paid > total || (paid > 0L && paidAt == null)
+                        parsedDiscountMinor == null || parsedTaxMinor == null || discountMinor > subtotal + taxMinor || paid == null || paid > total || (paid > 0L && paidAt == null)
                     ) {
                         message = tr("فیلدهای ضروری، مبلغ یا تاریخ را بررسی کن.", "تحقق من الحقول المطلوبة والمبلغ والتاريخ.", "Check required fields, amount and dates.")
                     } else {
