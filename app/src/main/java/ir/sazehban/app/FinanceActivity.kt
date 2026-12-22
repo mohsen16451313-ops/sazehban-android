@@ -87,8 +87,7 @@ class FinanceActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val language = SazehbanLanguage.load(this)
         val selectedProject = intent.getStringExtra("project_name")
-        setContent {
-            MaterialTheme {
+        setContent { SazehbanTheme {
                 CompositionLocalProvider(
                     LocalSazehbanLanguage provides language,
                     LocalLayoutDirection provides if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
