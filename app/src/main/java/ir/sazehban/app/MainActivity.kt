@@ -168,6 +168,7 @@ private fun SazehbanApp() {
     var project by remember { mutableStateOf(prefs.getString("project_name", "پروژه نمونه") ?: "پروژه نمونه") }
     var newProjectName by remember { mutableStateOf("") }
     var projectSearch by remember { mutableStateOf("") }
+    var projectSearchApplied by remember { mutableStateOf("") }
     var projectMessage by remember { mutableStateOf("") }
     var projectToRemove by remember { mutableStateOf<String?>(null) }
     val projects = remember {
@@ -306,6 +307,7 @@ private fun SazehbanApp() {
     var amount by remember { mutableStateOf("") }
     var expenseRecorder by remember { mutableStateOf("") }
     var expenseSearch by remember { mutableStateOf("") }
+    var expenseSearchApplied by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var contractDraft by remember { mutableStateOf(ContractorContract()) }
@@ -633,7 +635,11 @@ private fun SazehbanApp() {
                                     Divider()
                                     Text(tr("فهرست پروژه‌های ذخیره‌شده (${projects.size})"), fontWeight = FontWeight.Bold, color = Ink)
                                     OutlinedTextField(projectSearch,{projectSearch=it},label={Text(tr("جست‌وجوی نام پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
-                                    projects.filter { SazehbanSearch.matches(it, projectSearch) }.forEach { savedProject ->
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
+                                        Button(onClick={projectSearchApplied=projectSearch.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
+                                        OutlinedButton(onClick={projectSearch="";projectSearchApplied=""}){Text(tr("پاک‌کردن"))}
+                                    }
+                                    projects.filter { SazehbanSearch.matches(it, projectSearchApplied) }.forEach { savedProject ->
                                         Card(colors = CardDefaults.cardColors(containerColor = if (savedProject == project) Color(0xFFE8F5F3) else Canvas),
                                             shape = RoundedCornerShape(14.dp)) {
                                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -851,8 +857,12 @@ private fun SazehbanApp() {
                     }
                     item {
                         OutlinedTextField(expenseSearch,{expenseSearch=it},label={Text(tr("جست‌وجوی هزینه با شرح، نام ثبت‌کننده، مبلغ یا پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
+                            Button(onClick={expenseSearchApplied=expenseSearch.trim()},modifier=Modifier.weight(1f)){Text(tr("تأیید و اجرای جست‌وجو"))}
+                            OutlinedButton(onClick={expenseSearch="";expenseSearchApplied=""}){Text(tr("پاک‌کردن"))}
+                        }
                     }
-                    val visibleExpenses = expenses.filter { SazehbanSearch.matchesAny(expenseSearch,it.title,it.amount.toString(),it.project,it.recordedBy) }
+                    val visibleExpenses = expenses.filter { SazehbanSearch.matchesAny(expenseSearchApplied,it.title,it.amount.toString(),it.project,it.recordedBy) }
                     if (visibleExpenses.isEmpty()) {
                         item {
                             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
