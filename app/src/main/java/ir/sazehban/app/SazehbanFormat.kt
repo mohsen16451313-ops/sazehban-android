@@ -73,14 +73,21 @@ object SazehbanFormat {
  fun jalaliToGregorian(year: Int, month: Int, day: Int): LocalDate {
   require(year in 979..3177) { "سال شمسی خارج از محدوده پشتیبانی است." }
   require(month in 1..12) { "ماه شمسی معتبر نیست." }
-  require(day >= 1) { "روز شمسی معتبر نیست." }
-  val jy = year - 979
-  var days = 365L * jy + (jy / 33) * 8L + ((jy % 33 + 3) / 4)
-  days += if (month <= 6) (month - 1) * 31L else 186L + (month - 7) * 30L
-  days += day - 1L
-  val gregorian = LocalDate.of(1600, 3, 21).plusDays(days)
-  val back = jalaliDate(gregorian.year, gregorian.monthValue, gregorian.dayOfMonth)
-  require(back == "%04d/%02d/%02d".format(Locale.US, year, month, day)) {
+  require(day in 1..31) { "روز شمسی معتبر نیست." }
+  val expectedNewYear = "%04d/01/01".format(Locale.US, year)
+  val gregorianYear = year + 621
+  val startOfJalaliYear = (18..25).asSequence()
+   .map { LocalDate.of(gregorianYear, 3, it) }
+   .firstOrNull { jalaliDate(it.year, it.monthValue, it.dayOfMonth) == expectedNewYear }
+   ?: throw IllegalArgumentException("ابتدای سال شمسی قابل محاسبه نیست.")
+  val offset = when (month) {
+   in 1..6 -> (month - 1) * 31 + day - 1
+   in 7..11 -> 186 + (month - 7) * 30 + day - 1
+   else -> 336 + day - 1
+  }
+  val gregorian = startOfJalaliYear.plusDays(offset.toLong())
+  val expected = "%04d/%02d/%02d".format(Locale.US, year, month, day)
+  require(jalaliDate(gregorian.year, gregorian.monthValue, gregorian.dayOfMonth) == expected) {
    "تاریخ شمسی واقعی نیست یا روز پایانی سال کبیسه معتبر نیست."
   }
   return gregorian
