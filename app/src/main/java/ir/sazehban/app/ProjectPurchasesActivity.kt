@@ -141,6 +141,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
     val tr: (String, String, String) -> String = { fa, ar, en -> lang.text(fa, ar, en) }
 
     var showPurchaseAdvanced by remember { mutableStateOf(false) }
+    var showPurchaseSummaryDetails by remember { mutableStateOf(false) }
     var employeeName by remember { mutableStateOf("") }
     var vendor by remember { mutableStateOf("") }
     var section by remember { mutableStateOf("") }
@@ -325,15 +326,22 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                             FilterChip(currency == AccountingCurrency.USD, { currency = AccountingCurrency.USD }, label = { Text("دلار USD") })
                         }
                         Divider()
-                        Text(tr("خلاصه حساب خرید پروژه", "ملخص مشتريات المشروع", "Project purchase summary"), style = MaterialTheme.typography.titleMedium)
-                        Text(tr("این ارقام فقط فاکتورهای خرید ثبت‌شده در این بخش را پوشش می‌دهند؛ هزینه‌های سایر بخش‌های مالی هنوز در این جمع ادغام نشده‌اند.", "تشمل هذه الأرقام فواتير الشراء المسجلة هنا فقط؛ ولم تُدمج مصروفات الوحدات المالية الأخرى بعد.", "These figures cover purchase invoices recorded here only; other finance-module expenses are not yet consolidated."), style = MaterialTheme.typography.bodySmall)
-                        Text(tr("ثبت‌های در انتظار بررسی: ", "السجلات بانتظار المراجعة: ", "Entries awaiting review: ") + invoices.count { it.status == "SUBMITTED" })
-                        Text(tr("جمع خرید فاکتوری ریالی: ", "إجمالي فواتير الشراء بالريال: ", "Invoiced IRR purchases: ") + purchaseMoney(irrTotal, AccountingCurrency.IRR))
-                        Text(tr("پرداخت‌شده ریالی: ", "المدفوع بالريال: ", "Paid IRR: ") + purchaseMoney(irrPaid, AccountingCurrency.IRR))
-                        Text(tr("مانده فاکتورهای ریالی: ", "رصيد فواتير الريال: ", "Outstanding IRR invoices: ") + purchaseMoney(irrDue, AccountingCurrency.IRR))
-                        Text(tr("جمع خرید فاکتوری دلاری: ", "إجمالي فواتير الشراء بالدولار: ", "Invoiced USD purchases: ") + purchaseMoney(usdTotal, AccountingCurrency.USD))
-                        Text(tr("پرداخت‌شده دلاری: ", "المدفوع بالدولار: ", "Paid USD: ") + purchaseMoney(usdPaid, AccountingCurrency.USD))
-                        Text(tr("مانده فاکتورهای دلاری: ", "رصيد فواتير الدولار: ", "Outstanding USD invoices: ") + purchaseMoney(usdDue, AccountingCurrency.USD))
+                        Text(tr("خلاصه خرید", "ملخص المشتريات", "Purchase summary"), style = MaterialTheme.typography.titleMedium)
+                        val selectedTotal = if (currency == AccountingCurrency.IRR) irrTotal else usdTotal
+                        val selectedPaid = if (currency == AccountingCurrency.IRR) irrPaid else usdPaid
+                        val selectedDue = if (currency == AccountingCurrency.IRR) irrDue else usdDue
+                        Text(tr("مجموع خرید: ", "إجمالي المشتريات: ", "Total purchases: ") + purchaseMoney(selectedTotal, currency), style = MaterialTheme.typography.titleMedium)
+                        Text(tr("پرداخت‌شده: ", "المدفوع: ", "Paid: ") + purchaseMoney(selectedPaid, currency))
+                        Text(tr("مانده: ", "المتبقي: ", "Remaining: ") + purchaseMoney(selectedDue, currency))
+                        TextButton(onClick = { showPurchaseSummaryDetails = !showPurchaseSummaryDetails }) {
+                            Text(if (showPurchaseSummaryDetails) tr("بستن جزئیات حساب", "إخفاء تفاصيل الحساب", "Hide account details") else tr("جزئیات حساب", "تفاصيل الحساب", "Account details"))
+                        }
+                        if (showPurchaseSummaryDetails) {
+                            Text(tr("در انتظار بررسی: ", "بانتظار المراجعة: ", "Awaiting review: ") + invoices.count { it.status == "SUBMITTED" })
+                            Text(tr("خرید ریالی: ", "المشتريات بالريال: ", "IRR purchases: ") + purchaseMoney(irrTotal, AccountingCurrency.IRR) + "  |  " + tr("پرداخت", "مدفوع", "Paid") + ": " + purchaseMoney(irrPaid, AccountingCurrency.IRR))
+                            Text(tr("خرید دلاری: ", "المشتريات بالدولار: ", "USD purchases: ") + purchaseMoney(usdTotal, AccountingCurrency.USD) + "  |  " + tr("پرداخت", "مدفوع", "Paid") + ": " + purchaseMoney(usdPaid, AccountingCurrency.USD))
+                            Text(tr("این خلاصه فقط فاکتورهای ثبت‌شده در دفتر خرید را نشان می‌دهد.", "يعرض هذا الملخص فواتير دفتر المشتريات فقط.", "This summary covers purchase-ledger invoices only."), style = MaterialTheme.typography.bodySmall)
+                        }
                         if (sectionTotals.isNotEmpty()) {
                             Divider()
                             Text(tr("جمع خرید به تفکیک بخش", "المشتريات حسب القسم", "Purchases by section"), style = MaterialTheme.typography.titleSmall)
