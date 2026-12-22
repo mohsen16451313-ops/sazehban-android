@@ -449,8 +449,8 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             speechRecognizer?.destroy()
         }
     }
-    val filteredContracts=contracts.filter{search.isBlank()||it.name.contains(search,true)}
-    val filteredPayments=payments.filter{search.isBlank()||it.name.contains(search,true)}
+    val filteredContracts=contracts.filter{SazehbanSearch.matchesAny(search,it.name,it.trade)}
+    val filteredPayments=payments.filter{SazehbanSearch.matchesAny(search,it.name,it.note)}
     val totalPaid=payments.filter { it.settled }.fold(BigInteger.ZERO){sum,item->sum.add(BigInteger.valueOf(item.amount))}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text(tr("حسابداری و پرداخت‌های پروژه"),style=MaterialTheme.typography.headlineSmall)
