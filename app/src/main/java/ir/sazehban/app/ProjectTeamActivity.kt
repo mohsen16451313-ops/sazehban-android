@@ -50,7 +50,8 @@ private fun teamKey(project:String)="team_members_project_"+Base64.encodeToStrin
    else if(members.any{it.id!=editingMemberId&&it.name.equals(name.trim(),true)&&it.active}) notice="کارمند فعال دیگری با همین نام در این پروژه وجود دارد."
    else {
     val existing=members.indexOfFirst{it.id==editingMemberId}
-    val item=TeamMember(editingMemberId?:java.util.UUID.randomUUID().toString(),name.trim(),phone.trim(),department,role,selectedPermissions,testRecord,true)
+    val preserveActive=if(existing>=0) members[existing].active else true
+    val item=TeamMember(editingMemberId?:java.util.UUID.randomUUID().toString(),name.trim(),phone.trim(),department,role,selectedPermissions,testRecord,preserveActive)
     if(existing>=0) members[existing]=item else members.add(item)
     persist();editingMemberId=null;name="";phone="";testRecord=false;selectedPermissions=setOf("مشاهده پروژه")
     notice="اطلاعات کارمند در پروژه «$project» ذخیره شد."
