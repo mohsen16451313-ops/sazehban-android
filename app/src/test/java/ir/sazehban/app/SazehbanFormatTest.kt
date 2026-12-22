@@ -23,6 +23,8 @@ class SazehbanFormatTest {
     @Test fun rejectsInvalidOrOverflowingRialInput() {
         assertEquals(null, SazehbanFormat.parseRial(""))
         assertEquals(null, SazehbanFormat.parseRial("۱۲۳ ریال"))
+        assertEquals(null, SazehbanFormat.parseRial("۱۲,۳۴"))
+        assertEquals(null, SazehbanFormat.parseRial("۱,,۲۳۴"))
         assertEquals(null, SazehbanFormat.parseRial("۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹۹"))
     }
 
