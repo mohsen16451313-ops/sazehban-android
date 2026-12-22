@@ -203,7 +203,10 @@ private fun ProjectDocumentsScreen(project: String) {
             onDismissRequest = { reviewDocument = null },
             title = { Text("بررسی متن سند") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text("متن پیشنهادی را اصلاح کنید و دسته‌بندی را تأیید کنید. هنوز هیچ ثبت مالی یا حقوقی انجام نمی‌شود.", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(value = reviewedCategory, onValueChange = { reviewedCategory = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("دسته‌بندی سند") })
                     OutlinedTextField(value = reviewedText, onValueChange = { reviewedText = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp), label = { Text("متن خوانده‌شده") })
