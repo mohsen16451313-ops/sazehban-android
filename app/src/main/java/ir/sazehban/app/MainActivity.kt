@@ -240,7 +240,7 @@ private fun SazehbanApp() {
                         "finance_contract_documents", "finance_payments", "finance_expenses",
                         "finance_approvals", "audit_log", "project_sections",
                         "purchase_vendors", "purchase_invoices", "purchase_invoice_lines",
-                        "purchase_payment_schedules", "purchase_payments", "sync_outbox"
+                        "purchase_payment_schedules", "purchase_payments", "sync_outbox", "project_profiles", "project_owners", "project_units"
                     )
                     val database = SazehbanDatabase.get(context)
                     database.withTransaction {
@@ -830,8 +830,9 @@ private fun SazehbanApp() {
                                                                             id = java.util.UUID.randomUUID().toString(),
                                                                             organizationId = organizationId,
                                                                             projectId = projectId,
+                                                                            buildingNumber = (index % buildings!!).plus(1),
                                                                             unitNumber = number,
-                                                                            floorNumber = floorNumbers[index % floorNumbers.size],
+                                                                            floorNumber = floorNumbers[(index / buildings!!) % floorNumbers.size],
                                                                             useType = useType,
                                                                             createdAt = now,
                                                                             updatedAt = now
