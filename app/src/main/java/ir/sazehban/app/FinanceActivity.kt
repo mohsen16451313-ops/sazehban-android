@@ -43,7 +43,7 @@ private fun financeKey(base: String, project: String): String {
         android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
     return "${base}_project_${encoded}"
 }
-private fun financeDigits(s: String): Long = SazehbanFormat.parseRial(s) ?: 0L
+private fun financeDigits(s: String): Long? = SazehbanFormat.parseRial(s)
 private fun financeMoney(n: Long) = String.format(Locale.US, "%,d", n)
 private fun financeMoney(n: BigInteger) = String.format(Locale.US, "%,d", n)
 private fun financeFormatInput(input: String): String {
@@ -482,7 +482,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 Button(onClick={
                     val amount=financeDigits(contractTotal)
                     val name=contractorName.trim()
-                    if(name.isBlank()||amount<=0) notice="نام و مبلغ پیش‌نویس را درست وارد کنید."
+                    if(name.isBlank()||amount==null||amount<=0) notice="نام و مبلغ معتبر و مثبت را وارد کنید؛ مبلغ نامعتبر یا خالی به صفر تبدیل نمی‌شود."
                     else {
                         val id=System.currentTimeMillis()
                         val contractorId="screen-contractor-$id"
@@ -525,7 +525,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                     Button(onClick={
                         val amount=financeDigits(payAmount)
                         val selectedId=selectedContract
-                        if(amount<=0||selectedId==null||paymentRecorder.isBlank()) notice="نام ثبت‌کننده، مبلغ معتبر و قرارداد انتخاب‌شده الزامی است."
+                        if(amount==null||amount<=0||selectedId==null||paymentRecorder.isBlank()) notice="نام ثبت‌کننده، مبلغ معتبر و مثبت و قرارداد انتخاب‌شده الزامی است؛ مبلغ نامعتبر به صفر تبدیل نمی‌شود."
                         else financeScope.launch {
                             runCatching {
                                 val dao=database.finance()
@@ -568,7 +568,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                     val amount=financeDigits(expenseAmount)
                     val employee=employeeName.trim()
                     val title=expenseTitle.trim()
-                    if(employee.isBlank()||title.isBlank()||amount<=0) notice="نام، شرح و مبلغ معتبر لازم است."
+                    if(employee.isBlank()||title.isBlank()||amount==null||amount<=0) notice="نام، شرح و مبلغ معتبر و مثبت لازم است؛ مبلغ نامعتبر یا خالی به صفر تبدیل نمی‌شود."
                     else {
                         val id=System.currentTimeMillis()
                         financeScope.launch {
