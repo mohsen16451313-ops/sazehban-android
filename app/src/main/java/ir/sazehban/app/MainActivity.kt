@@ -796,6 +796,35 @@ private fun SazehbanApp() {
             }
         }
     }
+        if (showRenameProjectDialog) {
+            AlertDialog(
+                onDismissRequest = { showRenameProjectDialog = false },
+                title = { Text(tr("تغییر نام پروژه")) },
+                text = {
+                    OutlinedTextField(
+                        value = renameProjectName,
+                        onValueChange = { renameProjectName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(tr("نام جدید پروژه")) }
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        try {
+                            renameActiveProject(renameProjectName)
+                            showRenameProjectDialog = false
+                        } catch (e: Exception) {
+                            projectMessage = e.message ?: "تغییر نام انجام نشد."
+                        }
+                    }) { Text(tr("ذخیره تغییرات")) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRenameProjectDialog = false }) { Text(tr("انصراف")) }
+                }
+            )
+        }
+
 }
 
 @Composable
@@ -953,34 +982,6 @@ private fun expensesCsv(expenses: List<Expense>): String {
 private fun writeUri(context: Context, uri: Uri, content: String) {
     context.contentResolver.openOutputStream(uri)?.use { stream ->
         OutputStreamWriter(stream, StandardCharsets.UTF_8).use { it.write(content) }
-        if (showRenameProjectDialog) {
-            AlertDialog(
-                onDismissRequest = { showRenameProjectDialog = false },
-                title = { Text(tr("تغییر نام پروژه")) },
-                text = {
-                    OutlinedTextField(
-                        value = renameProjectName,
-                        onValueChange = { renameProjectName = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text(tr("نام جدید پروژه")) }
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        try {
-                            renameActiveProject(renameProjectName)
-                            showRenameProjectDialog = false
-                        } catch (e: Exception) {
-                            projectMessage = e.message ?: "تغییر نام انجام نشد."
-                        }
-                    }) { Text(tr("ذخیره تغییرات")) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showRenameProjectDialog = false }) { Text(tr("انصراف")) }
-                }
-            )
-        }
     }
 }
 
