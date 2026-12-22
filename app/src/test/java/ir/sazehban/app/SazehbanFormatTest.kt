@@ -19,7 +19,7 @@ class SazehbanFormatTest {
     }
 
     @Test fun rejectsInvalidGregorianDates() {
-        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+        org.junit.Assert.assertThrows(DateTimeException::class.java) {
             SazehbanFormat.jalaliDate(2023, 2, 29)
         }
         org.junit.Assert.assertThrows(DateTimeException::class.java) {
