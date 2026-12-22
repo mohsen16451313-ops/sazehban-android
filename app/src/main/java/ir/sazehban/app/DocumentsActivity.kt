@@ -251,7 +251,7 @@ private fun ProjectDocumentsScreen(project: String) {
                         Text(doc.name, style = MaterialTheme.typography.titleSmall)
                         Text("دسته: ${doc.category}", style = MaterialTheme.typography.bodySmall)
                         Text("نوع: ${doc.mimeType}", style = MaterialTheme.typography.bodySmall)
-                        Text(SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale.getDefault()).format(Date(doc.addedAt)),
+                        Text(SazehbanFormat.formatEpochMillisJalaliDateTime(doc.addedAt),
                             style = MaterialTheme.typography.labelSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = {
