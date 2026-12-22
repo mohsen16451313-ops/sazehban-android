@@ -221,6 +221,9 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                             require(salesDao.duplicateContractCount(org, projectId, number) == 0) {
                                 "شماره قرارداد قبلاً در این پروژه ثبت شده است."
                             }
+                            require(salesDao.activeSaleForUnitCount(org, projectId, selectedUnitId) == 0) {
+                                "برای این واحد قبلاً قرارداد فروش فعال ثبت شده است."
+                            }
                             salesDao.insertSale(sale)
                             if (installmentRows.isNotEmpty()) salesDao.insertInstallments(installmentRows)
                             if (down > 0L) {
@@ -267,7 +270,10 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                             "شماره چک، بانک، نام صادرکننده/ذی‌نفع و مبلغ الزامی است."
                         }
                         val now = System.currentTimeMillis()
-                        withContext(Dispatchers.IO) {
+                        db.withTransaction {
+                            require(chequeDao.duplicateChequeCount(org, projectId, chequeDirection, number) == 0) {
+                                "این شماره چک در دفتر همین پروژه و همین نوع قبلاً ثبت شده است."
+                            }
                             chequeDao.insert(ProjectChequeEntity(
                                 id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
                                 direction = chequeDirection, chequeNumber = number, bankName = bank.trim(),
