@@ -349,6 +349,8 @@ abstract class SazehbanDatabase : RoomDatabase() {
     abstract fun outbox(): SyncOutboxDao
     abstract fun finance(): FinanceDao
     abstract fun projectAccounting(): ProjectAccountingDao
+    abstract fun projectSales(): ProjectSalesDao
+    abstract fun projectCheques(): ProjectChequeDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
