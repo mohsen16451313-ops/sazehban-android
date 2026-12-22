@@ -85,7 +85,7 @@ private fun legacyFinanceProjectId(project: String): String = MessageDigest.getI
     .take(12).joinToString("") { "%02x".format(it) }
 
 private data class FinContract(val id: Long, val name: String, val trade: String, val total: Long)
-private data class FinPayment(val id: Long, val contractorId: Long, val name: String, val amount: Long, val note: String, val date: String)
+private data class FinPayment(val id: Long, val contractorId: Long, val name: String, val amount: Long, val note: String, val date: String, val settled: Boolean = false)
 private data class FinExpense(val id: Long, val title: String, val amount: Long, val employee: String, val note: String, val status: String, val accountant: String, val manager: String, val date: String)
 
 class FinanceActivity : ComponentActivity() {
@@ -316,7 +316,8 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             val contract = roomContracts.firstOrNull { it.id == item.contractId } ?: return@mapNotNull null
             val contractor = roomContractors[item.contractorId] ?: return@mapNotNull null
             val contractNumericId = contract.id.substringAfterLast('-', "").toLongOrNull() ?: contract.createdAt
-            FinPayment(item.createdAt, contractNumericId, contractor.name, item.amount, item.note, financeDateFromTimestamp(item.createdAt))
+            FinPayment(item.createdAt, contractNumericId, contractor.name, item.amount, item.note, financeDateFromTimestamp(item.createdAt),
+                settled = item.paymentDate != null && item.approvalState in setOf("APPROVED", "POSTED", "SETTLED"))
         })
         expenses.clear()
         expenses.addAll(roomExpenses.map { item ->
@@ -450,7 +451,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     }
     val filteredContracts=contracts.filter{search.isBlank()||it.name.contains(search,true)}
     val filteredPayments=payments.filter{search.isBlank()||it.name.contains(search,true)}
-    val totalPaid=payments.fold(BigInteger.ZERO){sum,item->sum.add(BigInteger.valueOf(item.amount))}
+    val totalPaid=payments.filter { it.settled }.fold(BigInteger.ZERO){sum,item->sum.add(BigInteger.valueOf(item.amount))}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text(tr("حسابداری و پرداخت‌های پروژه"),style=MaterialTheme.typography.headlineSmall)
         Text(tr("پروژه فعال: $project"))
@@ -515,7 +516,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 },modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پیش‌نویس استادکار"))}
                 Divider()
                 Text(tr("ثبت هر مرحله پرداخت"),style=MaterialTheme.typography.titleMedium)
-                contracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);val contractPaid = payments.filter { it.contractorId == c.id }.fold(BigInteger.ZERO) { sum, item -> sum.add(BigInteger.valueOf(item.amount)) }; val contractBalance = BigInteger.valueOf(c.total).subtract(contractPaid); Text(tr("قرارداد: ")+financeMoney(c.total)+" ریال | پرداخت‌شده: "+financeMoney(contractPaid)+" | "+(if(contractBalance.signum()>=0) tr("مانده: ") + financeMoney(contractBalance) + " ریال" else tr("اضافه‌پرداخت: ") + financeMoney(contractBalance.negate()) + " ریال"))
+                contracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);val contractPaid = payments.filter { it.contractorId == c.id && it.settled }.fold(BigInteger.ZERO) { sum, item -> sum.add(BigInteger.valueOf(item.amount)) }; val contractBalance = BigInteger.valueOf(c.total).subtract(contractPaid); Text(tr("قرارداد: ")+financeMoney(c.total)+" ریال | پرداخت‌شده: "+financeMoney(contractPaid)+" | "+(if(contractBalance.signum()>=0) tr("مانده: ") + financeMoney(contractBalance) + " ریال" else tr("اضافه‌پرداخت: ") + financeMoney(contractBalance.negate()) + " ریال"))
                     Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)tr("انتخاب شد") else tr("ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
                 }}
                 }
@@ -554,7 +555,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 }
                 OutlinedTextField(search,{search=it},label={Text(tr("جست‌وجوی استادکار با نام"))},modifier=Modifier.fillMaxWidth())
                 Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium)
-                filteredPayments.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(p.name+" | "+financeMoney(p.amount)+" ریال");Text(financeDisplayDate(p.date)+" — "+p.note);TextButton(onClick={notice="حذف سابقه پرداخت فقط از مسیر سند اصلاحی و با تأیید مجاز انجام می‌شود."},enabled=false){Text(tr("حذف قفل است"))}}}}
+                filteredPayments.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(p.name+" | "+financeMoney(p.amount)+" ریال");Text(if(p.settled) "تسویه‌شده" else "پیش‌نویس / تأییدنشده");Text(financeDisplayDate(p.date)+" — "+p.note);TextButton(onClick={notice="حذف سابقه پرداخت فقط از مسیر سند اصلاحی و با تأیید مجاز انجام می‌شود."},enabled=false){Text(tr("حذف قفل است"))}}}}
                 Text(tr("جمع پرداخت‌های این پروژه: ")+financeMoney(totalPaid)+" ریال")
             }
             1->{
