@@ -138,7 +138,7 @@ private fun BuildingEstimatorScreen(projectName:String){
         val base=if(item.key=="roof")footprint else total
         val factor=n(factors[item.key]?:item.factor.toString()).coerceAtMost(1_000_000.0)
         val qty=ceil(base*factor*(1+wasteN)*100)/100
-        val price=(SazehbanFormat.parseRial(prices[item.key]?:"0") ?: 0L).toDouble()
+        val price=SazehbanFormat.parseRial(prices[item.key]?:"0") ?: 0L
         Triple(item,qty,price)
     }
     val sum=lines.fold(0L){acc,(_,q,p)->
