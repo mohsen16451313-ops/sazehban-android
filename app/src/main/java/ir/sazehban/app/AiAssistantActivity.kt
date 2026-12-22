@@ -28,6 +28,9 @@ import ir.sazehban.app.ai.core.AiProviderRuntime
 import ir.sazehban.app.ai.core.AiTaskRequest
 import ir.sazehban.app.ai.core.OpenAiCompatibleChatAdapter
 import ir.sazehban.app.ai.local.OnDeviceAiProfile
+import ir.sazehban.app.ai.local.LocalGeminiNanoEngine
+import com.google.mlkit.genai.common.DownloadStatus
+import com.google.mlkit.genai.common.FeatureStatus
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -43,6 +46,26 @@ class AiAssistantActivity : ComponentActivity() {
 private fun AiAssistantScreen(projectName: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val deviceProfile = remember { OnDeviceAiProfile.inspect(context) }
+    val localEngine = remember { LocalGeminiNanoEngine() }
+    var localModelStatus by remember { mutableIntStateOf(-1) }
+    var localModelStatusText by remember { mutableStateOf("در حال بررسی موتور محلی روی دستگاه…") }
+    var localDownloadProgress by remember { mutableStateOf("") }
+    DisposableEffect(localEngine) {
+        onDispose { localEngine.close() }
+    }
+    LaunchedEffect(localEngine) {
+        try {
+            localModelStatus = localEngine.checkStatus()
+            localModelStatusText = when (localModelStatus) {
+                FeatureStatus.AVAILABLE -> "مدل محلی آماده است؛ پرسش‌ها روی دستگاه پردازش می‌شوند."
+                FeatureStatus.DOWNLOADABLE -> "مدل برای این دستگاه قابل دریافت است؛ برای آماده‌سازی، دکمه دریافت مدل را بزنید."
+                FeatureStatus.DOWNLOADING -> "مدل محلی در حال دریافت است."
+                else -> "مدل محلی روی این دستگاه پشتیبانی نمی‌شود یا هنوز از سوی سرویس دستگاه ارائه نشده است."
+            }
+        } catch (e: Exception) {
+            localModelStatusText = e.message ?: "بررسی موتور محلی ناموفق بود."
+        }
+    }
     var ttsReady by remember { mutableStateOf(false) }
     var speechStatus by remember { mutableStateOf("آماده‌سازی موتور گفتار دستگاه…") }
     val textToSpeech = remember(context) {
@@ -107,33 +130,92 @@ private fun AiAssistantScreen(projectName: String) {
         return config
     }
 
+    fun prepareLocalModel() {
+        if (busy) return
+        busy = true
+        localModelStatusText = "در حال آماده‌سازی مدل محلی…"
+        scope.launch {
+            try {
+                val current = localEngine.checkStatus()
+                localModelStatus = current
+                if (current == FeatureStatus.DOWNLOADABLE) {
+                    localEngine.download().collect { downloadState ->
+                        when (downloadState) {
+                            is DownloadStatus.DownloadStarted -> {
+                                localDownloadProgress = "شروع دریافت مدل؛ حجم اعلام‌شده: ${downloadState.bytesToDownload / (1024L * 1024L)} مگابایت"
+                            }
+                            is DownloadStatus.DownloadProgress -> {
+                                localDownloadProgress = "دریافت‌شده: ${downloadState.totalBytesDownloaded / (1024L * 1024L)} مگابایت"
+                            }
+                            DownloadStatus.DownloadCompleted -> {
+                                localDownloadProgress = "دریافت مدل کامل شد."
+                            }
+                            is DownloadStatus.DownloadFailed -> {
+                                throw downloadState.e
+                            }
+                        }
+                    }
+                }
+                localModelStatus = localEngine.checkStatus()
+                localModelStatusText = if (localModelStatus == FeatureStatus.AVAILABLE) {
+                    "مدل محلی آماده است؛ تولید متن روی دستگاه انجام می‌شود."
+                } else if (localModelStatus == FeatureStatus.DOWNLOADING) {
+                    "مدل هنوز در حال دریافت است."
+                } else {
+                    "مدل محلی برای این دستگاه در دسترس نشد."
+                }
+            } catch (e: Exception) {
+                localModelStatusText = e.message ?: "دریافت مدل محلی ناموفق بود."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun runRequest(text: String) {
         if (busy) return
-        val config = try { saveSettings() } catch (e: Exception) {
-            status = e.message ?: "تنظیمات نامعتبر است."
-            return
-        }
-        val key = AiSecretStore.load(context)
-        if (key.isNullOrBlank()) {
-            status = "کلید API ذخیره نشده است."
-            return
-        }
-        if (!remoteAiConsent) {
-            status = "برای ارسال درخواست به سرویس بیرونی، رضایت صریح ارسال داده را فعال کنید."
-            return
-        }
-        if (includeProjectContext && !approveSensitiveContext) {
-            status = "خلاصه مالی پروژه داده حساس محسوب می‌شود؛ تأیید جداگانه ارسال آن لازم است."
+        if (text.isBlank()) {
+            status = "متن درخواست خالی است."
             return
         }
         busy = true
-        status = "در حال ارتباط با سرویس هوش مصنوعی…"
+        status = "در حال انتخاب موتور هوش مصنوعی…"
         val enrichedPrompt = if (includeProjectContext) {
             val projectContext = buildProjectContext(context, projectName)
-            "اطلاعات خلاصه و فقط‌خواندنی پروژه زیر را در پاسخ لحاظ کن. اگر داده‌ای موجود نیست صریح بگو و هیچ عدد یا واقعیتی را حدس نزن.\n$projectContext\n\nپرسش کاربر: $text"
+            "اطلاعات خلاصه و فقط‌خواندنی پروژه زیر را در پاسخ لحاظ کن. اگر داده‌ای موجود نیست صریح بگو و هیچ عدد یا واقعیتی را حدس نزن.\\n$projectContext\\n\\nپرسش کاربر: $text"
         } else text
         scope.launch {
             try {
+                val localStatus = localEngine.checkStatus()
+                localModelStatus = localStatus
+                if (localStatus == FeatureStatus.AVAILABLE) {
+                    answer = localEngine.generate(enrichedPrompt)
+                    status = "پاسخ با موتور محلی Gemini Nano تولید شد؛ داده از دستگاه خارج نشد."
+                    localModelStatusText = "مدل محلی آماده است."
+                    return@launch
+                }
+                if (localStatus == FeatureStatus.DOWNLOADABLE) {
+                    localModelStatusText = "مدل محلی قابل دریافت است؛ ابتدا دریافت مدل را اجرا کنید."
+                } else if (localStatus == FeatureStatus.DOWNLOADING) {
+                    localModelStatusText = "مدل محلی هنوز در حال دریافت است."
+                } else {
+                    localModelStatusText = "موتور محلی روی این دستگاه پشتیبانی نمی‌شود."
+                }
+
+                val config = saveSettings()
+                val key = AiSecretStore.load(context)
+                if (key.isNullOrBlank()) {
+                    status = "موتور محلی در دسترس نیست و کلید سرویس بیرونی نیز تنظیم نشده است. در این وضعیت پاسخ ساختگی تولید نمی‌شود."
+                    return@launch
+                }
+                if (!remoteAiConsent) {
+                    status = "موتور محلی در دسترس نیست. برای استفاده از سرویس بیرونی باید رضایت صریح ارسال داده را فعال کنید."
+                    return@launch
+                }
+                if (includeProjectContext && !approveSensitiveContext) {
+                    status = "خلاصه مالی پروژه داده حساس محسوب می‌شود؛ برای ارسال به سرویس بیرونی تأیید جداگانه لازم است."
+                    return@launch
+                }
                 val runtime = AiProviderRuntime(
                     listOf(OpenAiCompatibleChatAdapter(config, key))
                 )
@@ -145,9 +227,9 @@ private fun AiAssistantScreen(projectName: String) {
                     humanApproved = approveSensitiveContext
                 )
                 answer = runtime.execute(request, enrichedPrompt)
-                status = "پاسخ از موتور انتخاب‌شده توسط مسیریاب سیاست‌محور دریافت شد."
+                status = "پاسخ از سرویس بیرونی دریافت شد."
             } catch (e: Exception) {
-                status = e.message ?: "ارتباط ناموفق بود."
+                status = e.message ?: "اجرای موتور هوش مصنوعی ناموفق بود."
             } finally {
                 busy = false
             }
@@ -169,7 +251,12 @@ private fun AiAssistantScreen(projectName: String) {
                 Text("RAM کل: " + (deviceProfile.totalRamBytes / (1024L * 1024L * 1024L)) + " گیگابایت | RAM آزاد: " + (deviceProfile.availableRamBytes / (1024L * 1024L)) + " مگابایت")
                 Text("فضای آزاد داخلی: " + (deviceProfile.internalFreeBytes / (1024L * 1024L * 1024L)) + " گیگابایت")
                 Text("پیشنهاد سخت‌افزاری: " + deviceProfile.recommendedTextModelClass, style = MaterialTheme.typography.bodySmall)
-                Text("وضعیت مدل محلی: هنوز فایل مدل نصب و موتور اجرای آفلاین به برنامه متصل نشده است.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text("وضعیت موتور محلی: " + localModelStatusText, color = if (localModelStatus == FeatureStatus.AVAILABLE) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (localDownloadProgress.isNotBlank()) Text(localDownloadProgress, style = MaterialTheme.typography.bodySmall)
+                Button(enabled = !busy && (localModelStatus == FeatureStatus.DOWNLOADABLE || localModelStatus == FeatureStatus.DOWNLOADING || localModelStatus < 0), onClick = { prepareLocalModel() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "در حال آماده‌سازی…" else "بررسی و دریافت موتور هوش مصنوعی محلی")
+                }
+                Text("این موتور از Gemini Nano روی سرویس AICore اندروید استفاده می‌کند. اگر دستگاه پشتیبانی کند، مدل روی گوشی دریافت و متن را محلی تولید می‌کند؛ کلید API لازم نیست. خود مدل در فایل APK جاسازی نشده و دسترسی آن وابسته به پشتیبانی گوشی و سرویس AICore است.", style = MaterialTheme.typography.bodySmall)
                 deviceProfile.warnings.forEach { warning ->
                     Text("• " + warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -181,7 +268,7 @@ private fun AiAssistantScreen(projectName: String) {
                 OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("آدرس پایه API (HTTPS)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("نام مدل") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("کلید API (فقط در همین دستگاه)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Text("این نسخه هنوز موتور آفلاین نصب‌شده ندارد. برای پاسخ واقعی آنلاین باید کلید API معتبرِ ارائه‌دهنده را در همین دستگاه وارد کنید؛ اشتراک ChatGPT به‌تنهایی کلید API ایجاد نمی‌کند. کلید با Android Keystore رمزگذاری می‌شود و در مخزن کد ذخیره نمی‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text("این بخش فقط مسیر جایگزین آنلاین است. موتور محلی در صورت پشتیبانی دستگاه، بدون کلید و بدون ارسال پرسش به سرور کار می‌کند. برای مسیر آنلاین، کلید معتبر لازم است؛ کلید با Android Keystore رمزگذاری می‌شود و در مخزن کد ذخیره نمی‌شود.", style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(checked = remoteAiConsent, onCheckedChange = { remoteAiConsent = it })
                     Text("اجازه می‌دهم متن آزمون و پرسش‌ها به سرویس بیرونی ارسال شود.")
@@ -210,7 +297,7 @@ private fun AiAssistantScreen(projectName: String) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("گفت‌وگو با مدل", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("پرسش خود را بنویسید") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-                OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }
+                OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }\n                OutlinedButton(enabled = !busy, onClick = { runRequest("برای یک فیلم کوتاه فارسی درباره پروژه، یک سناریوی اجرایی شامل عنوان، پیام اصلی، ۶ نمای تصویری با شرح حرکت دوربین، متن گویندگی فارسی هر نما، افکت‌های صوتی و پایان‌بندی بنویس. خروجی را به تفکیک نماها و آماده تولید ارائه کن. از ادعای تولید فایل ویدئویی خودداری کن.") }, modifier = Modifier.fillMaxWidth()) { Text("ساخت سناریو و استوری‌بورد فیلم با هوش مصنوعی") }
                 Text(speechInputStatus, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(checked = includeProjectContext, onCheckedChange = { includeProjectContext = it })
@@ -235,7 +322,7 @@ private fun AiAssistantScreen(projectName: String) {
                         modifier = Modifier.weight(1f)
                     ) { Text("گفت‌وگوی جدید") }
                 }
-                Text("برای پاسخ واقعی، اتصال معتبر و کلید API لازم است؛ بدون آن دکمه ارسال خطای روشن نشان می‌دهد و پاسخ ساختگی تولید نمی‌کند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("در صورت آماده‌بودن Gemini Nano، پاسخ و سناریو به‌صورت محلی تولید می‌شود. در غیر این صورت فقط مسیر آنلاینِ تأییدشده قابل استفاده است؛ هیچ پاسخ ساختگی جای موتور واقعی قرار نمی‌گیرد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (answer.isNotBlank()) {
                     Text("پاسخ مدل", style = MaterialTheme.typography.titleSmall)
                     Text(answer, style = MaterialTheme.typography.bodyMedium)
@@ -259,7 +346,7 @@ private fun AiAssistantScreen(projectName: String) {
             }
         }
         Text(status, color = if(status.contains("ناموفق") || status.contains("نیست") || status.contains("لازم") || status.contains("معتبر")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
-        Text("وضعیت قابلیت‌ها: گفت‌وگوی آنلاین فقط پس از تنظیم کلید API و تأیید ارسال فعال است؛ مدل محلی آفلاین، جست‌وجوی اسناد و اتصال خودکار فایل‌ها هنوز در این نسخه پیاده‌سازی نشده‌اند.", style = MaterialTheme.typography.bodySmall)
+        Text("محدودیت رسانه: موتور محلی Gemini Nano در این نسخه متن و سناریو تولید می‌کند؛ تولید مستقیم تصویر، انیمیشن و MP4 هنوز موتور داخلی ندارد. صدای پاسخ با TextToSpeech نصب‌شده روی گوشی خوانده می‌شود و کیفیت/صدای فارسی به موتور گفتار دستگاه وابسته است.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
