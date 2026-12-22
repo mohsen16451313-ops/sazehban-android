@@ -9,6 +9,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
@@ -72,7 +73,10 @@ data class ProjectOwnerEntity(
 
 @Entity(
     tableName = "project_units",
-    indices = [Index(value = ["organizationId", "projectId"]), Index(value = ["organizationId", "projectId", "unitNumber"], unique = true)]
+    indices = [
+        Index(value = ["organizationId", "projectId"]),
+        Index(value = ["organizationId", "projectId", "buildingNumber", "unitNumber"], unique = true)
+    ]
 )
 data class ProjectUnitEntity(
     @PrimaryKey val id: String,
@@ -92,6 +96,25 @@ data class ProjectUnitEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val archived: Boolean = false
+)
+
+@Entity(
+    tableName = "project_unit_owners",
+    indices = [
+        Index(value = ["organizationId", "projectId", "unitId"]),
+        Index(value = ["organizationId", "projectId", "ownerId"]),
+        Index(value = ["organizationId", "projectId", "unitId", "ownerId"], unique = true)
+    ]
+)
+data class ProjectUnitOwnerEntity(
+    @PrimaryKey val id: String,
+    val organizationId: String,
+    val projectId: String,
+    val unitId: String,
+    val ownerId: String,
+    val shareBasisPoints: Int,
+    val createdAt: Long,
+    val updatedAt: Long
 )
 
 @Entity(
@@ -204,6 +227,30 @@ interface ProjectProfileDao {
 
     @Query("UPDATE project_units SET archived = 1, updatedAt = :updatedAt WHERE organizationId = :organizationId AND projectId = :projectId")
     suspend fun archiveUnits(organizationId: String, projectId: String, updatedAt: Long): Int
+
+    @Query("SELECT * FROM project_unit_owners WHERE organizationId = :organizationId AND projectId = :projectId AND unitId = :unitId ORDER BY ownerId")
+    suspend fun unitOwners(organizationId: String, projectId: String, unitId: String): List<ProjectUnitOwnerEntity>
+
+    @Query("DELETE FROM project_unit_owners WHERE organizationId = :organizationId AND projectId = :projectId AND unitId = :unitId")
+    suspend fun deleteUnitOwners(organizationId: String, projectId: String, unitId: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertUnitOwners(owners: List<ProjectUnitOwnerEntity>)
+
+    @Transaction
+    suspend fun replaceUnitOwners(
+        organizationId: String,
+        projectId: String,
+        unitId: String,
+        owners: List<ProjectUnitOwnerEntity>
+    ) {
+        require(owners.all { it.organizationId == organizationId && it.projectId == projectId && it.unitId == unitId }) {
+            "مالکیت واحد به پروژه یا سازمان دیگری تعلق دارد."
+        }
+        validateUnitOwnershipShares(owners.map { UnitOwnerShare(it.ownerId, it.shareBasisPoints) })
+        deleteUnitOwners(organizationId, projectId, unitId)
+        if (owners.isNotEmpty()) insertUnitOwners(owners)
+    }
 }
 
 @Dao
@@ -234,8 +281,8 @@ interface SyncOutboxDao {
 }
 
 @Database(
-    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class],
-    version = 10,
+    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class],
+    version = 11,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -376,6 +423,18 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS index_project_units_organizationId_projectId_unitNumber")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_project_units_organizationId_projectId_buildingNumber_unitNumber ON project_units(organizationId, projectId, buildingNumber, unitNumber)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS project_unit_owners (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, unitId TEXT NOT NULL, ownerId TEXT NOT NULL, shareBasisPoints INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_project_unit_owners_organizationId_projectId_unitId ON project_unit_owners(organizationId, projectId, unitId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_project_unit_owners_organizationId_projectId_ownerId ON project_unit_owners(organizationId, projectId, ownerId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_project_unit_owners_organizationId_projectId_unitId_ownerId ON project_unit_owners(organizationId, projectId, unitId, ownerId)")
+                db.execSQL("INSERT INTO project_unit_owners (id, organizationId, projectId, unitId, ownerId, shareBasisPoints, createdAt, updatedAt) SELECT lower(hex(randomblob(16))), u.organizationId, u.projectId, u.id, u.ownerId, 10000, u.createdAt, u.updatedAt FROM project_units u INNER JOIN project_owners o ON o.id = u.ownerId AND o.organizationId = u.organizationId AND o.projectId = u.projectId WHERE u.ownerId IS NOT NULL AND trim(u.ownerId) != ''")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -384,7 +443,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build().also { INSTANCE = it }
             }
     }
 }
