@@ -94,7 +94,7 @@ class OperationsActivity : ComponentActivity() {
             ?: getSharedPreferences("sazehban_data", Context.MODE_PRIVATE)
                 .getString("project_name", "پروژه نمونه")
         setContent {
-            MaterialTheme {
+            SazehbanTheme {
                 CompositionLocalProvider(
                     LocalSazehbanLanguage provides language,
                     LocalLayoutDirection provides if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
