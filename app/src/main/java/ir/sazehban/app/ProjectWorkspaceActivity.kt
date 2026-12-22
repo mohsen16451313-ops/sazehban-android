@@ -47,7 +47,7 @@ class ProjectWorkspaceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val projectName = intent.getStringExtra("project_name").orEmpty().trim()
-        setContent { ProjectWorkspaceScreen(projectName) }
+        setContent { SazehbanTheme { ProjectWorkspaceScreen(projectName) } }
     }
 }
 
@@ -111,15 +111,15 @@ private fun ProjectWorkspaceScreen(projectName: String) {
     }
 
     MaterialTheme {
-        Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFFF3F6FA)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF08243F))) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF31264D))) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("پرونده جامع پروژه", color = Color(0xFFF2B84B), style = MaterialTheme.typography.titleMedium)
+                            Text("پرونده جامع پروژه", color = Color(0xFFE7DDFB), style = MaterialTheme.typography.titleMedium)
                             Text(projectName, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                             Text("تمام اطلاعات، عملیات و سوابق این پروژه از یک نقطه مدیریت می‌شود.", color = Color.White)
                         }
@@ -175,7 +175,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                     items(d.units, key = { it.id }) { unit ->
                         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("واحد ${unit.unitNumber}", fontWeight = FontWeight.Bold, color = Color(0xFF123653))
+                                Text("واحد ${unit.unitNumber}", fontWeight = FontWeight.Bold, color = Color(0xFF51427F))
                                 Text("ساختمان ${unit.buildingNumber} | طبقه ${unit.floorNumber} | ${useTypeLabel(unit.useType)}")
                                 InfoLine("متراژ", area(unit.areaSqm))
                                 InfoLine("پارکینگ", unit.parkingNumber.orEmpty().ifBlank { "ثبت نشده" })
@@ -195,7 +195,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                             InfoLine("مانده قابل پرداخت", "${money.format(d.remainingTotal)} ریال")
                             InfoLine("تعداد قراردادهای مالی", d.contractCount.toString())
                             InfoLine("تعداد تراکنش‌های پرداخت", d.paymentCount.toString())
-                            Text("این خلاصه بر پایه رکوردهای دفتر مالی Room است؛ سوابق قدیمی ذخیره‌شده در بخش‌های محلی تا زمان همگام‌سازی در این جمع‌ها منظور نمی‌شوند.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF68788A))
+                            Text("این خلاصه بر پایه رکوردهای دفتر مالی Room است؛ سوابق قدیمی ذخیره‌شده در بخش‌های محلی تا زمان همگام‌سازی در این جمع‌ها منظور نمی‌شوند.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF746E82))
                         }
                     }
                 }
@@ -250,7 +250,7 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
 private fun InfoLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = Color(0xFF68788A), modifier = Modifier.weight(1f))
-        Text(value.ifBlank { "ثبت نشده" }, color = Color(0xFF17283B), modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        Text(value.ifBlank { "ثبت نشده" }, color = Color(0xFF29243A), modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
     }
 }
 
