@@ -127,6 +127,11 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
     var attendanceName by remember { mutableStateOf("") }
     var cNumber by remember { mutableStateOf("") }; var cBank by remember { mutableStateOf("") }; var cAmount by remember { mutableStateOf("") }; var cDate by remember { mutableStateOf("") }; var cKind by remember { mutableStateOf("پرداختی") }; var cParty by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
+    var opsSearch by remember(activeProject) { mutableStateOf("") }
+    val filteredProjects=projects.filter{SazehbanSearch.matchesAny(opsSearch,it.name,it.address,it.budget.toString())}
+    val filteredEmployees=employees.filter{SazehbanSearch.matchesAny(opsSearch,it.name,it.phone,it.role,it.project,it.basePay.toString())}
+    val filteredAttendance=attendance.filter{SazehbanSearch.matchesAny(opsSearch,it.employeeName,it.date)}
+    val filteredChecks=checks.filter{SazehbanSearch.matchesAny(opsSearch,it.number,it.bank,it.amount.toString(),it.dueDate,it.kind,it.party)}
     val today=opsToday(); val month=SimpleDateFormat("yyyy-MM",Locale.US).format(Date())
     val dueSoon=checks.filter{c->!c.settled && runCatching{val due=SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(c.dueDate)?.time ?: Long.MAX_VALUE;val now=SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(today)?.time ?: System.currentTimeMillis();due>=now && due-now<=259200000L}.getOrDefault(false)}
 
@@ -138,6 +143,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
         Text(tr("پروژه فعال و محل ثبت سوابق: $activeProject"),style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.Bold)
         if(dueSoon.isNotEmpty()) Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFFFF0D5))){Column(Modifier.padding(12.dp)){Text(tr("هشدار: چک نزدیک سررسید"),fontWeight=FontWeight.Bold,color=Color(0xFF8A4B00));dueSoon.forEach{Text(tr("شماره ")+it.number+" | "+it.dueDate+" | "+opsFormat(it.amount)+" ریال")}}}
         ScrollableTabRow(selectedTabIndex=tab){listOf("پروژه‌ها","کارمندان","حضور و غیاب","چک‌ها","حقوق").forEachIndexed{i,label->Tab(selected=tab==i,onClick={tab=i},text={Text(tr(label))})}}
+        OutlinedTextField(opsSearch,{opsSearch=it},label={Text(tr("جست‌وجوی سراسری: پروژه، کارمند، حضور، چک، مبلغ، تاریخ و طرف حساب"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
         when(tab){
             0->{
                 Text(tr("افزودن پروژه"),fontWeight=FontWeight.Bold)
@@ -146,7 +152,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 OutlinedTextField(pBudget,{pBudget=opsFormatInput(it)},label={Text(tr("بودجه به ریال"))},modifier=Modifier.fillMaxWidth())
                 Button(onClick={if(pName.isBlank())notice="نام پروژه را وارد کن." else{projects.add(OpsProject(System.currentTimeMillis(),pName.trim(),pAddress.trim(),opsMoney(pBudget)));saveProjects();pName="";pAddress="";pBudget="";notice="پروژه ذخیره شد."}},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پروژه"))}
                 Text(tr("پروژه‌های ثبت‌شده: ")+projects.size,fontWeight=FontWeight.Bold)
-                projects.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(p.name,fontWeight=FontWeight.Bold);Text(p.address);Text(tr("بودجه: ")+opsFormat(p.budget)+" ریال");TextButton(onClick={projects.remove(p);saveProjects();notice="پروژه حذف شد."}){Text(tr("حذف"))}}}}
+                filteredProjects.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(p.name,fontWeight=FontWeight.Bold);Text(p.address);Text(tr("بودجه: ")+opsFormat(p.budget)+" ریال");TextButton(onClick={projects.remove(p);saveProjects();notice="پروژه حذف شد."}){Text(tr("حذف"))}}}}
             }
             1->{
                 Text(tr("ثبت کارمند و مبنای قرارداد دستمزد"),fontWeight=FontWeight.Bold)
@@ -162,7 +168,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 OutlinedTextField(overtimeFactor,{overtimeFactor=it},label={Text(tr("ضریب اضافه‌کاری توافق‌شده"))},modifier=Modifier.fillMaxWidth())
                 Button(onClick={val wage=opsMoney(basePay);if(eName.isBlank()||wage<=0)notice="نام و مبلغ قرارداد را وارد کن." else{employees.add(OpsEmployee(System.currentTimeMillis(),eName.trim(),ePhone.trim(),eRole.trim(),eProject.trim().ifBlank { activeProject },payType,wage,(SazehbanFormat.parseRial(expectedDays) ?: 26L).coerceIn(1L,31L).toInt(),(SazehbanFormat.parseRial(dailyHours) ?: 8L).coerceIn(1L,24L).toInt(),(SazehbanFormat.parseDecimal(overtimeFactor,3)?.toDouble()?.takeIf{it.isFinite()} ?: 1.4).coerceIn(1.0,10.0)));saveEmployees();eName="";ePhone="";eRole="";eProject="";basePay="";notice="کارمند ذخیره شد."}},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره کارمند"))}
                 Text(tr("کارمندان: ")+employees.size,fontWeight=FontWeight.Bold)
-                employees.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(e.name,fontWeight=FontWeight.Bold);Text(e.role+" | "+e.project);Text(tr(e.payType)+": "+opsFormat(e.basePay)+" ریال");Text(tr("تماس: ")+e.phone);TextButton(onClick={employees.remove(e);saveEmployees();notice="کارمند حذف شد."}){Text(tr("حذف کارمند"))}}}}
+                filteredEmployees.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(e.name,fontWeight=FontWeight.Bold);Text(e.role+" | "+e.project);Text(tr(e.payType)+": "+opsFormat(e.basePay)+" ریال");Text(tr("تماس: ")+e.phone);TextButton(onClick={employees.remove(e);saveEmployees();notice="کارمند حذف شد."}){Text(tr("حذف کارمند"))}}}}
             }
             2->{
                 Text(tr("ثبت ساعت ورود و خروج"),fontWeight=FontWeight.Bold)
@@ -174,7 +180,7 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                     Button(onClick={val e=employees.firstOrNull{it.name.equals(attendanceName.trim(),true)};val i=attendance.indexOfLast{it.employeeId==e?.id&&it.date==today&&it.outAt==0L};if(i<0)notice="ورود باز پیدا نشد." else{attendance[i]=attendance[i].copy(outAt=System.currentTimeMillis());saveAttendance();notice="خروج ثبت شد."}},modifier=Modifier.weight(1f)){Text(tr("ثبت خروج"))}
                 }
                 Text(tr("سوابق حضور و غیاب"),fontWeight=FontWeight.Bold)
-                attendance.sortedByDescending{it.inAt}.take(100).forEach{a->val ins=SimpleDateFormat("HH:mm",Locale.US).format(Date(a.inAt));val outs=if(a.outAt==0L)"ثبت نشده" else SimpleDateFormat("HH:mm",Locale.US).format(Date(a.outAt));Card{Column(Modifier.padding(10.dp)){Text(a.employeeName,fontWeight=FontWeight.Bold);Text(a.date+" | ورود "+ins+" | خروج "+outs)}}}
+                filteredAttendance.sortedByDescending{it.inAt}.take(100).forEach{a->val ins=SimpleDateFormat("HH:mm",Locale.US).format(Date(a.inAt));val outs=if(a.outAt==0L)"ثبت نشده" else SimpleDateFormat("HH:mm",Locale.US).format(Date(a.outAt));Card{Column(Modifier.padding(10.dp)){Text(a.employeeName,fontWeight=FontWeight.Bold);Text(a.date+" | ورود "+ins+" | خروج "+outs)}}}
             }
             3->{
                 Text(tr("ثبت چک و پیگیری سررسید"),fontWeight=FontWeight.Bold)
@@ -186,12 +192,12 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 OutlinedTextField(cParty,{cParty=it},label={Text(tr("طرف حساب / در وجه"))},modifier=Modifier.fillMaxWidth())
                 Button(onClick={val valid=runCatching{SimpleDateFormat("yyyy-MM-dd",Locale.US).apply{isLenient=false}.parse(cDate);true}.getOrDefault(false);if(cNumber.isBlank()||cParty.isBlank()||opsMoney(cAmount)<=0||!valid)notice="شماره چک، نام طرف حساب، مبلغ و تاریخ معتبر لازم است." else{checks.add(OpsCheck(System.currentTimeMillis(),cNumber.trim(),cBank.trim(),opsMoney(cAmount),cDate.trim(),cKind,cParty.trim(),false));saveChecks();cNumber="";cBank="";cAmount="";cDate="";cParty="";notice="چک ذخیره شد."}},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره چک"))}
                 Text(tr("چک‌های ثبت‌شده: ")+checks.size,fontWeight=FontWeight.Bold)
-                checks.sortedBy{it.dueDate}.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(tr(c.kind)+" | "+tr("شماره ")+c.number,fontWeight=FontWeight.Bold);Text(c.bank+" | "+c.party);Text(opsFormat(c.amount)+" ریال | سررسید "+c.dueDate);Text(if(c.settled)tr("تسویه شده") else tr("در انتظار تسویه"),color=if(c.settled)Color(0xFF16834A) else Color(0xFFB36A00));Row{TextButton(onClick={val i=checks.indexOf(c);if(i>=0){checks[i]=c.copy(settled=!c.settled);saveChecks()}}){Text(if(c.settled)tr("بازگردانی") else tr("ثبت تسویه"))};TextButton(onClick={checks.remove(c);saveChecks();notice="چک حذف شد."}){Text(tr("حذف"))}}}}}
+                filteredChecks.sortedBy{it.dueDate}.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(tr(c.kind)+" | "+tr("شماره ")+c.number,fontWeight=FontWeight.Bold);Text(c.bank+" | "+c.party);Text(opsFormat(c.amount)+" ریال | سررسید "+c.dueDate);Text(if(c.settled)tr("تسویه شده") else tr("در انتظار تسویه"),color=if(c.settled)Color(0xFF16834A) else Color(0xFFB36A00));Row{TextButton(onClick={val i=checks.indexOf(c);if(i>=0){checks[i]=c.copy(settled=!c.settled);saveChecks()}}){Text(if(c.settled)tr("بازگردانی") else tr("ثبت تسویه"))};TextButton(onClick={checks.remove(c);saveChecks();notice="چک حذف شد."}){Text(tr("حذف"))}}}}}
             }
             4->{
                 Text(tr("برآورد دستمزد از قرارداد و کارکرد"),fontWeight=FontWeight.Bold)
                 Text(tr("ماه محاسبه: ")+month)
-                employees.forEach{e->
+                filteredEmployees.forEach{e->
                     val rows=attendance.filter{it.employeeId==e.id&&it.date.startsWith(month)&&it.outAt>it.inAt}
                     val days=rows.size
                     val hours=rows.sumOf{(it.outAt-it.inAt).toDouble()/3600000.0}
