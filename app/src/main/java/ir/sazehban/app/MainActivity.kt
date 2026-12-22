@@ -654,53 +654,14 @@ private fun SazehbanApp() {
                                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                             ) {
                                 Column(Modifier.padding(18.dp)) {
-                                    Text(tr("دسترسی سریع"), fontWeight = FontWeight.Bold, color = Ink)
-                                    Spacer(Modifier.height(12.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
-                                            onClick = { selectedTab = 2 },
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Teal)
-                                        ) { Text(tr("＋ هزینه جدید")) }
-                                        OutlinedButton(
-                                            onClick = { context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", project)) },
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(14.dp)
-                                        ) { Text(tr("🧾 خرید و فاکتور")) }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(
-                                            onClick = { context.startActivity(Intent(context, FinanceActivity::class.java).putExtra("project_name", project)) },
-                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
-                                        ) { Text(tr("💰 حسابداری")) }
-                                        OutlinedButton(
-                                            onClick = { context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", project)) },
-                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
-                                        ) { Text(tr("📁 اسناد پروژه")) }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(
-                                            onClick = { context.startActivity(Intent(context, OperationsActivity::class.java).putExtra("project_name", project)) },
-                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
-                                        ) { Text(tr("⚙️ عملیات کارگاه")) }
-                                        OutlinedButton(
-                                            onClick = { context.startActivity(Intent(context, BuildingEstimatorActivity::class.java).putExtra("project_name", project)) },
-                                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
-                                        ) { Text(tr("📐 متره و برآورد")) }
-                                    }
-                                    OutlinedButton(
-                                        onClick = { context.startActivity(Intent(context, PlanMeasurementActivity::class.java).putExtra("project_name", project)) },
-                                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
-                                    ) { Text(tr("📏 اندازه‌گیری روی نقشه PDF / تصویر")) }
-                                    OutlinedButton(
-                                        onClick = { context.startActivity(Intent(context, ProjectTeamActivity::class.java).putExtra("project_name", project)) },
-                                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
-                                    ) { Text(tr("👥 مدیریت کارکنان و دسترسی‌ها")) }
-                                    OutlinedButton(
-                                        onClick = { context.startActivity(Intent(context, AiAssistantActivity::class.java).putExtra("project_name", project)) },
-                                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
-                                    ) { Text(tr("🤖 دستیار هوشمند هوش مصنوعی")) }
+                                    Text("پرونده و عملیات پروژه", fontWeight = FontWeight.Bold, color = Ink)
+                                    Text("تمام مشخصات، واحدها، مالکین، گردش مالی و ابزارهای اجرایی پروژه از صفحه پرونده جامع قابل دسترسی است.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Button(
+                                        onClick = { context.startActivity(Intent(context, ProjectWorkspaceActivity::class.java).putExtra("project_name", project)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Teal)
+                                    ) { Text("بازکردن پرونده جامع پروژه") }
                                 }
                             }
                         }
