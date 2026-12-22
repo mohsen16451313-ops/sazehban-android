@@ -21,6 +21,9 @@
             android:name=".MediaStudioActivity"
             android:exported="false" />
         <activity
+            android:name=".UnifiedAiStudioActivity"
+            android:exported="false" />
+        <activity
             android:name=".AiAssistantActivity"
             android:exported="false" />
         <activity
