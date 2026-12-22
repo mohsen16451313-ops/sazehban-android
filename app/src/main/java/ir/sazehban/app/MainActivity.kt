@@ -538,6 +538,17 @@ private fun SazehbanApp() {
                         NavigationBarItem(
                             selected = false,
                             onClick = {
+                                context.startActivity(
+                                    Intent(context, MediaStudioActivity::class.java)
+                                        .putExtra("project_name", project)
+                                )
+                            },
+                            icon = { Text("▶", style = MaterialTheme.typography.titleLarge, color = Color(0xFF287C75)) },
+                            label = { Text(language.text("استودیو رسانه", "استوديو الوسائط", "Media Studio")) }
+                        )
+                        NavigationBarItem(
+                            selected = false,
+                            onClick = {
                                 context.startActivity(Intent(context, MediaStudioActivity::class.java))
                             },
                             icon = { Text("▶", style = MaterialTheme.typography.titleLarge, color = Color(0xFF268C83)) },
