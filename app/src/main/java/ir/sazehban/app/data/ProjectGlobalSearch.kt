@@ -35,19 +35,20 @@ interface ProjectGlobalSearchDao {
             FROM unit_sales
             WHERE organizationId = :org AND projectId = :project
               AND (contractNumber LIKE '%' || :q || '%' OR buyerName LIKE '%' || :q || '%'
-                   OR buyerNormalized LIKE '%' || :q || '%' OR buyerPhone LIKE '%' || :q || '%')
+                   OR buyerNormalized LIKE '%' || :q || '%' OR buyerPhone LIKE '%' || :q || '%'
+                   OR CAST(totalAmountMinor AS TEXT) LIKE '%' || :q || '%')
             UNION ALL
             SELECT 'CHEQUE', id, chequeNumber, (direction || ' | ' || drawerOrPayee || ' | ' || status), amountMinor, updatedAt
             FROM project_cheques
             WHERE organizationId = :org AND projectId = :project
               AND (chequeNumber LIKE '%' || :q || '%' OR drawerOrPayee LIKE '%' || :q || '%'
-                   OR bankName LIKE '%' || :q || '%')
+                   OR bankName LIKE '%' || :q || '%' OR CAST(amountMinor AS TEXT) LIKE '%' || :q || '%')
             UNION ALL
             SELECT 'PURCHASE', id, invoiceNumber, (vendorNameSnapshot || ' | ' || status), totalMinor, updatedAt
             FROM purchase_invoices
             WHERE organizationId = :org AND projectId = :project
               AND (invoiceNumber LIKE '%' || :q || '%' OR vendorNameSnapshot LIKE '%' || :q || '%'
-                   OR notes LIKE '%' || :q || '%')
+                   OR notes LIKE '%' || :q || '%' OR CAST(totalMinor AS TEXT) LIKE '%' || :q || '%')
             UNION ALL
             SELECT 'SALE_RECEIPT', id, COALESCE(referenceNumber, 'دریافت خریدار'), note, amountMinor, createdAt
             FROM unit_sale_payments
