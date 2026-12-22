@@ -55,6 +55,8 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
     var contractNo by remember { mutableStateOf("") }
     var total by remember { mutableStateOf("") }
     var downPayment by remember { mutableStateOf("0") }
+    var downPaymentMethod by remember { mutableStateOf("CASH") }
+    var downPaymentReference by remember { mutableStateOf("") }
     var contractDate by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
     var installmentPlan by remember { mutableStateOf("") }
     var selectedSaleId by remember { mutableStateOf("") }
@@ -174,6 +176,14 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
         OutlinedTextField(contractDate, { contractDate = it }, label = { Text("تاریخ قرارداد شمسی") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(total, { total = it }, label = { Text("مبلغ کل قرارداد (ریال)") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(downPayment, { downPayment = it }, label = { Text("پیش‌پرداخت (ریال)") }, modifier = Modifier.fillMaxWidth())
+        Text("روش پرداخت پیش‌پرداخت", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = downPaymentMethod == "CASH", onClick = { downPaymentMethod = "CASH" }, label = { Text("نقد") })
+            FilterChip(selected = downPaymentMethod == "CARD", onClick = { downPaymentMethod = "CARD" }, label = { Text("کارت") })
+            FilterChip(selected = downPaymentMethod == "TRANSFER", onClick = { downPaymentMethod = "TRANSFER" }, label = { Text("انتقال") })
+            FilterChip(selected = downPaymentMethod == "CHEQUE", onClick = { downPaymentMethod = "CHEQUE" }, label = { Text("چک") })
+        }
+        OutlinedTextField(downPaymentReference, { downPaymentReference = it }, label = { Text("شماره پیگیری / شناسه چک پیش‌پرداخت") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(installmentPlan, { installmentPlan = it }, label = { Text("برنامه اقساط؛ هر خط: مبلغ ریال | تاریخ شمسی") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = saleType == "CASH", onClick = { saleType = "CASH" }, label = { Text("نقدی") })
@@ -245,12 +255,12 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                                 salesDao.insertPayment(UnitSalePaymentEntity(
                                     id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
                                     saleId = saleId, amountMinor = down, currency = "IRR", paidAt = now,
-                                    paymentMethod = "CASH", referenceNumber = null, note = "پیش‌پرداخت قرارداد",
+                                    paymentMethod = downPaymentMethod, referenceNumber = downPaymentReference.trim().ifBlank { null }, note = "پیش‌پرداخت قرارداد",
                                     createdBy = "local-user", createdAt = now
                                 ))
                             }
                         }
-                        buyer = ""; phone = ""; contractNo = ""; total = ""; downPayment = "0"; saleNotes = ""
+                        buyer = ""; phone = ""; contractNo = ""; total = ""; downPayment = "0"; downPaymentMethod = "CASH"; downPaymentReference = ""; saleNotes = ""
                         message = "قرارداد فروش ثبت شد."
                         reload()
                     } catch (e: Exception) { message = e.message ?: "ثبت قرارداد ناموفق بود." }
