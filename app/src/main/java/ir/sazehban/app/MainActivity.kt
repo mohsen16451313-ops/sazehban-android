@@ -406,6 +406,29 @@ private fun SazehbanApp() {
         }
     }
     val total = expenses.sumOf { it.amount }
+    var financeDashboardRows by remember(project) {
+        mutableStateOf<List<ir.sazehban.app.data.FinanceExpenseEntity>?>(null)
+    }
+    LaunchedEffect(project) {
+        financeDashboardRows = null
+        val dashboardProjectId = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+            .take(16).joinToString("") { "%02x".format(it) }
+        financeDashboardRows = runCatching {
+            withContext(Dispatchers.IO) {
+                SazehbanDatabase.get(context).finance()
+                    .expenses("local-default-organization", dashboardProjectId)
+            }
+        }.getOrNull()
+    }
+    val acceptedDashboardExpenses = financeDashboardRows.orEmpty().filter { it.approvalState != "REJECTED" }
+    val dashboardRegisteredTotal = if (financeDashboardRows == null || financeDashboardRows!!.isEmpty()) {
+        total
+    } else acceptedDashboardExpenses.sumOf { it.amount.coerceAtLeast(0L) }
+    val dashboardPaidTotal = acceptedDashboardExpenses.sumOf { it.paidAmount.coerceIn(0L, it.amount.coerceAtLeast(0L)) }
+    val dashboardRemainingTotal = acceptedDashboardExpenses.sumOf {
+        (it.amount.coerceAtLeast(0L) - it.paidAmount.coerceIn(0L, it.amount.coerceAtLeast(0L))).coerceAtLeast(0L)
+    }
 
     MaterialTheme(
         colorScheme = lightColorScheme(
@@ -546,7 +569,40 @@ private fun SazehbanApp() {
                             }
                         }
                         item {
-                            MetricCard("جمع هزینه‌های ثبت‌شده", "${formatAmountWithCommas(total)} ریال", "💳", Color(0xFF9A63D7), Modifier.fillMaxWidth())
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text("خلاصه مالی پروژه", color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        DashboardMoneyMetric("مجموع هزینه‌ها", "${formatAmountWithCommas(dashboardRegisteredTotal)}", Color(0xFF465A78), Modifier.weight(1f))
+                                        DashboardMoneyMetric(
+                                            "پرداخت‌شده",
+                                            if (financeDashboardRows == null) "…" else if (financeDashboardRows!!.isEmpty()) "ثبت نشده" else "${formatAmountWithCommas(dashboardPaidTotal)}",
+                                            Teal,
+                                            Modifier.weight(1f)
+                                        )
+                                        DashboardMoneyMetric(
+                                            "مانده پرداخت",
+                                            if (financeDashboardRows == null) "…" else if (financeDashboardRows!!.isEmpty()) "ثبت نشده" else "${formatAmountWithCommas(dashboardRemainingTotal)}",
+                                            Color(0xFFB7791F),
+                                            Modifier.weight(1f)
+                                        )
+                                    }
+                                    Text(
+                                        if (financeDashboardRows.isNullOrEmpty())
+                                            "پرداخت و مانده برای سوابق قدیمی تا زمان ثبت جزئیات تسویه در دفتر مالی قابل محاسبه نیست."
+                                        else
+                                            "مبالغ بر اساس هزینه‌های دفتر مالی همین پروژه محاسبه شده‌اند؛ هزینه‌های ردشده لحاظ نشده‌اند.",
+                                        color = Muted,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    Text("مبالغ به ریال", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         }
                         item {
                             Card(
@@ -938,6 +994,20 @@ private fun ContractInput(label: String, value: String, multiline: Boolean = fal
         maxLines = if (multiline) 5 else 1,
         shape = RoundedCornerShape(12.dp)
     )
+}
+
+@Composable
+private fun DashboardMoneyMetric(title: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        Text(
+            value,
+            color = accent,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2
+        )
+    }
 }
 
 @Composable
