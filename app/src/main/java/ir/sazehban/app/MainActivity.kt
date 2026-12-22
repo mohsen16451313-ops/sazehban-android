@@ -766,6 +766,7 @@ private fun SazehbanApp() {
                                                 else -> null
                                             }
                                             if (validationError != null) {
+                                                showProjectAdvancedFields = true
                                                 projectMessage = validationError
                                             } else {
                                                 projectDetailsSaving = true
