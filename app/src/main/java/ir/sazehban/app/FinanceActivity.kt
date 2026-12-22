@@ -580,6 +580,7 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                             }
                         }
                 }
+                Text("برای پرداخت نقدی، کارت‌به‌کارت یا واریز بانکی، مبلغ کل به‌صورت پیش‌فرض پرداخت‌شده ثبت می‌شود. برای پرداخت ناقص یا سررسید، جزئیات را باز کنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick={showExpenseDetails=!showExpenseDetails}) {
                     Text(if(showExpenseDetails) "بستن جزئیات پرداخت" else "جزئیات پرداخت و سررسید · اختیاری")
                 }
