@@ -6,6 +6,7 @@ on:
       - feature/offline-creative-engine-core-v1
       - feature/on-device-ai-core-v1
       - feature/ai-orchestrator-governed-routing-v1
+      - fix/ops-team-search-project-ledger-v1
   push:
     branches:
       - main
@@ -18,6 +19,7 @@ on:
       - feature/on-device-ai-core-v1
       - feature/ai-orchestrator-governed-routing-v1
       - fix/finance-reject-invalid-amount-v1
+      - fix/ops-team-search-project-ledger-v1
 # Every capability commit on this branch is built before release review.
 permissions:
   contents: read
