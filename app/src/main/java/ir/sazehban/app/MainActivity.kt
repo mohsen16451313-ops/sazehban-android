@@ -191,6 +191,7 @@ private fun SazehbanApp() {
     var projectUnits by remember(project) { mutableStateOf<List<ir.sazehban.app.data.ProjectUnitEntity>>(emptyList()) }
     var projectOwners by remember(project) { mutableStateOf<List<ir.sazehban.app.data.ProjectOwnerEntity>>(emptyList()) }
     var ownerMenuExpanded by remember { mutableStateOf(false) }
+    var unitOwnerShares by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var selectedUnit by remember { mutableStateOf<ir.sazehban.app.data.ProjectUnitEntity?>(null) }
     var unitBuilding by remember { mutableStateOf("") }
     var unitNumber by remember { mutableStateOf("") }
@@ -946,10 +947,18 @@ private fun SazehbanApp() {
                                                         val projectId = java.security.MessageDigest.getInstance("SHA-256")
                                                             .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
                                                             .take(16).joinToString("") { "%02x".format(it) }
-                                                        projectOwners = withContext(Dispatchers.IO) {
-                                                            SazehbanDatabase.get(context).projectProfiles()
-                                                                .owners("local-default-organization", projectId)
-                                                                .filterNot { it.archived }
+                                                        val dao = SazehbanDatabase.get(context).projectProfiles()
+                                                        val loadedOwners = withContext(Dispatchers.IO) {
+                                                            dao.owners("local-default-organization", projectId).filterNot { it.archived }
+                                                        }
+                                                        projectOwners = loadedOwners
+                                                        val savedAllocations = withContext(Dispatchers.IO) {
+                                                            dao.unitOwners("local-default-organization", projectId, unit.id)
+                                                        }
+                                                        unitOwnerShares = if (savedAllocations.isNotEmpty()) {
+                                                            savedAllocations.associate { it.ownerId to String.format(Locale.US, "%.2f", it.shareBasisPoints / 100.0) }
+                                                        } else {
+                                                            unit.ownerId?.let { mapOf(it to "100.00") } ?: emptyMap()
                                                         }
                                                     }
                                                     unitBuilding = unit.buildingNumber.toString()
@@ -1213,27 +1222,36 @@ private fun SazehbanApp() {
                         OutlinedTextField(unitUseType, { unitUseType = it.trim().uppercase(Locale.ROOT) }, label = { Text("کاربری: RESIDENTIAL / COMMERCIAL / OFFICE / OTHER") }, singleLine = true)
                         OutlinedTextField(unitParking, { unitParking = it }, label = { Text("شماره پارکینگ") }, singleLine = true)
                         OutlinedTextField(unitStorage, { unitStorage = it }, label = { Text("شماره انباری") }, singleLine = true)
-                        Column {
-                            Text("مالک واحد", style = MaterialTheme.typography.labelMedium)
-                            Box {
-                                TextButton(onClick = { ownerMenuExpanded = true }) {
-                                    Text(projectOwners.firstOrNull { it.id == unitOwnerId }?.name ?: "بدون مالک / انتخاب مالک")
-                                }
-                                DropdownMenu(expanded = ownerMenuExpanded, onDismissRequest = { ownerMenuExpanded = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("بدون مالک") },
-                                        onClick = { unitOwnerId = ""; ownerMenuExpanded = false }
-                                    )
-                                    projectOwners.forEach { owner ->
-                                        DropdownMenuItem(
-                                            text = { Text("${owner.name} — سهم ${owner.shareBasisPoints / 100.0}%") },
-                                            onClick = { unitOwnerId = owner.id; ownerMenuExpanded = false }
-                                        )
-                                    }
-                                }
-                            }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("مالکان این واحد", style = MaterialTheme.typography.labelLarge)
+                            Text("برای مالکیت مشاع، چند مالک را انتخاب و سهم هرکدام را به درصد وارد کنید. مجموع باید دقیقاً ۱۰۰٪ باشد.", color = Muted, style = MaterialTheme.typography.bodySmall)
                             if (projectOwners.isEmpty()) {
                                 Text("برای این پروژه مالک فعالی ثبت نشده است.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                projectOwners.forEach { owner ->
+                                    val selected = unitOwnerShares.containsKey(owner.id)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Checkbox(
+                                            checked = selected,
+                                            onCheckedChange = { checked ->
+                                                unitOwnerShares = if (checked) unitOwnerShares + (owner.id to "") else unitOwnerShares - owner.id
+                                            }
+                                        )
+                                        Column(Modifier.weight(1f)) {
+                                            Text(owner.name, style = MaterialTheme.typography.bodyMedium)
+                                            if (selected) {
+                                                OutlinedTextField(
+                                                    value = unitOwnerShares[owner.id].orEmpty(),
+                                                    onValueChange = { value -> unitOwnerShares = unitOwnerShares + (owner.id to value) },
+                                                    label = { Text("سهم درصدی") },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                         OutlinedTextField(unitSaleStatus, { unitSaleStatus = it.trim().uppercase(Locale.ROOT) }, label = { Text("وضعیت: UNASSIGNED / AVAILABLE / RESERVED / SOLD / NOT_FOR_SALE") }, singleLine = true)
@@ -1259,7 +1277,7 @@ private fun SazehbanApp() {
                             unitUseType !in validTypes -> unitMessage = "کاربری نامعتبر است."
                             unitSaleStatus !in validStatuses -> unitMessage = "وضعیت فروش نامعتبر است."
                             price < 0L -> unitMessage = "قیمت فروش نامعتبر است."
-                            projectUnits.any { it.id != target.id && it.unitNumber.equals(unitNumber.trim(), true) } -> unitMessage = "شماره واحد در این پروژه تکراری است."
+                            projectUnits.any { it.id != target.id && it.buildingNumber == building && it.unitNumber.equals(unitNumber.trim(), true) } -> unitMessage = "این شماره واحد در همین ساختمان تکراری است."
                             else -> {
                                 unitSaving = true
                                 projectRenameScope.launch {
@@ -1269,18 +1287,26 @@ private fun SazehbanApp() {
                                             .take(16).joinToString("") { "%02x".format(it) }
                                         withContext(Dispatchers.IO) {
                                             val profileDao = SazehbanDatabase.get(context).projectProfiles()
-                                            val ownerId = unitOwnerId.trim().ifBlank { null }
-                                            if (ownerId != null) {
-                                                check(profileDao.activeOwner("local-default-organization", projectId, ownerId) != null) {
-                                                    "مالک انتخاب‌شده در همین پروژه وجود ندارد یا بایگانی شده است."
-                                                }
+                                            val now = System.currentTimeMillis()
+                                            val allocations = unitOwnerShares.map { (ownerId, rawPercent) ->
+                                                val basisPoints = ir.sazehban.app.data.percentTextToBasisPoints(rawPercent)
+                                                require(basisPoints > 0) { "سهم هر مالک باید بیشتر از صفر باشد." }
+                                                ir.sazehban.app.data.ProjectUnitOwnerEntity(
+                                                    id = java.util.UUID.randomUUID().toString(),
+                                                    organizationId = "local-default-organization",
+                                                    projectId = projectId,
+                                                    unitId = target.id,
+                                                    ownerId = ownerId,
+                                                    shareBasisPoints = basisPoints,
+                                                    createdAt = now,
+                                                    updatedAt = now
+                                                )
                                             }
-                                            val changed = profileDao.updateUnit(
+                                            val changed = profileDao.updateUnitWithOwners(
                                                 "local-default-organization", projectId, target.id, building!!,
                                                 unitNumber.trim(), floor!!, unitUseType, area!!,
                                                 unitParking.trim().ifBlank { null }, unitStorage.trim().ifBlank { null },
-                                                ownerId, unitSaleStatus, price, unitNotes.trim(),
-                                                System.currentTimeMillis()
+                                                unitSaleStatus, price, unitNotes.trim(), now, allocations
                                             )
                                             check(changed == 1) { "واحد پیدا نشد یا بایگانی شده است." }
                                         }
