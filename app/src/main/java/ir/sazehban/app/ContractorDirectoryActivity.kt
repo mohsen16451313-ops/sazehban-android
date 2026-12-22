@@ -56,7 +56,7 @@ private data class DirectoryContractor(
 private data class ContractorReceipt(
     val id:String,val contractorId:String,val category:String,val amountRial:Long,
     val date:String,val note:String,val filePath:String,val fileName:String,val createdAt:Long,
-    val contractId:String?=null,val paymentId:String?=null
+    val contractId:String?=null,val paymentId:String?=null,val projectName:String=""
 )
 private fun directoryDigits(value:String)=value.map{c->when(c){
     in '۰'..'۹'->('0'.code+c.code-'۰'.code).toChar()
@@ -330,7 +330,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
             (0 until a.length()).map{val o=a.getJSONObject(it);ContractorReceipt(
                 o.optString("id"),o.optString("contractorId"),o.optString("category"),o.optLong("amountRial"),
                 o.optString("date"),o.optString("note"),o.optString("filePath"),o.optString("fileName"),o.optLong("createdAt"),
-                o.optString("contractId").takeIf{it.isNotBlank()},o.optString("paymentId").takeIf{it.isNotBlank()}
+                o.optString("contractId").takeIf{it.isNotBlank()},o.optString("paymentId").takeIf{it.isNotBlank()},o.optString("projectName",project)
             )}
         }.getOrDefault(emptyList())
     }
@@ -346,7 +346,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
         val a=JSONArray();items.forEach{r->a.put(JSONObject().put("id",r.id).put("contractorId",r.contractorId)
             .put("category",r.category).put("amountRial",r.amountRial).put("date",r.date).put("note",r.note)
             .put("filePath",r.filePath).put("fileName",r.fileName).put("createdAt",r.createdAt)
-            .put("contractId",r.contractId).put("paymentId",r.paymentId))}
+            .put("contractId",r.contractId).put("paymentId",r.paymentId).put("projectName",r.projectName.ifBlank{project}))}
         prefs.edit().putString(receiptsKey,a.toString()).apply();receipts=items
         items.forEach{r->scope.launch{
             runCatching{
@@ -993,8 +993,8 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                             else{
                                 val r=ContractorReceipt(UUID.randomUUID().toString(),c.id,category.trim().ifBlank{"سایر"},
                                     n,date.trim(),note.trim(),filePath,fileName,System.currentTimeMillis(),
-                                    receiptContractId.takeIf{it.isNotBlank()},null)
-                                saveReceipts(receipts+r);message="فیش در پرونده همین استادکار و پروژه ذخیره شد؛ پیش‌نویس در انتظار بررسی است."
+                                    receiptContractId.takeIf{it.isNotBlank()},null,project)
+                                saveReceipts(receipts+r);message="فیش «${r.fileName}» برای استادکار «${c.name}» در پروژه «${r.projectName}» ذخیره شد؛ پیش‌نویس در انتظار بررسی است."
                                 amount="";note="";filePath="";fileName=""
                             }
                         },modifier=Modifier.fillMaxWidth()){Text("ذخیره فیش در پروژه")}
@@ -1004,7 +1004,7 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                 val roomOwn=linkedReceipts.map{r->ContractorReceipt(
                     r.id,r.contractorId,r.category,r.amountRial,
                     SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(r.receiptDate)),
-                    r.description,r.attachmentPath,r.attachmentName,r.createdAt,r.contractId,r.paymentId
+                    r.description,r.attachmentPath,r.attachmentName,r.createdAt,r.contractId,r.paymentId,project
                 )}
                 val own=(receipts.filter{it.contractorId==c.id}+roomOwn).distinctBy{it.id}
                 item{
@@ -1018,6 +1018,7 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                 items(own.filter{receiptFilter=="همه"||it.category.contains(receiptFilter)},key={it.id}){r->
                     Card{Column(Modifier.fillMaxWidth().padding(10.dp)){
                         Text(r.category+" — "+directoryMoneyText(r.amountRial))
+                        Text("پروژه: "+r.projectName.ifBlank{project})
                         Text(r.date+" • "+r.fileName)
                         r.contractId?.let{id->linkedContracts.firstOrNull{it.id==id}?.let{Text("قرارداد مرتبط: "+it.title)}}
                         if(r.note.isNotBlank())Text(r.note)
