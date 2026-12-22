@@ -2,6 +2,8 @@ package ir.sazehban.app
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -152,6 +154,37 @@ private fun recognizePersianArabic(context: Context, imageFile: File): String {
     }
 }
 
+private fun recognizePersianArabicPdf(context: Context, pdfFile: File): String {
+    val descriptor = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
+    val renderer = PdfRenderer(descriptor)
+    val engine = TessBaseAPI()
+    try {
+        require(renderer.pageCount in 1..30) { "تعداد صفحات PDF باید بین ۱ تا ۳۰ باشد؛ فایل را به بخش‌های کوچک‌تر تقسیم کنید." }
+        check(engine.init(tesseractRoot(context).absolutePath, "fas+ara")) { "موتور فارسی و عربی آماده نشد؛ مدل‌های زبانی را دریافت کنید." }
+        val output = StringBuilder()
+        for (index in 0 until renderer.pageCount) {
+            val page = renderer.openPage(index)
+            try {
+                val scale = minOf(1.0, 2200.0 / maxOf(page.width, page.height).toDouble())
+                val width = (page.width * scale).toInt().coerceAtLeast(1)
+                val height = (page.height * scale).toInt().coerceAtLeast(1)
+                val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                try {
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    engine.setImage(bitmap)
+                    val pageText = engine.getUTF8Text().orEmpty().trim()
+                    if (pageText.isNotBlank()) output.append("\\n--- صفحه ").append(index + 1).append(" ---\\n").append(pageText)
+                    check(output.length <= 60_000) { "متن استخراج‌شده بیش از حد مجاز است؛ PDF را به بخش‌های کوچک‌تر تقسیم کنید." }
+                } finally { bitmap.recycle() }
+            } finally { page.close() }
+        }
+        return output.toString().trim()
+    } finally {
+        engine.recycle()
+        renderer.close()
+        descriptor.close()
+    }
+}
 private data class ProjectDocument(
     val id: String, val name: String, val uri: String, val mimeType: String,
     val category: String, val addedAt: Long, val storedPath: String = "", val extractedText: String = ""
@@ -516,7 +549,7 @@ private fun ProjectDocumentsScreen(project: String) {
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (doc.mimeType.startsWith("image/") && doc.storedPath.isNotBlank()) {
+                            if ((doc.mimeType.startsWith("image/") || doc.mimeType == "application/pdf") && doc.storedPath.isNotBlank()) {
                                 OutlinedButton(enabled = ocrBusyId == null, onClick = {
                                     val file = File(context.filesDir, doc.storedPath)
                                     if (!file.exists()) notice = "فایل تصویر در حافظه پروژه پیدا نشد."
@@ -524,7 +557,10 @@ private fun ProjectDocumentsScreen(project: String) {
                                         ocrBusyId = doc.id
                                         documentScope.launch {
                                             val result = runCatching {
-                                                if (ocrModelsReady) {
+                                                if (doc.mimeType == "application/pdf") {
+                                                    check(ocrModelsReady) { "برای خواندن PDF فارسی و عربی، ابتدا مدل‌های OCR را دریافت کنید." }
+                                                    withContext(Dispatchers.IO) { recognizePersianArabicPdf(context, file) }
+                                                } else if (ocrModelsReady) {
                                                     withContext(Dispatchers.IO) { recognizePersianArabic(context, file) }
                                                 } else {
                                                     val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
