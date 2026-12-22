@@ -248,7 +248,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                         WorkspaceButton("فروش واحدها", "Sales") {
                             context.startActivity(Intent(context, ProjectSalesActivity::class.java).putExtra("project_name", projectName))
                         }
-                        TextButton(onClick = { peopleOpen = !peopleOpen }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { peopleOpen = !peopleOpen }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (peopleOpen) "بستن امور قرارداد و کارکنان" else "قراردادها و کارکنان  ·  بیشتر")
                         }
                         if (peopleOpen) {
@@ -259,7 +259,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                                 context.startActivity(Intent(context, ProjectTeamActivity::class.java).putExtra("project_name", projectName))
                             }
                         }
-                        TextButton(onClick = { siteOpen = !siteOpen }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { siteOpen = !siteOpen }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (siteOpen) "بستن امور کارگاه و نقشه" else "کارگاه و نقشه  ·  بیشتر")
                         }
                         if (siteOpen) {
@@ -273,7 +273,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                                 context.startActivity(Intent(context, PlanMeasurementActivity::class.java).putExtra("project_name", projectName))
                             }
                         }
-                        TextButton(onClick = { financeOpen = !financeOpen }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { financeOpen = !financeOpen }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (financeOpen) "بستن اسناد و دستیار" else "اسناد و دستیار هوشمند  ·  بیشتر")
                         }
                         if (financeOpen) {
