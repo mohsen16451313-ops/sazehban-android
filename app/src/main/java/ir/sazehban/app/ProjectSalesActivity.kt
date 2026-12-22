@@ -141,6 +141,9 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                         val contractEpoch = SazehbanFormat.parseDateInputToEpochMillis(contractDate)
                             ?: error("تاریخ قرارداد شمسی معتبر نیست.")
                         val outstanding = amount - down
+                        require(withContext(Dispatchers.IO) {
+                            salesDao.duplicateContractCount(org, projectId, number)
+                        } == 0) { "شماره قرارداد قبلاً در این پروژه ثبت شده است." }
                         val now = System.currentTimeMillis()
                         val saleId = UUID.randomUUID().toString()
                         val sale = UnitSaleEntity(
@@ -235,7 +238,7 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("${sale.contractNumber} ـ ${sale.buyerName}", style = MaterialTheme.typography.titleSmall)
-                    Text("مبلغ: ${SazehbanFormat.formatRial(sale.totalAmountMinor)} ریال | وضعیت: ${sale.status}")
+                    Text("مبلغ: ${SazehbanFormat.formatRial(sale.totalAmountMinor)} | وضعیت: ${sale.status}")
                     Text("تلفن: ${sale.buyerPhone ?: "ثبت نشده"}")
                 }
             }
@@ -246,7 +249,7 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("${if (cheque.direction == "RECEIVED") "دریافتی" else "پرداختی"} ـ ${cheque.chequeNumber}", style = MaterialTheme.typography.titleSmall)
                     Text("${cheque.drawerOrPayee} | ${cheque.bankName}")
-                    Text("مبلغ: ${SazehbanFormat.formatRial(cheque.amountMinor)} ریال | وضعیت: ${cheque.status}")
+                    Text("مبلغ: ${SazehbanFormat.formatRial(cheque.amountMinor)} | وضعیت: ${cheque.status}")
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val next = when {
                             cheque.direction == "RECEIVED" && cheque.status == "PENDING" -> "DEPOSITED"
