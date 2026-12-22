@@ -228,6 +228,13 @@ private fun SazehbanApp() {
                     val database = SazehbanDatabase.get(context)
                     database.withTransaction {
                         val sql = database.openHelper.writableDatabase
+                        val targetProjectAlreadyRegistered = sql.query(
+                            "SELECT 1 FROM local_projects WHERE organizationId = ? AND (id = ? OR name = ?) LIMIT 1",
+                            arrayOf(organizationId, newProjectId, newName)
+                        ).use { it.moveToFirst() }
+                        check(!targetProjectAlreadyRegistered) {
+                            "پروژه‌ای با شناسه یا نام مقصد در پایگاه داده وجود دارد؛ برای جلوگیری از ادغام اطلاعات، تغییر نام متوقف شد."
+                        }
                         // Never merge records into a previously used project key by accident.
                         val targetHasRows = tables.any { table ->
                             sql.query(
@@ -898,12 +905,8 @@ private fun SazehbanApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        try {
-                            renameActiveProject(renameProjectName)
-                            showRenameProjectDialog = false
-                        } catch (e: Exception) {
-                            projectMessage = e.message ?: "تغییر نام انجام نشد."
-                        }
+                        renameActiveProject(renameProjectName)
+                        showRenameProjectDialog = false
                     }) { Text(tr("ذخیره تغییرات")) }
                 },
                 dismissButton = {
