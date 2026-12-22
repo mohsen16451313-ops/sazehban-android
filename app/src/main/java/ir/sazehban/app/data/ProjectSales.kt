@@ -153,6 +153,9 @@ interface ProjectSalesDao {
     @Query("SELECT COUNT(*) FROM unit_sales WHERE organizationId = :org AND projectId = :project AND TRIM(contractNumber) = TRIM(:number)")
     suspend fun duplicateContractCount(org: String, project: String, number: String): Int
 
+    @Query("SELECT COUNT(*) FROM unit_sales WHERE organizationId = :org AND projectId = :project AND unitId = :unit AND status NOT IN ('CANCELLED', 'VOID')")
+    suspend fun activeSaleForUnitCount(org: String, project: String, unit: String): Int
+
     @Query("SELECT * FROM unit_sale_installments WHERE organizationId = :org AND projectId = :project AND saleId = :sale ORDER BY CASE WHEN dueDate IS NULL THEN 1 ELSE 0 END, dueDate, createdAt")
     suspend fun installments(org: String, project: String, sale: String): List<UnitSaleInstallmentEntity>
 
@@ -215,6 +218,9 @@ interface ProjectChequeDao {
 
     @Query("SELECT * FROM project_cheques WHERE id = :id AND organizationId = :org AND projectId = :project LIMIT 1")
     suspend fun cheque(org: String, project: String, id: String): ProjectChequeEntity?
+
+    @Query("SELECT COUNT(*) FROM project_cheques WHERE organizationId = :org AND projectId = :project AND direction = :direction AND TRIM(chequeNumber) = TRIM(:number)")
+    suspend fun duplicateChequeCount(org: String, project: String, direction: String, number: String): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(item: ProjectChequeEntity)
