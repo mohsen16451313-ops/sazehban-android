@@ -33,27 +33,27 @@ object AccountingCurrency {
  * instead of silently rounded. Persian and Arabic digits/separators are supported.
  */
 object AccountingNumber {
-    fun normalize(input: String): String = input.trim()
-        .replace(",", "")
-        .replace("٬", "")
-        .replace("٫", ".")
-        .replace(" ", "")
-        .map { c ->
-            when (c) {
-                in '۰'..'۹' -> ('0'.code + (c.code - '۰'.code)).toChar()
-                in '٠'..'٩' -> ('0'.code + (c.code - '٠'.code)).toChar()
-                else -> c
-            }
-        }.joinToString("")
+    fun normalize(input: String): String = input.trim().map { c ->
+        when (c) {
+            in '۰'..'۹' -> ('0'.code + (c.code - '۰'.code)).toChar()
+            in '٠'..'٩' -> ('0'.code + (c.code - '٠'.code)).toChar()
+            '٫' -> '.'
+            else -> c
+        }
+    }.filterNot { it.isWhitespace() }.joinToString("")
+
+    private fun canonical(value: String): String =
+        value.filterNot { it == ',' || it == '،' || it == '٬' }
 
     fun parseMoneyMinor(input: String, currency: String): Long? = runCatching {
         AccountingCurrency.validate(currency)
         val normalized = normalize(input)
+        val integer = "(?:[0-9]+|[0-9]{1,3}(?:[,،٬][0-9]{3})+)"
         val pattern = if (currency == AccountingCurrency.USD)
-            Regex("(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,2})?")
-        else Regex("(?:0|[1-9][0-9]*)")
-        require(normalized.matches(pattern)) { "مبلغ نامعتبر است." }
-        val value = java.math.BigDecimal(normalized)
+            Regex("$integer(?:\\.[0-9]{1,2})?")
+        else Regex(integer)
+        require(pattern.matches(normalized)) { "مبلغ نامعتبر است." }
+        val value = java.math.BigDecimal(canonical(normalized))
         require(value.signum() >= 0)
         if (currency == AccountingCurrency.USD) value.movePointRight(2).longValueExact()
         else value.longValueExact()
@@ -61,8 +61,9 @@ object AccountingNumber {
 
     fun parseQuantityMilli(input: String): Long? = runCatching {
         val normalized = normalize(input)
-        require(normalized.matches(Regex("(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,3})?")))
-        val value = java.math.BigDecimal(normalized)
+        val integer = "(?:[0-9]+|[0-9]{1,3}(?:[,،٬][0-9]{3})+)"
+        require(normalized.matches(Regex("$integer(?:\\.[0-9]{1,3})?")))
+        val value = java.math.BigDecimal(canonical(normalized))
         require(value.signum() > 0)
         value.movePointRight(3).longValueExact()
     }.getOrNull()
@@ -293,6 +294,17 @@ interface ProjectAccountingDao {
 }
 
 
+/** Returns the remaining balance of active, payable installments only. */
+internal fun outstandingInstallmentBalance(schedules: List<PurchasePaymentScheduleEntity>): Long =
+    schedules.asSequence()
+        .filter { it.status in setOf("PLANNED", "PARTIALLY_PAID", "OVERDUE") }
+        .sumOf { schedule ->
+            require(schedule.amountMinor >= 0L && schedule.paidMinor >= 0L && schedule.paidMinor <= schedule.amountMinor) {
+                "مانده قسط نامعتبر است."
+            }
+            schedule.amountMinor - schedule.paidMinor
+        }
+
 /** Deterministic FIFO allocation of one payment over outstanding invoice installments. */
 internal data class InstallmentAllocation(val scheduleId: String, val amountMinor: Long)
 
@@ -304,7 +316,7 @@ internal fun allocatePaymentAcrossInstallments(
     var remaining = paymentMinor
     val result = mutableListOf<InstallmentAllocation>()
     schedules
-        .filter { it.status != "PAID" && it.status != "CANCELLED" }
+        .filter { it.status in setOf("PLANNED", "PARTIALLY_PAID", "OVERDUE") }
         .sortedWith(compareBy<PurchasePaymentScheduleEntity> { it.dueDate ?: Long.MAX_VALUE }.thenBy { it.createdAt })
         .forEach { schedule ->
             require(schedule.amountMinor >= 0L && schedule.paidMinor >= 0L && schedule.paidMinor <= schedule.amountMinor) {
