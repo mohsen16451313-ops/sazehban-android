@@ -45,6 +45,27 @@ class InstallmentAllocationTest {
         }
     }
 
+    @Test fun outstandingBalanceExcludesPaidAndCancelledSchedules() {
+        assertEquals(
+            350L,
+            outstandingInstallmentBalance(
+                listOf(
+                    schedule("planned", 200),
+                    schedule("partial", 300, paid = 100, status = "PARTIALLY_PAID"),
+                    schedule("overdue", 150, paid = 50, status = "OVERDUE"),
+                    schedule("paid", 500, paid = 500, status = "PAID"),
+                    schedule("cancelled", 900, status = "CANCELLED")
+                )
+            )
+        )
+    }
+
+    @Test fun outstandingBalanceRejectsInvalidInstallmentAmounts() {
+        assertThrows(IllegalArgumentException::class.java) {
+            outstandingInstallmentBalance(listOf(schedule("invalid", 100, paid = 101)))
+        }
+    }
+
     @Test fun paidAndCancelledSchedulesAreNotAllocated() {
         assertEquals(
             listOf(InstallmentAllocation("open", 50)),
