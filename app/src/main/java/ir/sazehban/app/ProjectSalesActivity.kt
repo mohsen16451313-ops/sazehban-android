@@ -55,6 +55,11 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
     var downPayment by remember { mutableStateOf("0") }
     var contractDate by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
     var installmentPlan by remember { mutableStateOf("") }
+    var selectedSaleId by remember { mutableStateOf("") }
+    var buyerPaymentAmount by remember { mutableStateOf("") }
+    var buyerPaymentDate by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
+    var buyerPaymentMethod by remember { mutableStateOf("TRANSFER") }
+    var buyerPaymentReference by remember { mutableStateOf("") }
     var saleType by remember { mutableStateOf("CASH") }
     var saleNotes by remember { mutableStateOf("") }
 
@@ -84,6 +89,9 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
         sales = loaded.second
         cheques = loaded.third
         if (selectedUnitId.isBlank()) selectedUnitId = units.firstOrNull()?.id.orEmpty()
+        if (selectedSaleId.isBlank() || sales.none { it.id == selectedSaleId }) {
+            selectedSaleId = sales.firstOrNull { it.status != "PAID" }?.id ?: sales.firstOrNull()?.id.orEmpty()
+        }
     }
     LaunchedEffect(projectId, directionFilter) { reload() }
 
@@ -281,6 +289,71 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
 
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
         Divider()
+        Divider()
+        Text("ثبت دریافت از خریدار", style = MaterialTheme.typography.titleLarge)
+        if (sales.isEmpty()) {
+            Text("ابتدا قرارداد فروش ثبت کنید.")
+        } else {
+            var saleMenu by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(expanded = saleMenu, onExpandedChange = { saleMenu = !saleMenu }) {
+                OutlinedTextField(
+                    value = sales.firstOrNull { it.id == selectedSaleId }?.let { "${it.contractNumber} ـ ${it.buyerName}" }.orEmpty(),
+                    onValueChange = {}, readOnly = true, label = { Text("قرارداد خریدار") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(saleMenu) },
+                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                )
+                ExposedDropdownMenu(expanded = saleMenu, onDismissRequest = { saleMenu = false }) {
+                    sales.filter { it.status != "PAID" }.forEach { sale ->
+                        DropdownMenuItem(
+                            text = { Text("${sale.contractNumber} ـ ${sale.buyerName}") },
+                            onClick = { selectedSaleId = sale.id; saleMenu = false }
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(buyerPaymentAmount, { buyerPaymentAmount = it }, label = { Text("مبلغ دریافتی (ریال)") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(buyerPaymentDate, { buyerPaymentDate = it }, label = { Text("تاریخ دریافت شمسی") }, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = buyerPaymentMethod == "CASH", onClick = { buyerPaymentMethod = "CASH" }, label = { Text("نقد") })
+                FilterChip(selected = buyerPaymentMethod == "CARD", onClick = { buyerPaymentMethod = "CARD" }, label = { Text("کارت") })
+                FilterChip(selected = buyerPaymentMethod == "TRANSFER", onClick = { buyerPaymentMethod = "TRANSFER" }, label = { Text("انتقال") })
+                FilterChip(selected = buyerPaymentMethod == "CHEQUE", onClick = { buyerPaymentMethod = "CHEQUE" }, label = { Text("چک") })
+            }
+            OutlinedTextField(buyerPaymentReference, { buyerPaymentReference = it }, label = { Text("شماره پیگیری / شناسه چک") }, modifier = Modifier.fillMaxWidth())
+            Button(
+                enabled = !saving && selectedSaleId.isNotBlank(),
+                onClick = {
+                    scope.launch {
+                        saving = true
+                        try {
+                            val amount = SazehbanFormat.parseRial(buyerPaymentAmount) ?: error("مبلغ دریافت نامعتبر است.")
+                            require(amount > 0L) { "مبلغ دریافت باید مثبت باشد." }
+                            val paidAt = SazehbanFormat.parseDateInputToEpochMillis(buyerPaymentDate)
+                                ?: error("تاریخ دریافت معتبر نیست.")
+                            val selectedSale = sales.firstOrNull { it.id == selectedSaleId } ?: error("قرارداد انتخاب‌شده پیدا نشد.")
+                            val now = System.currentTimeMillis()
+                            withContext(Dispatchers.IO) {
+                                salesDao.recordSalePayment(
+                                    org, projectId, selectedSaleId,
+                                    UnitSalePaymentEntity(
+                                        id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
+                                        saleId = selectedSaleId, amountMinor = amount, currency = selectedSale.currency,
+                                        paidAt = paidAt, paymentMethod = buyerPaymentMethod,
+                                        referenceNumber = buyerPaymentReference.trim().ifBlank { null },
+                                        note = "دریافت ثبت‌شده از خریدار", createdBy = "local-user", createdAt = now
+                                    ), now
+                                )
+                            }
+                            buyerPaymentAmount = ""; buyerPaymentReference = ""
+                            message = "دریافت خریدار ثبت و به ترتیب سررسید بین اقساط تخصیص یافت."
+                            reload()
+                        } catch (e: Exception) { message = e.message ?: "ثبت دریافت ناموفق بود." }
+                        finally { saving = false }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("ثبت دریافت و تخصیص خودکار به اقساط") }
+        }
         Text("قراردادهای ثبت‌شده: ${sales.size}", style = MaterialTheme.typography.titleMedium)
         sales.forEach { sale ->
             Card(Modifier.fillMaxWidth()) {
