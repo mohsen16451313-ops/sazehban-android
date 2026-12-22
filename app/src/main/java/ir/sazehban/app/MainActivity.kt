@@ -941,8 +941,9 @@ private fun SazehbanApp() {
                                                         val data = JSONArray(scopedContracts ?: "[]")
                                                         for (i in 0 until data.length()) { val o = data.getJSONObject(i); contracts.add(ContractorContract(number=o.optString("number"), date=o.optString("date"), employer=o.optString("employer"), employerId=o.optString("employerId"), employerPhone=o.optString("employerPhone"), contractor=o.optString("contractor"), contractorId=o.optString("contractorId"), contractorPhone=o.optString("contractorPhone"), subject=o.optString("subject"), projectAddress=o.optString("projectAddress"), amount=o.optString("amount"), advance=o.optString("advance"), startDate=o.optString("startDate"), endDate=o.optString("endDate"), workDescription=o.optString("workDescription"), materials=o.optString("materials"), paymentSchedule=o.optString("paymentSchedule"), delayPenalty=o.optString("delayPenalty"), warranty=o.optString("warranty"), insuranceSafety=o.optString("insuranceSafety"), disputeResolution=o.optString("disputeResolution"))) }
                                                     } catch (_: Exception) { }
-                                                    projectMessage = "پروژه «$savedProject» انتخاب شد؛ اطلاعات همان پروژه بارگذاری شد."
-                                                }) { Text(if (savedProject == project) tr("فعال") else tr("انتخاب")) }
+                                                    projectMessage = "پروژه «$savedProject» انتخاب شد؛ پرونده جامع در حال بازشدن است."
+                                                    context.startActivity(Intent(context, ProjectWorkspaceActivity::class.java).putExtra("project_name", savedProject))
+                                                }) { Text(if (savedProject == project) tr("بازکردن پرونده") else tr("انتخاب و بازکردن")) }
                                             }
                                         }
                                     }
