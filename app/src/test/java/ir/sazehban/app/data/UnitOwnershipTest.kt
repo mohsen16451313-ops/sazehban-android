@@ -62,6 +62,12 @@ class UnitOwnershipTest {
         assertThrows(IllegalArgumentException::class.java) { percentTextToBasisPoints("-1") }
     }
 
+    @Test fun percentageParserRejectsArabicThousandsSeparatorAsAmbiguous() {
+        assertThrows(IllegalArgumentException::class.java) {
+            percentTextToBasisPoints("١٬٢٣")
+        }
+    }
+
     @Test fun percentageParserSupportsZeroForDraftEntryButOwnershipValidationRejectsIt() {
         org.junit.Assert.assertEquals(0, percentTextToBasisPoints("۰"))
         assertThrows(IllegalArgumentException::class.java) {
