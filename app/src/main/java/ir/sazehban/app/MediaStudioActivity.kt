@@ -39,19 +39,21 @@ import java.util.Locale
 class MediaStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { SazehbanTheme { MediaStudioScreen() } }
+        val projectName = intent.getStringExtra("project_name").orEmpty()
+        setContent { SazehbanTheme { MediaStudioScreen(projectName) } }
     }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun MediaStudioScreen() {
+private fun MediaStudioScreen(projectName: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var narration by remember { mutableStateOf("") }
     var secondsPerImage by remember { mutableIntStateOf(5) }
+    var loopAudio by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("استودیو آماده است. تصاویر و در صورت نیاز فایل صوتی را انتخاب کنید.") }
     var exporting by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
@@ -74,11 +76,12 @@ private fun MediaStudioScreen() {
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { selected ->
-        images = selected.take(40)
+        val accepted = selected.take(40)
+        images = accepted
         status = if (selected.size > 40) {
             "حداکثر ۴۰ تصویر انتخاب شد؛ برای پایداری خروجی، تصاویر اضافه کنار گذاشته شدند."
         } else {
-            "${images.size.coerceAtLeast(selected.size)} تصویر انتخاب شده است."
+            "${accepted.size} تصویر انتخاب شده است."
         }
         selected.forEach { uri ->
             runCatching {
@@ -117,7 +120,13 @@ private fun MediaStudioScreen() {
         val directory = File(context.cacheDir, "media_exports").apply { mkdirs() }
         val target = File(directory, "narration_${System.currentTimeMillis()}.wav")
         val utteranceId = "sazehban-narration-${System.currentTimeMillis()}"
-        engine.setLanguage(Locale("fa", "IR"))
+        val languageStatus = engine.setLanguage(Locale("fa", "IR"))
+        if (languageStatus == TextToSpeech.LANG_MISSING_DATA ||
+            languageStatus == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            status = "صدای فارسی روی موتور گفتار دستگاه نصب یا پشتیبانی نمی‌شود."
+            return
+        }
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {
                 status = "در حال تولید فایل گویندگی با موتور گفتار دستگاه…"
@@ -167,7 +176,7 @@ private fun MediaStudioScreen() {
                 .build()
             sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
                 .addItem(audioItem)
-                .setIsLooping(true)
+                .setIsLooping(loopAudio)
                 .build()
         }
         val composition = Composition.Builder(sequences).build()
@@ -240,6 +249,9 @@ private fun MediaStudioScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("استودیوی رسانه سازه‌بان", style = MaterialTheme.typography.headlineSmall)
+        if (projectName.isNotBlank()) {
+            Text("پروژه فعال: $projectName", style = MaterialTheme.typography.titleSmall)
+        }
         Text(
             "تدوین داخلی و رایگان: تبدیل تصاویر به ویدئوی MP4، افزودن صدای انتخابی و ساخت گویندگی با موتور گفتار نصب‌شده روی گوشی. پردازش تدوین روی دستگاه انجام می‌شود.",
             style = MaterialTheme.typography.bodyMedium
@@ -284,6 +296,10 @@ private fun MediaStudioScreen() {
                     else "یک فایل صوتی برای ترکیب با ویدئو انتخاب شده است.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = loopAudio, onCheckedChange = { loopAudio = it }, enabled = !exporting)
+                    Text("تکرار صدای پس‌زمینه تا پایان ویدئو (مناسب موسیقی)")
+                }
                 Text(
                     "پشتیبانی فارسی و کیفیت صدا به موتور TTS و بسته زبان نصب‌شده روی گوشی وابسته است. برای موسیقی، فقط از فایل‌هایی استفاده کنید که اجازه استفاده از آن‌ها را دارید.",
                     style = MaterialTheme.typography.bodySmall
