@@ -47,16 +47,10 @@ private fun financeDigits(s: String): Long = SazehbanFormat.parseRial(s) ?: 0L
 private fun financeMoney(n: Long) = String.format(Locale.US, "%,d", n)
 private fun financeMoney(n: BigInteger) = String.format(Locale.US, "%,d", n)
 private fun financeFormatInput(input: String): String {
-    val normalized = input.map { ch ->
-        when (ch) {
-            in '۰'..'۹' -> ('0'.code + ch.code - '۰'.code).toChar()
-            in '٠'..'٩' -> ('0'.code + ch.code - '٠'.code).toChar()
-            else -> ch
-        }
-    }.filter(Char::isDigit).joinToString("")
-    // Never insert grouping separators while the user is typing: that moves the cursor
-    // and can reorder trailing zeros on some Persian/Arabic keyboards.
-    return normalized
+    // Keep the user's literal numeric input while normalizing Persian/Arabic digits.
+    // Invalid decimals/characters remain visible so parseRial rejects them instead of
+    // silently turning e.g. 1.5 into 15. No grouping is inserted during typing.
+    return SazehbanFormat.normalizeDigits(input)
 }
 private fun financeDate() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
 private fun financeDateFromTimestamp(value: Long): String =
