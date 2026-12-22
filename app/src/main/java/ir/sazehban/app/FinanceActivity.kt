@@ -226,14 +226,14 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
         }
     }
 
-    var tab by remember { mutableIntStateOf(0) }
-    var contractorName by remember { mutableStateOf("") }; var trade by remember { mutableStateOf("") }; var contractTotal by remember { mutableStateOf("") }
-    var selectedContract by remember { mutableStateOf<Long?>(null) }; var payAmount by remember { mutableStateOf("") }; var payNote by remember { mutableStateOf("") }
-    var search by remember { mutableStateOf("") }
-    var expenseTitle by remember { mutableStateOf("") }; var expenseAmount by remember { mutableStateOf("") }; var employeeName by remember { mutableStateOf("") }; var expenseNote by remember { mutableStateOf("") }
-    var voiceTarget by remember { mutableStateOf("title") }
-    var pendingVoiceTarget by remember { mutableStateOf("title") }
-    var voicePreview by remember { mutableStateOf("") }
+    var tab by remember(project) { mutableIntStateOf(0) }
+    var contractorName by remember(project) { mutableStateOf("") }; var trade by remember(project) { mutableStateOf("") }; var contractTotal by remember(project) { mutableStateOf("") }
+    var selectedContract by remember(project) { mutableStateOf<Long?>(null) }; var payAmount by remember(project) { mutableStateOf("") }; var payNote by remember(project) { mutableStateOf("") }
+    var search by remember(project) { mutableStateOf("") }
+    var expenseTitle by remember(project) { mutableStateOf("") }; var expenseAmount by remember(project) { mutableStateOf("") }; var employeeName by remember(project) { mutableStateOf("") }; var expenseNote by remember(project) { mutableStateOf("") }
+    var voiceTarget by remember(project) { mutableStateOf("title") }
+    var pendingVoiceTarget by remember(project) { mutableStateOf("title") }
+    var voicePreview by remember(project) { mutableStateOf("") }
     var isListening by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     val speechRecognizer = remember(context) {
