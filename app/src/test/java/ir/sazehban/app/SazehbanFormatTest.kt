@@ -80,4 +80,23 @@ class SazehbanFormatTest {
         assertEquals("1403/01/01", SazehbanFormat.jalaliDate(2024, 3, 20))
         assertEquals("1404/01/01", SazehbanFormat.jalaliDate(2025, 3, 21))
     }
+
+    @Test fun parsesPersianJalaliInputAndFormatsBackExactly() {
+        val epoch = SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۳/۰۱/۰۱")!!
+        assertEquals("1403/01/01", SazehbanFormat.formatEpochMillisJalali(epoch))
+        assertEquals("2024-03-20", java.time.Instant.ofEpochMilli(epoch).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString())
+    }
+
+    @Test fun acceptsGregorianIsoForLegacyRecords() {
+        val epoch = SazehbanFormat.parseDateInputToEpochMillis("2024-03-20")!!
+        assertEquals("1403/01/01", SazehbanFormat.formatEpochMillisJalali(epoch))
+    }
+
+    @Test fun rejectsInvalidJalaliDatesAndMalformedInput() {
+        assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۳/۱۳/۰۱"))
+        assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۳/۰۷/۳۲"))
+        assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۳/۱۲/۳۰"))
+        assertEquals(null, SazehbanFormat.parseDateInputToEpochMillis("۱۴۰۳/۰۱"))
+    }
+
 }
