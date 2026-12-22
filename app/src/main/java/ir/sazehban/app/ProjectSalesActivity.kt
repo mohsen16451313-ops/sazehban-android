@@ -57,6 +57,8 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
     var downPayment by remember { mutableStateOf("0") }
     var downPaymentMethod by remember { mutableStateOf("CASH") }
     var downPaymentReference by remember { mutableStateOf("") }
+    var downPaymentChequeBank by remember { mutableStateOf("") }
+    var downPaymentChequeDueDate by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
     var contractDate by remember { mutableStateOf(SazehbanFormat.formatEpochMillisJalali(System.currentTimeMillis())) }
     var installmentPlan by remember { mutableStateOf("") }
     var selectedSaleId by remember { mutableStateOf("") }
@@ -145,7 +147,6 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                 Column(Modifier.padding(10.dp)) {
                     Text("${result.kind} ـ ${result.title}", style = MaterialTheme.typography.titleSmall)
                     Text(result.subtitle, style = MaterialTheme.typography.bodySmall)
-                    if (result.amountMinor > 0L) Text(SazehbanFormat.formatRial(result.amountMinor))
                 }
             }
         }
@@ -186,6 +187,11 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
             FilterChip(selected = downPaymentMethod == "CHEQUE", onClick = { downPaymentMethod = "CHEQUE" }, label = { Text("چک") })
         }
         OutlinedTextField(downPaymentReference, { downPaymentReference = it }, label = { Text("شماره پیگیری / شناسه چک پیش‌پرداخت") }, modifier = Modifier.fillMaxWidth())
+        if (downPaymentMethod == "CHEQUE" && (SazehbanFormat.parseRial(downPayment) ?: 0L) > 0L) {
+            OutlinedTextField(downPaymentChequeBank, { downPaymentChequeBank = it }, label = { Text("بانک چک پیش‌پرداخت") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(downPaymentChequeDueDate, { downPaymentChequeDueDate = it }, label = { Text("سررسید چک پیش‌پرداخت شمسی") }, modifier = Modifier.fillMaxWidth())
+            Text("چک پیش‌پرداخت همراه قرارداد، در دفتر چک‌های دریافتی ثبت و به سند دریافت متصل می‌شود.", style = MaterialTheme.typography.bodySmall)
+        }
         OutlinedTextField(installmentPlan, { installmentPlan = it }, label = { Text("برنامه اقساط؛ هر خط: مبلغ ریال | تاریخ شمسی") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = saleType == "CASH", onClick = { saleType = "CASH" }, label = { Text("نقدی") })
@@ -211,6 +217,13 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                         val outstanding = amount - down
                         val now = System.currentTimeMillis()
                         val saleId = UUID.randomUUID().toString()
+                        val downPaymentId = if (down > 0L) UUID.randomUUID().toString() else null
+                        val downChequeDueEpoch = if (down > 0L && downPaymentMethod == "CHEQUE") {
+                            require(downPaymentReference.isNotBlank()) { "شماره چک پیش‌پرداخت الزامی است." }
+                            require(downPaymentChequeBank.isNotBlank()) { "بانک چک پیش‌پرداخت الزامی است." }
+                            SazehbanFormat.parseDateInputToEpochMillis(downPaymentChequeDueDate)
+                                ?: error("تاریخ سررسید چک پیش‌پرداخت معتبر نیست.")
+                        } else null
                         val sale = UnitSaleEntity(
                             id = saleId, organizationId = org, projectId = projectId, unitId = selectedUnitId,
                             buyerName = buyerName, buyerNormalized = buyerName.lowercase(Locale.ROOT),
@@ -255,14 +268,28 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                             if (installmentRows.isNotEmpty()) salesDao.insertInstallments(installmentRows)
                             if (down > 0L) {
                                 salesDao.insertPayment(UnitSalePaymentEntity(
-                                    id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
+                                    id = downPaymentId!!, organizationId = org, projectId = projectId,
                                     saleId = saleId, amountMinor = down, currency = "IRR", paidAt = now,
                                     paymentMethod = downPaymentMethod, referenceNumber = downPaymentReference.trim().ifBlank { null }, note = "پیش‌پرداخت قرارداد",
                                     createdBy = "local-user", createdAt = now
                                 ))
+                                if (downPaymentMethod == "CHEQUE") {
+                                    val chequeNumber = downPaymentReference.trim()
+                                    require(chequeDao.duplicateChequeCount(org, projectId, "RECEIVED", chequeNumber) == 0) {
+                                        "این شماره چک قبلاً در دفتر چک‌های دریافتی پروژه ثبت شده است."
+                                    }
+                                    chequeDao.insert(ProjectChequeEntity(
+                                        id = UUID.randomUUID().toString(), organizationId = org, projectId = projectId,
+                                        direction = "RECEIVED", chequeNumber = chequeNumber, bankName = downPaymentChequeBank.trim(),
+                                        branchName = null, drawerOrPayee = buyerName, amountMinor = down,
+                                        currency = "IRR", issueDate = null, dueDate = downChequeDueEpoch!!,
+                                        status = "PENDING", relatedEntityType = "SALE_PAYMENT", relatedEntityId = downPaymentId,
+                                        notes = "چک پیش‌پرداخت قرارداد $number", createdAt = now, updatedAt = now
+                                    ))
+                                }
                             }
                         }
-                        buyer = ""; phone = ""; contractNo = ""; total = ""; downPayment = "0"; downPaymentMethod = "CASH"; downPaymentReference = ""; saleNotes = ""
+                        buyer = ""; phone = ""; contractNo = ""; total = ""; downPayment = "0"; downPaymentMethod = "CASH"; downPaymentReference = ""; downPaymentChequeBank = ""; saleNotes = ""
                         message = "قرارداد فروش ثبت شد."
                         reload()
                     } catch (e: Exception) { message = e.message ?: "ثبت قرارداد ناموفق بود." }
