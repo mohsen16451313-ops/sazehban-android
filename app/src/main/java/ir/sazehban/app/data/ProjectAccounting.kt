@@ -294,6 +294,17 @@ interface ProjectAccountingDao {
 }
 
 
+/** Returns the remaining balance of active, payable installments only. */
+internal fun outstandingInstallmentBalance(schedules: List<PurchasePaymentScheduleEntity>): Long =
+    schedules.asSequence()
+        .filter { it.status in setOf("PLANNED", "PARTIALLY_PAID", "OVERDUE") }
+        .sumOf { schedule ->
+            require(schedule.amountMinor >= 0L && schedule.paidMinor >= 0L && schedule.paidMinor <= schedule.amountMinor) {
+                "مانده قسط نامعتبر است."
+            }
+            schedule.amountMinor - schedule.paidMinor
+        }
+
 /** Deterministic FIFO allocation of one payment over outstanding invoice installments. */
 internal data class InstallmentAllocation(val scheduleId: String, val amountMinor: Long)
 
@@ -305,7 +316,7 @@ internal fun allocatePaymentAcrossInstallments(
     var remaining = paymentMinor
     val result = mutableListOf<InstallmentAllocation>()
     schedules
-        .filter { it.status != "PAID" && it.status != "CANCELLED" }
+        .filter { it.status in setOf("PLANNED", "PARTIALLY_PAID", "OVERDUE") }
         .sortedWith(compareBy<PurchasePaymentScheduleEntity> { it.dueDate ?: Long.MAX_VALUE }.thenBy { it.createdAt })
         .forEach { schedule ->
             require(schedule.amountMinor >= 0L && schedule.paidMinor >= 0L && schedule.paidMinor <= schedule.amountMinor) {
