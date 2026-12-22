@@ -88,8 +88,8 @@ private fun AiAssistantScreen(projectName: String) {
         }
     }
     val prefs = remember { context.getSharedPreferences("sazehban_ai_settings", android.content.Context.MODE_PRIVATE) }
-    var baseUrl by remember { mutableStateOf(prefs.getString("base_url", "https://api.openai.com/v1") ?: "https://api.openai.com/v1") }
-    var model by remember { mutableStateOf(prefs.getString("model", "gpt-4o-mini") ?: "gpt-4o-mini") }
+    var baseUrl by remember { mutableStateOf(prefs.getString("base_url", "https://generativelanguage.googleapis.com/v1beta/openai") ?: "https://generativelanguage.googleapis.com/v1beta/openai") }
+    var model by remember { mutableStateOf(prefs.getString("model", "gemini-3.5-flash-lite") ?: "gemini-3.5-flash-lite") }
     var apiKey by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("") }
@@ -207,11 +207,15 @@ private fun AiAssistantScreen(projectName: String) {
 
                 if (remoteAiConsent && freeRemoteConfirmed) {
                     val config = saveSettings()
+                    if (!ir.sazehban.app.ai.core.AiFreeTierCatalog.isVerifiedFreeTierConfiguration(config)) {
+                        status = "برای حفظ هزینه صفر، فقط مدل رایگانِ تأییدشده Gemini 3.5 Flash-Lite روی endpoint رسمی مجاز است. مدل‌های دیگر اجرا نمی‌شوند."
+                        return@launch
+                    }
                     val key = AiSecretStore.load(context)
                     if (!key.isNullOrBlank()) {
                         val freeEndpointDescriptor = AiProviderDescriptor(
-                            id = "user-confirmed-free-openai-compatible",
-                            displayName = "سرویس بیرونی با سقف هزینه صفر (تأیید کاربر)",
+                            id = "google-gemini-3-5-flash-lite-free-tier",
+                            displayName = "Gemini 3.5 Flash-Lite (سهمیه رایگان)",
                             mode = AiExecutionMode.REMOTE,
                             capabilities = setOf(AiCapability.CHAT),
                             estimatedCostMicros = 0L,
@@ -287,7 +291,7 @@ private fun AiAssistantScreen(projectName: String) {
                 OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("آدرس پایه API (HTTPS)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("نام مدل") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("کلید API (فقط در همین دستگاه)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Text("این بخش فقط مسیر جایگزین آنلاین است. موتور محلی در صورت پشتیبانی دستگاه، بدون کلید و بدون ارسال پرسش به سرور کار می‌کند. برای مسیر آنلاین، کلید معتبر لازم است؛ کلید با Android Keystore رمزگذاری می‌شود و در مخزن کد ذخیره نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                Text("پیش‌فرض این بخش Gemini 3.5 Flash-Lite با سهمیه رایگان رسمی است. برای استفاده، کلید API لازم است و پروژه حساب باید واقعاً روی Free Tier باشد؛ در حساب پولی ممکن است هزینه اعمال شود. داده‌های ارسالی در Free Tier ممکن است برای بهبود محصولات گوگل استفاده شوند؛ اطلاعات محرمانه یا مالی را ارسال نکنید مگر با بررسی سیاست و تأیید جداگانه. کلید با Android Keystore رمزگذاری می‌شود.", style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(checked = remoteAiConsent, onCheckedChange = { remoteAiConsent = it })
                     Text("اجازه می‌دهم متن آزمون و پرسش‌ها به سرویس بیرونی ارسال شود.")
