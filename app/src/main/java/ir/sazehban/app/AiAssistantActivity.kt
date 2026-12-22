@@ -1,6 +1,7 @@
 package ir.sazehban.app
 
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -18,6 +19,7 @@ import ir.sazehban.app.ai.AiSecretStore
 import ir.sazehban.app.ai.OpenAiCompatibleClient
 import ir.sazehban.app.ai.local.OnDeviceAiProfile
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class AiAssistantActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,6 +33,24 @@ class AiAssistantActivity : ComponentActivity() {
 private fun AiAssistantScreen(projectName: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val deviceProfile = remember { OnDeviceAiProfile.inspect(context) }
+    var ttsReady by remember { mutableStateOf(false) }
+    var speechStatus by remember { mutableStateOf("آماده‌سازی موتور گفتار دستگاه…") }
+    val textToSpeech = remember(context) {
+        TextToSpeech(context) { result ->
+            ttsReady = result == TextToSpeech.SUCCESS
+            speechStatus = if (result == TextToSpeech.SUCCESS) {
+                "موتور گفتار دستگاه آماده است؛ پشتیبانی فارسی به صدای نصب‌شده بستگی دارد."
+            } else {
+                "موتور گفتار دستگاه در دسترس نیست."
+            }
+        }
+    }
+    DisposableEffect(textToSpeech) {
+        onDispose {
+            textToSpeech.stop()
+            textToSpeech.shutdown()
+        }
+    }
     val prefs = remember { context.getSharedPreferences("sazehban_ai_settings", android.content.Context.MODE_PRIVATE) }
     var baseUrl by remember { mutableStateOf(prefs.getString("base_url", "https://api.openai.com/v1") ?: "https://api.openai.com/v1") }
     var model by remember { mutableStateOf(prefs.getString("model", "gpt-4o-mini") ?: "gpt-4o-mini") }
@@ -135,6 +155,22 @@ private fun AiAssistantScreen(projectName: String) {
                 if (answer.isNotBlank()) {
                     Text("پاسخ مدل", style = MaterialTheme.typography.titleSmall)
                     Text(answer, style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = ttsReady, onClick = {
+                            val languageResult = textToSpeech.setLanguage(Locale("fa", "IR"))
+                            if (languageResult >= TextToSpeech.LANG_AVAILABLE) {
+                                textToSpeech.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "sazehban-answer")
+                                speechStatus = "در حال خواندن پاسخ با موتور گفتار نصب‌شده روی گوشی."
+                            } else {
+                                speechStatus = "صدای فارسی روی این دستگاه نصب یا پشتیبانی نمی‌شود؛ موتور گفتار فارسی را در تنظیمات Android نصب کنید."
+                            }
+                        }) { Text("خواندن پاسخ با صدا") }
+                        OutlinedButton(enabled = ttsReady, onClick = {
+                            textToSpeech.stop()
+                            speechStatus = "پخش گفتار متوقف شد."
+                        }) { Text("توقف صدا") }
+                    }
+                    Text(speechStatus, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
