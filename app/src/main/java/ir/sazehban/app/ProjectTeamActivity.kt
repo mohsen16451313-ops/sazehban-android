@@ -17,7 +17,7 @@ import org.json.JSONObject
 
 private data class TeamMember(val id:String,val name:String,val phone:String,val department:String,val role:String,val permissions:Set<String>,val testRecord:Boolean,val active:Boolean)
 class ProjectTeamActivity:ComponentActivity(){
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val project=intent.getStringExtra("project_name").orEmpty().trim();setContent{MaterialTheme{ProjectTeamScreen(project)}}}
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val project=intent.getStringExtra("project_name").orEmpty().trim();setContent { SazehbanTheme {ProjectTeamScreen(project)}}}
 }
 private fun teamKey(project:String)="team_members_project_"+Base64.encodeToString(project.toByteArray(Charsets.UTF_8),Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 private fun teamOpsEmployeeId(teamId:String):Long {
