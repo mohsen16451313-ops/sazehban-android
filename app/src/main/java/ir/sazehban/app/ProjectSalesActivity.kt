@@ -368,6 +368,12 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                             buyerPaymentAmount = ""; buyerPaymentReference = ""
                             message = "دریافت خریدار ثبت و به ترتیب سررسید بین اقساط تخصیص یافت."
                             reload()
+                            val refreshedDetails = withContext(Dispatchers.IO) {
+                                salesDao.installments(org, projectId, selectedSaleId) to
+                                    salesDao.payments(org, projectId, selectedSaleId)
+                            }
+                            selectedInstallments = refreshedDetails.first
+                            selectedPayments = refreshedDetails.second
                         } catch (e: Exception) { message = e.message ?: "ثبت دریافت ناموفق بود." }
                         finally { saving = false }
                     }
