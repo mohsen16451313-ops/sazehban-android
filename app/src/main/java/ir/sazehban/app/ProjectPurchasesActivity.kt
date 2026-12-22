@@ -48,7 +48,7 @@ private fun parseReceiptOcr(text: String): ReceiptOcrDraft {
     val invoice = Regex("""(?i)(?:invoice|receipt|bill|no\.?|#)\s*[:：#-]?\s*([A-Z0-9/-]{3,})""").find(text)?.groupValues?.getOrNull(1).orEmpty()
     val date = Regex("""\b(?:20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]20\d{2})\b""").find(text)?.value.orEmpty()
     val amounts = Regex("""(?<![A-Za-z])(?:[$€£]\s*)?\d[\d,]*(?:\.\d{1,2})?(?![A-Za-z])""").findAll(text)
-        .map { it.value.trim().removePrefix("$").removePrefix("€").removePrefix("£").trim() }.toList()
+        .map { it.value.trim().removePrefix(36.toChar().toString()).removePrefix("€").removePrefix("£").trim() }.toList()
     return ReceiptOcrDraft(
         supplier = lines.firstOrNull { it.any(Char::isLetter) && !it.contains("invoice", true) && !it.contains("receipt", true) }.orEmpty(),
         invoiceNumber = invoice, date = date, amount = amounts.lastOrNull().orEmpty(), rawText = text.take(6000)
