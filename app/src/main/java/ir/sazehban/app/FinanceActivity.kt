@@ -176,49 +176,78 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             prefs.edit().putBoolean(projectKeyMigration, true).apply()
         }
         val dao = database.finance()
-        contracts.forEach { legacy ->
-            val normalized = legacy.name.trim().lowercase(Locale.ROOT)
-            if (normalized.isNotBlank()) {
-                val matches = dao.contractorsByNormalizedName(organizationId, roomProjectId, normalized)
-                val contractor = matches.singleOrNull() ?: if (matches.isEmpty()) {
-                    FinanceContractorEntity(
-                        id = "legacy-contractor-${legacy.id}", organizationId = organizationId,
+        // Import contracts, payments and expenses atomically. Every legacy row uses a
+        // deterministic ID and IGNORE semantics, so retries cannot overwrite reviewed data.
+        database.withTransaction {
+            contracts.forEach { legacy ->
+                val normalized = legacy.name.trim().lowercase(Locale.ROOT)
+                if (normalized.isNotBlank()) {
+                    val contractorId = "legacy-contractor-${legacy.id}"
+                    dao.insertContractorIfAbsent(FinanceContractorEntity(
+                        id = contractorId, organizationId = organizationId,
                         projectId = roomProjectId, name = legacy.name.trim(), normalizedName = normalized,
                         trade = legacy.trade, phone = null, createdAt = legacy.id,
                         updatedAt = System.currentTimeMillis()
-                    ).also { runCatching { dao.insertContractor(it) } }
-                } else null
-                if (contractor != null) {
-                    dao.insertContractIfAbsent(FinanceContractEntity(
-                        id = "legacy-contract-${legacy.id}", organizationId = organizationId,
-                        projectId = roomProjectId, contractorId = contractor.id,
-                        title = legacy.trade.ifBlank { "قرارداد استادکار" }, totalAmount = legacy.total,
-                        currency = "IRR", status = "LEGACY_LOCAL", startDate = null, endDate = null,
-                        createdAt = legacy.id, updatedAt = System.currentTimeMillis()
                     ))
+                    // Read back by stable primary key. Do not silently link a contract
+                    // to another person merely because their names happen to match.
+                    val contractor = dao.contractorById(organizationId, roomProjectId, contractorId)
+                    if (contractor != null) {
+                        dao.insertContractIfAbsent(FinanceContractEntity(
+                            id = "legacy-contract-${legacy.id}", organizationId = organizationId,
+                            projectId = roomProjectId, contractorId = contractor.id,
+                            title = legacy.trade.ifBlank { "قرارداد استادکار" }, totalAmount = legacy.total,
+                            currency = "IRR", status = "LEGACY_LOCAL", startDate = null, endDate = null,
+                            createdAt = legacy.id, updatedAt = System.currentTimeMillis()
+                        ))
+                    }
                 }
             }
-        }
-        payments.forEach { legacyPayment ->
-            val legacyContract = contracts.firstOrNull { it.id == legacyPayment.contractorId }
-            if (legacyContract != null) {
-                val matches = dao.contractorsByNormalizedName(
-                    organizationId, roomProjectId, legacyContract.name.trim().lowercase(Locale.ROOT)
-                )
-                val contractor = matches.singleOrNull()
-                if (contractor != null) {
-                    val contractId = "legacy-contract-${legacyContract.id}"
-                    val paidAt = runCatching {
-                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse(legacyPayment.date)?.time
-                    }.getOrNull() ?: legacyPayment.id
-                    dao.insertPaymentIfAbsent(FinancePaymentEntity(
-                        id = "legacy-payment-${legacyPayment.id}", organizationId = organizationId,
-                        projectId = roomProjectId, contractId = contractId, contractorId = contractor.id,
-                        amount = legacyPayment.amount, currency = "IRR", note = legacyPayment.note,
-                        receiptUri = null, approvalState = "LEGACY_LOCAL_UNVERIFIED",
-                        createdBy = "local-legacy-import", createdAt = paidAt, updatedAt = paidAt
-                    ))
+            payments.forEach { legacyPayment ->
+                // In the legacy JSON, contractorId actually stores the local contract ID.
+                val legacyContract = contracts.firstOrNull { it.id == legacyPayment.contractorId }
+                if (legacyContract != null) {
+                    val contractorId = "legacy-contractor-${legacyContract.id}"
+                    val contractor = dao.contractorById(organizationId, roomProjectId, contractorId)
+                    if (contractor != null) {
+                        val contractId = "legacy-contract-${legacyContract.id}"
+                        val paidAt = runCatching {
+                            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse(legacyPayment.date)?.time
+                        }.getOrNull() ?: legacyPayment.id
+                        dao.insertPaymentIfAbsent(FinancePaymentEntity(
+                            id = "legacy-payment-${legacyPayment.id}", organizationId = organizationId,
+                            projectId = roomProjectId, contractId = contractId, contractorId = contractor.id,
+                            amount = legacyPayment.amount, currency = "IRR", note = legacyPayment.note,
+                            receiptUri = null, approvalState = "LEGACY_LOCAL_UNVERIFIED",
+                            createdBy = "local-legacy-import", createdAt = paidAt, updatedAt = paidAt
+                        ))
+                    }
                 }
+            }
+            // Legacy expense status labels are preserved as unverified notes only.
+            expenses.forEach { legacyExpense ->
+                val createdAt = runCatching {
+                    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse(legacyExpense.date)?.time
+                }.getOrNull() ?: legacyExpense.id
+                val legacyStatusNote = "وضعیت ثبت‌شده در نسخه قدیمی (تأییدنشده): ${legacyExpense.status}"
+                val note = listOf(legacyExpense.note, legacyStatusNote)
+                    .filter { it.isNotBlank() }.joinToString(" | ")
+                dao.insertExpenseIfAbsent(FinanceExpenseEntity(
+                    id = "legacy-expense-${legacyExpense.id}",
+                    organizationId = organizationId,
+                    projectId = roomProjectId,
+                    title = legacyExpense.title,
+                    amount = legacyExpense.amount,
+                    currency = "IRR",
+                    employeeName = legacyExpense.employee,
+                    vendorName = null,
+                    note = note,
+                    receiptUri = null,
+                    approvalState = "LEGACY_LOCAL_UNVERIFIED",
+                    createdBy = "local-legacy-import",
+                    createdAt = createdAt,
+                    updatedAt = createdAt
+                ))
             }
         }
 
