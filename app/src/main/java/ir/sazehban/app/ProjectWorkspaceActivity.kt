@@ -56,9 +56,9 @@ private data class WorkspaceData(
     val owners: List<ProjectOwnerEntity>,
     val units: List<ProjectUnitEntity>,
     val expenseCount: Int,
-    val expenseTotal: Long,
-    val paidTotal: Long,
-    val remainingTotal: Long,
+    val expenseTotalsByCurrency: Map<String, Triple<Long, Long, Long>>,
+    val purchaseInvoiceCount: Int,
+    val purchaseTotalsByCurrency: Map<String, Triple<Long, Long, Long>>,
     val contractCount: Int,
     val paymentCount: Int
 )
@@ -86,21 +86,32 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                 val org = "local-default-organization"
                 val profileDao = db.projectProfiles()
                 val finance = db.finance()
+                val accounting = db.projectAccounting()
                 val expenses = finance.expenses(org, projectId)
                 val contracts = finance.contracts(org, projectId)
                 val payments = finance.paymentsForProject(org, projectId)
+                val invoices = accounting.invoices(org, projectId)
                 val owners = profileDao.owners(org, projectId)
                 val units = profileDao.units(org, projectId)
-                val total = expenses.sumOf { it.amount.coerceAtLeast(0L) }
-                val paid = expenses.sumOf { it.paidAmount.coerceIn(0L, it.amount.coerceAtLeast(0L)) }
+                val expenseTotals = expenses.groupBy { it.currency.uppercase(Locale.ROOT) }.mapValues { (_, rows) ->
+                    val total = rows.sumOf { it.amount.coerceAtLeast(0L) }
+                    val paid = rows.sumOf { it.paidAmount.coerceIn(0L, it.amount.coerceAtLeast(0L)) }
+                    Triple(total, paid, (total - paid).coerceAtLeast(0L))
+                }
+                val purchaseTotals = invoices.groupBy { it.currency }.mapValues { (currency, rows) ->
+                    val total = rows.sumOf { it.totalMinor.coerceAtLeast(0L) }
+                    val paid = accounting.projectPaid(org, projectId, currency)
+                    val payable = accounting.projectPayable(org, projectId, currency)
+                    Triple(total, paid, payable)
+                }
                 WorkspaceData(
                     profile = profileDao.profile(org, projectId),
                     owners = owners,
                     units = units,
                     expenseCount = expenses.size,
-                    expenseTotal = total,
-                    paidTotal = paid,
-                    remainingTotal = (total - paid).coerceAtLeast(0L),
+                    expenseTotalsByCurrency = expenseTotals,
+                    purchaseInvoiceCount = invoices.size,
+                    purchaseTotalsByCurrency = purchaseTotals,
                     contractCount = contracts.size,
                     paymentCount = payments.size
                 )
@@ -187,14 +198,27 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                         }
                     }
                     item {
-                        SectionCard("۴. خلاصه دفتر مالی") {
+                        SectionCard("۴. خلاصه دفتر مالی و خریدها") {
+                            Text("دفتر هزینه‌ها و قراردادها", fontWeight = FontWeight.Bold)
                             InfoLine("تعداد هزینه‌ها", d.expenseCount.toString())
-                            InfoLine("جمع هزینه‌های ثبت‌شده", "${money.format(d.expenseTotal)} ریال")
-                            InfoLine("پرداخت ثبت‌شده روی هزینه‌ها", "${money.format(d.paidTotal)} ریال")
-                            InfoLine("مانده قابل پرداخت", "${money.format(d.remainingTotal)} ریال")
+                            if (d.expenseTotalsByCurrency.isEmpty()) Text("هزینه‌ای در دفتر مالی ثبت نشده است.")
+                            d.expenseTotalsByCurrency.toSortedMap().forEach { (currency, totals) ->
+                                InfoLine("جمع هزینه‌ها ($currency)", money.format(totals.first))
+                                InfoLine("پرداخت ثبت‌شده ($currency)", money.format(totals.second))
+                                InfoLine("مانده هزینه‌ها ($currency)", money.format(totals.third))
+                            }
                             InfoLine("تعداد قراردادهای مالی", d.contractCount.toString())
                             InfoLine("تعداد تراکنش‌های پرداخت", d.paymentCount.toString())
-                            Text("این خلاصه بر پایه رکوردهای دفتر مالی Room است؛ سوابق قدیمی ذخیره‌شده در بخش‌های محلی تا زمان همگام‌سازی در این جمع‌ها منظور نمی‌شوند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Text("دفتر خریدها و فاکتورها", fontWeight = FontWeight.Bold)
+                            InfoLine("تعداد فاکتورهای معتبر", d.purchaseInvoiceCount.toString())
+                            if (d.purchaseTotalsByCurrency.isEmpty()) Text("فاکتور خریدی در دفتر خریدها ثبت نشده است.")
+                            d.purchaseTotalsByCurrency.toSortedMap().forEach { (currency, totals) ->
+                                InfoLine("جمع فاکتورها ($currency)", purchaseMoneyLabel(totals.first, currency))
+                                InfoLine("پرداخت اقساط ($currency)", purchaseMoneyLabel(totals.second, currency))
+                                InfoLine("مانده اقساط ($currency)", purchaseMoneyLabel(totals.third, currency))
+                            }
+                            Text("دفتر هزینه‌ها و دفتر فاکتورهای خرید دو مجموعه رکورد مستقل‌اند؛ ارقام آن‌ها برای جلوگیری از دوباره‌شماری با هم جمع نشده‌اند. سوابق محلی قدیمی نیز تا زمان مهاجرت یا همگام‌سازی در این گزارش نیستند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -258,6 +282,10 @@ private fun WorkspaceButton(label: String, tag: String, onClick: () -> Unit) {
         Text(label)
     }
 }
+
+private fun purchaseMoneyLabel(value: Long, currency: String): String =
+    if (currency == "USD") "$" + String.format(Locale.US, "%,.2f", value / 100.0)
+    else NumberFormat.getNumberInstance(Locale("fa", "IR")).format(value) + " " + currency
 
 private fun area(value: Double): String =
     if (value > 0.0) "${NumberFormat.getNumberInstance(Locale("fa", "IR")).format(value)} مترمربع" else "ثبت نشده"
