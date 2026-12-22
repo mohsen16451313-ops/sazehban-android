@@ -155,6 +155,9 @@ interface ProjectProfileDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertOwners(owners: List<ProjectOwnerEntity>)
 
+    @Query("SELECT * FROM project_owners WHERE id = :ownerId AND organizationId = :organizationId AND projectId = :projectId AND archived = 0 LIMIT 1")
+    suspend fun activeOwner(organizationId: String, projectId: String, ownerId: String): ProjectOwnerEntity?
+
     @Query("UPDATE project_owners SET archived = 1, updatedAt = :updatedAt WHERE organizationId = :organizationId AND projectId = :projectId")
     suspend fun archiveOwners(organizationId: String, projectId: String, updatedAt: Long): Int
 
