@@ -58,6 +58,8 @@ class PlanMeasurementActivity : ComponentActivity() {
 @Composable
 private fun PlanMeasurementScreen(project: String) {
     val context = LocalContext.current
+    val planPointColor = MaterialTheme.colorScheme.primary
+    val planLineColor = MaterialTheme.colorScheme.tertiary
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var fileName by remember { mutableStateOf("") }
     var sourceType by remember { mutableStateOf("") }
@@ -126,7 +128,7 @@ private fun PlanMeasurementScreen(project: String) {
             Text("انتخاب نقشه PDF یا تصویر")
         }
         if (bitmap != null) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("$fileName • $sourceType", fontWeight = FontWeight.SemiBold)
                     Canvas(
@@ -160,10 +162,10 @@ private fun PlanMeasurementScreen(project: String) {
                         val z = secondPoint
                         if (a != null) {
                             val p1 = Offset(ox + a.x * w, oy + a.y * h)
-                            drawCircle(MaterialTheme.colorScheme.primary, 8f, p1)
+                            drawCircle(planPointColor, 8f, p1)
                             if (z != null) {
                                 val p2 = Offset(ox + z.x * w, oy + z.y * h)
-                                drawLine(MaterialTheme.colorScheme.tertiary, p1, p2, 5f)
+                                drawLine(planLineColor, p1, p2, 5f)
                                 drawCircle(Color(0xFFD97706), 8f, p2)
                             }
                         }
