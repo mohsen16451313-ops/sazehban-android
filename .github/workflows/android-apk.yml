@@ -139,12 +139,14 @@ jobs:
           test -x "$APKSIGNER"
 
           BADGING="$("$AAPT" dump badging "$APK")"
-          printf '%s\\n' "$BADGING" | grep -F "package: name='ir.sazehban.mobile' versionCode='130' versionName='1.30.0'"
+          printf '%s\n' "$BADGING" | grep -Fq "package: name='ir.sazehban.mobile' versionCode='130' versionName='1.30.0'"
           echo "Package ID and strictly increased release version verified (129 -> 130)."
 
           SIGNATURE="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
-          printf '%s\\n' "$SIGNATURE"
-          printf '%s\\n' "$SIGNATURE" | tr -d ':' | grep -Eiq 'Signer #1 certificate SHA-256 digest: faec30890e778a36ab03fd001d96c387ab6b087e47d7f304d087acb891d67367'
+          printf '%s\n' "$SIGNATURE"
+          ACTUAL_APK_FINGERPRINT="$(printf '%s\n' "$SIGNATURE" | awk -F': ' '/certificate SHA-256 digest:/{print $2; exit}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_APK_FINGERPRINT="faec30890e778a36ab03fd001d96c387ab6b087e47d7f304d087acb891d67367"
+          test "$ACTUAL_APK_FINGERPRINT" = "$EXPECTED_APK_FINGERPRINT"
           echo "APK signature matches the stable update certificate."
       - name: Upload signed release APK
         if: env.ANDROID_KEYSTORE_BASE64 != ''
