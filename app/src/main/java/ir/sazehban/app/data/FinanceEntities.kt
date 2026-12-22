@@ -310,6 +310,10 @@ interface FinanceDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertContractor(item: FinanceContractorEntity)
 
+    /** Idempotent import path for legacy contractor rows. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertContractorIfAbsent(item: FinanceContractorEntity): Long
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertContract(item: FinanceContractEntity)
 
