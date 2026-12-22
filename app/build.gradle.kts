@@ -5,18 +5,21 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// GitHub Actions assigns a monotonically increasing run number for every build.
+val ciVersionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.takeIf { it > 129 } ?: 130
+
 android {
     namespace = "ir.sazehban.app"
     compileSdk = 35
 
     defaultConfig {
         // شناسه برنامه را برای سازگاری با نصب‌های قبلی تغییر ندهید.
-        // نسخه انتشار 1.30.0 (versionCode: 130)؛ هر انتشار باید versionCode بزرگ‌تر داشته باشد.
-        // نسخه‌های 1.29.0 با کد 129 منتشر شده‌اند؛ این خروجی عمداً 130 است تا به‌روزرسانی نصب‌شده پذیرفته شود.
+        // نسخه نمایشی 1.30.0؛ کد نصب در CI از شماره یکتای اجرای workflow گرفته می‌شود.
+        // این کار تضمین می‌کند هر APK بعدی versionCode بزرگ‌تری از APK قبلی داشته باشد.
         applicationId = "ir.sazehban.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 130
+        versionCode = ciVersionCode
         versionName = "1.30.0"
     }
 
