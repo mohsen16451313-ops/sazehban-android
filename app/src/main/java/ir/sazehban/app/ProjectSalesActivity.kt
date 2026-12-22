@@ -145,7 +145,7 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                         val saleId = UUID.randomUUID().toString()
                         val sale = UnitSaleEntity(
                             id = saleId, organizationId = org, projectId = projectId, unitId = selectedUnitId,
-                            buyerName = buyerName, buyerNormalized = SazehbanFormat.normalizeSearchText(buyerName),
+                            buyerName = buyerName, buyerNormalized = buyerName.lowercase(Locale.ROOT),
                             buyerPhone = phone.trim().ifBlank { null }, contractNumber = number,
                             contractDate = contractEpoch, saleType = saleType, currency = "IRR",
                             totalAmountMinor = amount, downPaymentMinor = down,
