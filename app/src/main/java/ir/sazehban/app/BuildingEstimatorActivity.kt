@@ -51,7 +51,7 @@ class BuildingEstimatorActivity:ComponentActivity(){
         val selectedProject=intent.getStringExtra("project_name")?.takeIf{it.isNotBlank()}
             ?:getSharedPreferences("sazehban_data",android.content.Context.MODE_PRIVATE).getString("project_name","پروژه نمونه")
             ?: "پروژه نمونه"
-        setContent{MaterialTheme{CompositionLocalProvider(LocalSazehbanLanguage provides language,LocalLayoutDirection provides if(language.isRtl)LayoutDirection.Rtl else LayoutDirection.Ltr){BuildingEstimatorScreen(selectedProject)}}}
+        setContent { SazehbanTheme {CompositionLocalProvider(LocalSazehbanLanguage provides language,LocalLayoutDirection provides if(language.isRtl)LayoutDirection.Rtl else LayoutDirection.Ltr){BuildingEstimatorScreen(selectedProject)}}}
     }
 }
 
