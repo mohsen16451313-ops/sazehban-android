@@ -43,8 +43,7 @@ class PlanMeasurementActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val project = intent.getStringExtra("project_name").orEmpty().ifBlank { "پروژه نمونه" }
         val language = SazehbanLanguage.load(this)
-        setContent {
-            MaterialTheme {
+        setContent { SazehbanTheme {
                 CompositionLocalProvider(
                     LocalSazehbanLanguage provides language,
                     androidx.compose.ui.platform.LocalLayoutDirection provides
