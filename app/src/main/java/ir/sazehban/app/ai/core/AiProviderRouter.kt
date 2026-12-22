@@ -38,13 +38,13 @@ data class AiProviderDescriptor(
     val mode: AiExecutionMode,
     val capabilities: Set<AiCapability>,
     val enabled: Boolean = true,
-    val estimatedCostMicros: Long = 0L,
+    val estimatedCostMicros: Long? = null,
     val priority: Int = 0
 ) {
     init {
         require(id.isNotBlank()) { "شناسه ارائه‌دهنده خالی است." }
         require(displayName.isNotBlank()) { "نام ارائه‌دهنده خالی است." }
-        require(estimatedCostMicros >= 0L) { "هزینه تخمینی نمی‌تواند منفی باشد." }
+        require(estimatedCostMicros == null || estimatedCostMicros >= 0L) { "هزینه تخمینی نمی‌تواند منفی باشد." }
     }
 }
 
@@ -76,7 +76,7 @@ object AiProviderRouter {
                     request.humanApproved) &&
                 (!request.requiresHumanApproval || request.humanApproved) &&
                 (request.maxEstimatedCostMicros == null ||
-                    provider.estimatedCostMicros <= request.maxEstimatedCostMicros)
+                    (provider.estimatedCostMicros != null && provider.estimatedCostMicros <= request.maxEstimatedCostMicros))
         }
 
         if (eligible.isEmpty()) {
@@ -102,8 +102,8 @@ object AiProviderRouter {
                 }
                 if (request.maxEstimatedCostMicros != null && providers.any {
                         it.enabled && request.capability in it.capabilities &&
-                            it.estimatedCostMicros > request.maxEstimatedCostMicros
-                    }) add("هزینه تخمینی همه موتورهای سازگار از سقف تعیین‌شده بیشتر است.")
+                            it.estimatedCostMicros == null || it.estimatedCostMicros > request.maxEstimatedCostMicros
+                    }) add("هزینه تخمینی موتورهای سازگار از سقف بیشتر است یا برآورد معتبر هزینه برای کنترل سقف موجود نیست.")
             }.ifEmpty { listOf("هیچ ارائه‌دهنده‌ای با سیاست درخواست سازگار نیست.") }
             return AiRouteDecision.Rejected(reasons.distinct())
         }
@@ -112,7 +112,7 @@ object AiProviderRouter {
             compareBy<AiProviderDescriptor> { if (it.id == request.preferredProviderId) 0 else 1 }
                 .thenBy { if (it.mode == AiExecutionMode.ON_DEVICE) 0 else 1 }
                 .thenByDescending { it.priority }
-                .thenBy { it.estimatedCostMicros }
+                .thenBy { it.estimatedCostMicros ?: Long.MAX_VALUE }
                 .thenBy { it.id }
         ).first()
 
