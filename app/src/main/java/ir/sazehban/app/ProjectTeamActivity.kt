@@ -26,7 +26,7 @@ private fun teamOpsEmployeeId(teamId:String):Long {
 }
 
 /** Keep the team directory and the workshop employee/payroll register on one project-scoped identity. */
-private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,project:String,members:List<TeamMember>) {
+private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,project:String,members:List<TeamMember>):Boolean {
  val key=teamKey(project)
  val array=runCatching{JSONArray(prefs.getString("ops_employees_project_"+key.substringAfter("team_members_project_"),"[]")?:"[]")}.getOrElse{JSONArray()}
  val linkedIds=members.map{it.id}.toSet()
@@ -55,7 +55,7 @@ private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,
   val id=row.optString("teamMemberId")
   if(id.isNotBlank() && id !in linkedIds) row.put("active",false)
  }
- prefs.edit().putString("ops_employees_project_"+key.substringAfter("team_members_project_"),array.toString()).commit()
+ return prefs.edit().putString("ops_employees_project_"+key.substringAfter("team_members_project_"),array.toString()).commit()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,19 +63,22 @@ private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,
  val context=androidx.compose.ui.platform.LocalContext.current
  val prefs=remember{context.getSharedPreferences("sazehban_data",Context.MODE_PRIVATE)}
  val members=remember(project){mutableStateListOf<TeamMember>().apply{runCatching{val a=JSONArray(prefs.getString(teamKey(project),"[]")?:"[]");for(i in 0 until a.length()){val o=a.getJSONObject(i);val p=o.optJSONArray("permissions")?:JSONArray();add(TeamMember(o.optString("id"),o.optString("name"),o.optString("phone"),o.optString("department"),o.optString("role"),(0 until p.length()).map{p.optString(it)}.toSet(),o.optBoolean("testRecord"),o.optBoolean("active",true)))}}}}
- fun persist(){
+ fun persist():Boolean{
   val a=JSONArray()
   members.forEach{m->val p=JSONArray();m.permissions.forEach{p.put(it)};a.put(JSONObject().put("id",m.id).put("name",m.name).put("phone",m.phone).put("department",m.department).put("role",m.role).put("permissions",p).put("testRecord",m.testRecord).put("active",m.active))}
   val saved=prefs.edit().putString(teamKey(project),a.toString()).commit()
-  if(saved) syncTeamMembersToOperations(prefs,project,members.toList())
+  if(!saved){notice="ذخیره فهرست کارکنان ناموفق بود؛ فضای ذخیره‌سازی دستگاه را بررسی کنید.";return false}
+  val synced=syncTeamMembersToOperations(prefs,project,members.toList())
+  if(!synced){notice="فهرست کارکنان ذخیره شد، اما همگام‌سازی مرکز عملیات ناموفق بود؛ دوباره ذخیره کنید.";return false}
   val k="team_audit_"+teamKey(project);val log=JSONArray(prefs.getString(k,"[]")?:"[]");log.put(JSONObject().put("at",System.currentTimeMillis()).put("action","team_changed").put("count",members.size));while(log.length()>300)log.remove(0);prefs.edit().putString(k,log.toString()).apply()
+  return true
  }
  var name by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var department by remember{mutableStateOf("مدیریت پروژه")};var role by remember{mutableStateOf("کارمند")};var testRecord by remember{mutableStateOf(false)};var pendingDeleteId by remember{mutableStateOf<String?>(null)};var editingMemberId by remember{mutableStateOf<String?>(null)};var selectedPermissions by remember{mutableStateOf(setOf("مشاهده پروژه"))};var notice by remember{mutableStateOf("")};var confirmClean by remember{mutableStateOf(false)};var teamSearch by remember{mutableStateOf("")};var appliedTeamSearch by remember{mutableStateOf("")}
  val departments=listOf("مدیریت پروژه","دفتر فنی و مهندسی","حسابداری و مالی","خرید و تدارکات","انبار","کارگاه و اجرا","ایمنی و HSE","کنترل کیفیت","منابع انسانی")
  val roles=listOf("مدیر پروژه","معاون مدیر پروژه","حسابدار","مهندس ناظر","مهندس اجرا","مسئول خرید","انباردار","مسئول HSE","سرپرست کارگاه","استادکار","کارمند")
  val permissions=listOf("مشاهده پروژه","ثبت اطلاعات","ویرایش اطلاعات","ثبت هزینه","مشاهده مالی","تأیید هزینه","مدیریت خرید","مدیریت اسناد","گزارش‌گیری","مدیریت کارکنان","حذف اطلاعات")
- if(pendingDeleteId!=null)AlertDialog(onDismissRequest={pendingDeleteId=null},title={Text("حذف کارمند")},text={Text("این کارمند از فهرست همین پروژه حذف می‌شود. ادامه می‌دهید؟")},confirmButton={TextButton(onClick={val id=pendingDeleteId;members.removeAll{it.id==id};persist();notice="کارمند حذف شد.";pendingDeleteId=null}){Text("حذف")}},dismissButton={TextButton(onClick={pendingDeleteId=null}){Text("انصراف")}})
- if(confirmClean)AlertDialog(onDismissRequest={confirmClean=false},title={Text("حذف ثبت‌های آزمایشی")},text={Text("فقط کارکنانی حذف می‌شوند که هنگام ثبت، آزمایشی علامت‌گذاری شده‌اند.")},confirmButton={TextButton(onClick={members.removeAll{it.testRecord};persist();notice="ثبت‌های آزمایشی حذف شدند.";confirmClean=false}){Text("حذف آزمایشی‌ها")}},dismissButton={TextButton(onClick={confirmClean=false}){Text("انصراف")}})
+ if(pendingDeleteId!=null)AlertDialog(onDismissRequest={pendingDeleteId=null},title={Text("حذف کارمند")},text={Text("این کارمند از فهرست همین پروژه حذف می‌شود. ادامه می‌دهید؟")},confirmButton={TextButton(onClick={val id=pendingDeleteId;val before=members.toList();members.removeAll{it.id==id};if(persist())notice="کارمند حذف شد." else {members.clear();members.addAll(before)};pendingDeleteId=null}){Text("حذف")}},dismissButton={TextButton(onClick={pendingDeleteId=null}){Text("انصراف")}})
+ if(confirmClean)AlertDialog(onDismissRequest={confirmClean=false},title={Text("حذف ثبت‌های آزمایشی")},text={Text("فقط کارکنانی حذف می‌شوند که هنگام ثبت، آزمایشی علامت‌گذاری شده‌اند.")},confirmButton={TextButton(onClick={val before=members.toList();members.removeAll{it.testRecord};if(persist())notice="ثبت‌های آزمایشی حذف شدند." else {members.clear();members.addAll(before)};confirmClean=false}){Text("حذف آزمایشی‌ها")}},dismissButton={TextButton(onClick={confirmClean=false}){Text("انصراف")}})
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
   Text("مدیریت تیم پروژه",style=MaterialTheme.typography.headlineSmall)
   Text("پروژه: ${project.ifBlank{"انتخاب نشده"}}",style=MaterialTheme.typography.titleMedium)
@@ -96,9 +99,10 @@ private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,
     val existing=members.indexOfFirst{it.id==editingMemberId}
     val preserveActive=if(existing>=0) members[existing].active else true
     val item=TeamMember(editingMemberId?:java.util.UUID.randomUUID().toString(),name.trim(),phone.trim(),department,role,selectedPermissions,testRecord,preserveActive)
+    val before=members.toList()
     if(existing>=0) members[existing]=item else members.add(item)
-    persist();editingMemberId=null;name="";phone="";testRecord=false;selectedPermissions=setOf("مشاهده پروژه")
-    notice="اطلاعات کارمند در پروژه «$project» ذخیره شد."
+    if(persist()) { editingMemberId=null;name="";phone="";testRecord=false;selectedPermissions=setOf("مشاهده پروژه");notice="اطلاعات کارمند در پروژه «$project» ذخیره شد." }
+    else { members.clear();members.addAll(before) }
    }
   },modifier=Modifier.fillMaxWidth()){Text(if(editingMemberId==null)"افزودن کارمند" else "ذخیره ویرایش کارمند")}
   OutlinedButton(onClick={confirmClean=true},modifier=Modifier.fillMaxWidth()){Text("پاک‌سازی ثبت‌های آزمایشی (${members.count{it.testRecord}})")}
@@ -107,6 +111,6 @@ private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,
   OutlinedTextField(teamSearch,{teamSearch=it;appliedTeamSearch=""},label={Text("جست‌وجوی نام، سمت، واحد یا شماره تماس")},modifier=Modifier.fillMaxWidth(),singleLine=true)
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { Button(onClick={appliedTeamSearch=teamSearch.trim();notice="جست‌وجوی کارکنان تأیید و اجرا شد."},modifier=Modifier.weight(1f)){Text("تأیید جست‌وجو")};OutlinedButton(onClick={teamSearch="";appliedTeamSearch=""}){Text("پاک‌کردن")} }
   val visibleMembers=members.filter{appliedTeamSearch.isBlank()||SazehbanSearch.matchesAny(appliedTeamSearch,it.name,it.phone,it.department,it.role)}
-  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){visibleMembers.forEach{m->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text(m.name,style=MaterialTheme.typography.titleMedium);Text("${m.department} | ${m.role}");if(m.phone.isNotBlank())Text(m.phone);Text("دسترسی: ${m.permissions.joinToString("، ")}",style=MaterialTheme.typography.bodySmall);Text(if(m.testRecord)"آزمایشی" else "واقعی");Row{TextButton(onClick={val i=members.indexOfFirst{it.id==m.id};if(i>=0){members[i]=m.copy(active=!m.active);persist()}}){Text(if(m.active)"غیرفعال‌سازی" else "فعال‌سازی")};TextButton(onClick={editingMemberId=m.id;name=m.name;phone=m.phone;department=m.department;role=m.role;selectedPermissions=m.permissions;testRecord=m.testRecord;notice="اطلاعات برای ویرایش بارگذاری شد."}){Text("ویرایش")};TextButton(onClick={pendingDeleteId=m.id}){Text("حذف")}}}}}}
+  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){visibleMembers.forEach{m->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text(m.name,style=MaterialTheme.typography.titleMedium);Text("${m.department} | ${m.role}");if(m.phone.isNotBlank())Text(m.phone);Text("دسترسی: ${m.permissions.joinToString("، ")}",style=MaterialTheme.typography.bodySmall);Text(if(m.testRecord)"آزمایشی" else "واقعی");Row{TextButton(onClick={val i=members.indexOfFirst{it.id==m.id};if(i>=0){val before=members.toList();members[i]=m.copy(active=!m.active);if(!persist()){members.clear();members.addAll(before)}}}){Text(if(m.active)"غیرفعال‌سازی" else "فعال‌سازی")};TextButton(onClick={editingMemberId=m.id;name=m.name;phone=m.phone;department=m.department;role=m.role;selectedPermissions=m.permissions;testRecord=m.testRecord;notice="اطلاعات برای ویرایش بارگذاری شد."}){Text("ویرایش")};TextButton(onClick={pendingDeleteId=m.id}){Text("حذف")}}}}}}
  }
 }
