@@ -110,18 +110,17 @@ private fun ProjectWorkspaceScreen(projectName: String) {
         }
     }
 
-    MaterialTheme {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF31264D))) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("پرونده جامع پروژه", color = Color(0xFFE7DDFB), style = MaterialTheme.typography.titleMedium)
-                            Text(projectName, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            Text("تمام اطلاعات، عملیات و سوابق این پروژه از یک نقطه مدیریت می‌شود.", color = Color.White)
+                            Text("پرونده جامع پروژه", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.titleMedium)
+                            Text(projectName, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text("تمام اطلاعات، عملیات و سوابق این پروژه از یک نقطه مدیریت می‌شود.", color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                     }
                 }
@@ -173,9 +172,9 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                         }
                     }
                     items(d.units, key = { it.id }) { unit ->
-                        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("واحد ${unit.unitNumber}", fontWeight = FontWeight.Bold, color = Color(0xFF51427F))
+                                Text("واحد ${unit.unitNumber}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 Text("ساختمان ${unit.buildingNumber} | طبقه ${unit.floorNumber} | ${useTypeLabel(unit.useType)}")
                                 InfoLine("متراژ", area(unit.areaSqm))
                                 InfoLine("پارکینگ", unit.parkingNumber.orEmpty().ifBlank { "ثبت نشده" })
@@ -195,7 +194,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                             InfoLine("مانده قابل پرداخت", "${money.format(d.remainingTotal)} ریال")
                             InfoLine("تعداد قراردادهای مالی", d.contractCount.toString())
                             InfoLine("تعداد تراکنش‌های پرداخت", d.paymentCount.toString())
-                            Text("این خلاصه بر پایه رکوردهای دفتر مالی Room است؛ سوابق قدیمی ذخیره‌شده در بخش‌های محلی تا زمان همگام‌سازی در این جمع‌ها منظور نمی‌شوند.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF746E82))
+                            Text("این خلاصه بر پایه رکوردهای دفتر مالی Room است؛ سوابق قدیمی ذخیره‌شده در بخش‌های محلی تا زمان همگام‌سازی در این جمع‌ها منظور نمی‌شوند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -233,14 +232,13 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                 }
             }
         }
-    }
 }
 
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xFF123653))
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             content()
         }
     }
@@ -249,8 +247,8 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun InfoLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = Color(0xFF68788A), modifier = Modifier.weight(1f))
-        Text(value.ifBlank { "ثبت نشده" }, color = Color(0xFF29243A), modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(value.ifBlank { "ثبت نشده" }, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
     }
 }
 
