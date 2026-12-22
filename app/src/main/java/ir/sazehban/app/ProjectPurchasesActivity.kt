@@ -495,7 +495,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     }
                 }
             }
-            items(invoices.filter { it.vendorNameSnapshot.contains(query, true) || it.invoiceNumber.contains(query, true) || it.createdBy.contains(query, true) }) { inv ->
+            items(invoices.filter { SazehbanSearch.matchesAny(query, it.vendorNameSnapshot, it.invoiceNumber, it.createdBy, it.notes, it.paymentTerms) }) { inv ->
                 Card {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
                         Text(inv.vendorNameSnapshot, style = MaterialTheme.typography.titleMedium)
