@@ -434,11 +434,12 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     val due = if (dueDate.isBlank()) null else purchaseDate(dueDate)
                     val paid = purchaseMinor(initialPaid, currency)
                     val paidAt = if ((paid ?: 0L) > 0L) purchaseDate(paidDate) else null
-                    val installmentAmounts = installmentDrafts.map { purchaseMinor(it.amount, currency) }
-                    val installmentDates = installmentDrafts.map { purchaseDate(it.dueDate) }
+                    val effectiveInstallments = if (showPurchaseAdvanced) installmentDrafts else listOf(PurchaseInstallmentDraft(total.toString(), invoiceDate))
+                    val installmentAmounts = effectiveInstallments.map { purchaseMinor(it.amount, currency) }
+                    val installmentDates = effectiveInstallments.map { purchaseDate(it.dueDate) }
                     val installmentTotal = installmentAmounts.filterNotNull().sum()
                     if (employeeName.isBlank() || vendor.isBlank() || invoiceNo.isBlank() || lineDrafts.isEmpty() || parsedLines.any { it.first.description.isBlank() || it.second <= 0L || it.third <= 0L } || issue == null ||
-                        (dueDate.isNotBlank() && due == null) || installmentDrafts.isEmpty() || installmentAmounts.any { it == null || it <= 0L } || installmentDates.any { it == null } || installmentTotal != total ||
+                        (dueDate.isNotBlank() && due == null) || effectiveInstallments.isEmpty() || installmentAmounts.any { it == null || it <= 0L } || installmentDates.any { it == null } || installmentTotal != total ||
                         parsedDiscountMinor == null || parsedTaxMinor == null || discountMinor > subtotal + taxMinor || paid == null || paid > total || (paid > 0L && paidAt == null)
                     ) {
                         message = tr("فیلدهای ضروری، مبلغ یا تاریخ را بررسی کن.", "تحقق من الحقول المطلوبة والمبلغ والتاريخ.", "Check required fields, amount and dates.")
@@ -446,7 +447,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                         val now = System.currentTimeMillis()
                         val vendorId = UUID.randomUUID().toString()
                         val invoiceId = UUID.randomUUID().toString()
-                        val scheduleIds = installmentDrafts.map { UUID.randomUUID().toString() }
+                        val scheduleIds = effectiveInstallments.map { UUID.randomUUID().toString() }
                         val sectionId = if (section.isBlank()) null else purchaseProjectId(projectId + ":section:" + section.trim().lowercase())
                         scope.launch {
                             val saved = runCatching {
@@ -473,7 +474,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                                         PurchaseInvoiceLineEntity(UUID.randomUUID().toString(), PURCHASE_ORG, projectId, invoiceId, line.description.trim(), null, qty, line.unit.trim(), price, lineTotal, now)
                                     })
                                     var remainingInitialPaid = paid
-                                    val scheduleRows = installmentDrafts.mapIndexed { index, draft ->
+                                    val scheduleRows = effectiveInstallments.mapIndexed { index, draft ->
                                         val amount = installmentAmounts[index]!!
                                         val allocated = minOf(remainingInitialPaid, amount)
                                         remainingInitialPaid -= allocated
