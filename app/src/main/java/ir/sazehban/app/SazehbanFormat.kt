@@ -49,4 +49,51 @@ object SazehbanFormat {
   if(jdays<186){jm=1+jdays/31;jd=1+jdays%31}else{jm=7+(jdays-186)/30;jd=1+(jdays-186)%30}
   return "%04d/%02d/%02d".format(Locale.US,jy,jm,jd)
  }
+
+ /** Parse a Jalali date entered as yyyy/MM/dd (or yyyy-MM-dd) into epoch millis.
+  * Gregorian ISO dates (year >= 1600) remain accepted for legacy compatibility.
+  */
+ fun parseDateInputToEpochMillis(value: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long? {
+  val normalized = normalizeDigits(value).trim()
+  val match = Regex("^(\\\\d{4})[-/](\\\\d{1,2})[-/](\\\\d{1,2})$").matchEntire(normalized) ?: return null
+  val year = match.groupValues[1].toIntOrNull() ?: return null
+  val month = match.groupValues[2].toIntOrNull() ?: return null
+  val day = match.groupValues[3].toIntOrNull() ?: return null
+  val date = runCatching {
+   if (year in 979..1599) jalaliToGregorian(year, month, day)
+   else if (year >= 1600) LocalDate.of(year, month, day)
+   else return null
+  }.getOrNull() ?: return null
+  return date.atStartOfDay(zone).toInstant().toEpochMilli()
+ }
+
+ /** Convert a Jalali calendar date to Gregorian using the 33-year cycle,
+  * then round-trip through the canonical converter to reject invalid leap days.
+  */
+ fun jalaliToGregorian(year: Int, month: Int, day: Int): LocalDate {
+  require(year in 979..3177) { "سال شمسی خارج از محدوده پشتیبانی است." }
+  require(month in 1..12) { "ماه شمسی معتبر نیست." }
+  require(day >= 1) { "روز شمسی معتبر نیست." }
+  val jy = year - 979
+  var days = 365L * jy + (jy / 33) * 8L + ((jy % 33 + 3) / 4)
+  days += if (month <= 6) (month - 1) * 31L else 186L + (month - 7) * 30L
+  days += day - 1L
+  val gregorian = LocalDate.of(1600, 3, 21).plusDays(days)
+  val back = jalaliDate(gregorian.year, gregorian.monthValue, gregorian.dayOfMonth)
+  require(back == "%04d/%02d/%02d".format(Locale.US, year, month, day)) {
+   "تاریخ شمسی واقعی نیست یا روز پایانی سال کبیسه معتبر نیست."
+  }
+  return gregorian
+ }
+
+ fun formatEpochMillisJalali(epochMillis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+  val dateTime = java.time.Instant.ofEpochMilli(epochMillis).atZone(zone)
+  return jalaliDate(dateTime.year, dateTime.monthValue, dateTime.dayOfMonth)
+ }
+
+ fun formatEpochMillisJalaliDateTime(epochMillis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+  val dateTime = java.time.Instant.ofEpochMilli(epochMillis).atZone(zone)
+  return jalaliDateTime(dateTime.year, dateTime.monthValue, dateTime.dayOfMonth, dateTime.hour, dateTime.minute)
+ }
+
 }
