@@ -164,6 +164,41 @@ interface ProjectProfileDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertUnits(units: List<ProjectUnitEntity>)
 
+    @Query("""
+        UPDATE project_units
+        SET buildingNumber = :buildingNumber,
+            unitNumber = :unitNumber,
+            floorNumber = :floorNumber,
+            useType = :useType,
+            areaSqm = :areaSqm,
+            parkingNumber = :parkingNumber,
+            storageNumber = :storageNumber,
+            ownerId = :ownerId,
+            saleStatus = :saleStatus,
+            salePriceRial = :salePriceRial,
+            notes = :notes,
+            updatedAt = :updatedAt
+        WHERE id = :unitId AND organizationId = :organizationId
+          AND projectId = :projectId AND archived = 0
+    """)
+    suspend fun updateUnit(
+        organizationId: String,
+        projectId: String,
+        unitId: String,
+        buildingNumber: Int,
+        unitNumber: String,
+        floorNumber: Int,
+        useType: String,
+        areaSqm: Double,
+        parkingNumber: String?,
+        storageNumber: String?,
+        ownerId: String?,
+        saleStatus: String,
+        salePriceRial: Long,
+        notes: String,
+        updatedAt: Long
+    ): Int
+
     @Query("UPDATE project_units SET archived = 1, updatedAt = :updatedAt WHERE organizationId = :organizationId AND projectId = :projectId")
     suspend fun archiveUnits(organizationId: String, projectId: String, updatedAt: Long): Int
 }
