@@ -1,0 +1,319 @@
+package ir.sazehban.app
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
+
+class MediaStudioActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { SazehbanTheme { MediaStudioScreen() } }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun MediaStudioScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var audioUri by remember { mutableStateOf<Uri?>(null) }
+    var narration by remember { mutableStateOf("") }
+    var secondsPerImage by remember { mutableIntStateOf(5) }
+    var status by remember { mutableStateOf("استودیو آماده است. تصاویر و در صورت نیاز فایل صوتی را انتخاب کنید.") }
+    var exporting by remember { mutableStateOf(false) }
+    var progress by remember { mutableIntStateOf(0) }
+    var outputFile by remember { mutableStateOf<File?>(null) }
+    var ttsReady by remember { mutableStateOf(false) }
+    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+
+    DisposableEffect(context) {
+        val engine = TextToSpeech(context) { result ->
+            ttsReady = result == TextToSpeech.SUCCESS
+        }
+        ttsEngine = engine
+        onDispose {
+            engine.stop()
+            engine.shutdown()
+            ttsEngine = null
+        }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { selected ->
+        images = selected.take(40)
+        status = if (selected.size > 40) {
+            "حداکثر ۴۰ تصویر انتخاب شد؛ برای پایداری خروجی، تصاویر اضافه کنار گذاشته شدند."
+        } else {
+            "${images.size.coerceAtLeast(selected.size)} تصویر انتخاب شده است."
+        }
+        selected.forEach { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { selected ->
+        audioUri = selected
+        selected?.let { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+        status = if (selected == null) "انتخاب فایل صوتی لغو شد." else "فایل صوتی انتخاب شد."
+    }
+
+    fun createNarrationFile() {
+        val text = narration.trim()
+        if (text.isBlank()) {
+            status = "ابتدا متن گویندگی را وارد کنید."
+            return
+        }
+        val engine = ttsEngine
+        if (!ttsReady || engine == null) {
+            status = "موتور گفتار گوشی هنوز آماده نیست."
+            return
+        }
+        val directory = File(context.cacheDir, "media_exports").apply { mkdirs() }
+        val target = File(directory, "narration_${System.currentTimeMillis()}.wav")
+        val utteranceId = "sazehban-narration-${System.currentTimeMillis()}"
+        engine.setLanguage(Locale("fa", "IR"))
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) {
+                status = "در حال تولید فایل گویندگی با موتور گفتار دستگاه…"
+            }
+            override fun onDone(id: String?) {
+                if (id == utteranceId && target.exists() && target.length() > 1024L) {
+                    audioUri = Uri.fromFile(target)
+                    status = "فایل گویندگی ساخته شد و به‌عنوان صدای ویدئو انتخاب شد."
+                } else {
+                    status = "ساخت فایل گویندگی کامل نشد."
+                }
+            }
+            @Deprecated("Deprecated in Android")
+            override fun onError(id: String?) {
+                status = "موتور گفتار نتوانست فایل گویندگی را تولید کند."
+            }
+            override fun onError(id: String?, errorCode: Int) {
+                status = "خطای تولید گویندگی: کد $errorCode"
+            }
+        })
+        val result = engine.synthesizeToFile(text, Bundle(), target, utteranceId)
+        if (result != TextToSpeech.SUCCESS) status = "شروع تولید فایل گویندگی ناموفق بود."
+    }
+
+    fun exportVideo() {
+        if (exporting) return
+        if (images.isEmpty()) {
+            status = "برای ساخت ویدئو دست‌کم یک تصویر انتخاب کنید."
+            return
+        }
+        exporting = true
+        progress = 0
+        outputFile = null
+        status = "در حال آماده‌سازی تایم‌لاین و خروجی MP4 روی دستگاه…"
+        val imageItems = images.map { uri ->
+            val image = MediaItem.Builder()
+                .setUri(uri)
+                .setImageDurationMs(secondsPerImage * 1000L)
+                .build()
+            EditedMediaItem.Builder(image).setFrameRate(30).build()
+        }
+        val videoSequence = EditedMediaItemSequence.withVideoFrom(imageItems)
+        val sequences = mutableListOf(videoSequence)
+        audioUri?.let { selectedAudio ->
+            val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(selectedAudio))
+                .setRemoveVideo(true)
+                .build()
+            sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+                .addItem(audioItem)
+                .setIsLooping(true)
+                .build()
+        }
+        val composition = Composition.Builder(sequences).build()
+        val directory = File(context.cacheDir, "media_exports").apply { mkdirs() }
+        val target = File(directory, "sazehban_video_${System.currentTimeMillis()}.mp4")
+        val transformer = Transformer.Builder(context)
+            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    exporting = false
+                    progress = 100
+                    outputFile = target.takeIf { it.exists() && it.length() > 4096L }
+                    status = if (outputFile != null) {
+                        "خروجی MP4 با موفقیت ساخته شد؛ حجم فایل: ${target.length() / 1024L} کیلوبایت."
+                    } else {
+                        "فرایند پایان یافت اما فایل خروجی معتبر پیدا نشد."
+                    }
+                }
+                override fun onError(
+                    composition: Composition,
+                    exportResult: ExportResult,
+                    exportException: ExportException
+                ) {
+                    exporting = false
+                    status = "ساخت ویدئو ناموفق بود: ${exportException.message ?: "خطای موتور تدوین"}"
+                    target.delete()
+                }
+            })
+            .build()
+        try {
+            transformer.start(composition, target.absolutePath)
+            scope.launch {
+                val holder = ProgressHolder()
+                while (exporting) {
+                    val state = runCatching { transformer.getProgress(holder) }.getOrDefault(Transformer.PROGRESS_STATE_NOT_STARTED)
+                    if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                        progress = holder.progress.coerceIn(0, 99)
+                    }
+                    delay(500)
+                }
+            }
+        } catch (error: Exception) {
+            exporting = false
+            target.delete()
+            status = "شروع تدوین ناموفق بود: ${error.message ?: "خطای نامشخص"}"
+        }
+    }
+
+    fun shareOutput() {
+        val file = outputFile ?: return
+        if (!file.exists()) {
+            status = "فایل خروجی دیگر در دسترس نیست؛ دوباره خروجی بگیرید."
+            outputFile = null
+            return
+        }
+        val uri = FileProvider.getUriForFile(
+            context, "${context.packageName}.fileprovider", file
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری ویدئوی سازه‌بان"))
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("استودیوی رسانه سازه‌بان", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "تدوین داخلی و رایگان: تبدیل تصاویر به ویدئوی MP4، افزودن صدای انتخابی و ساخت گویندگی با موتور گفتار نصب‌شده روی گوشی. پردازش تدوین روی دستگاه انجام می‌شود.",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("۱. تصاویر و ترتیب نماها", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { imagePicker.launch(arrayOf("image/*")) }, enabled = !exporting) {
+                    Text("انتخاب تصاویر")
+                }
+                Text("تعداد تصاویر: ${images.size} از ۴۰")
+                Text("ترتیب خروجی مطابق ترتیب انتخاب فایل‌ها خواهد بود.", style = MaterialTheme.typography.bodySmall)
+                Text("مدت نمایش هر تصویر: ${secondsPerImage} ثانیه")
+                Slider(
+                    value = secondsPerImage.toFloat(),
+                    onValueChange = { secondsPerImage = it.toInt().coerceIn(2, 15) },
+                    valueRange = 2f..15f,
+                    steps = 12,
+                    enabled = !exporting
+                )
+            }
+        }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("۲. گویندگی و صدا", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = narration,
+                    onValueChange = { narration = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    label = { Text("متن گویندگی فارسی") },
+                    placeholder = { Text("متن روایت یا توضیح ویدئو را بنویسید…") }
+                )
+                Button(onClick = { createNarrationFile() }, enabled = !exporting && ttsReady && narration.isNotBlank()) {
+                    Text("تبدیل متن به فایل صوتی")
+                }
+                OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }, enabled = !exporting) {
+                    Text("انتخاب فایل صوتی یا موسیقی")
+                }
+                Text(
+                    if (audioUri == null) "صدای جداگانه انتخاب نشده است."
+                    else "یک فایل صوتی برای ترکیب با ویدئو انتخاب شده است.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    "پشتیبانی فارسی و کیفیت صدا به موتور TTS و بسته زبان نصب‌شده روی گوشی وابسته است. برای موسیقی، فقط از فایل‌هایی استفاده کنید که اجازه استفاده از آن‌ها را دارید.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("۳. رندر و خروجی", style = MaterialTheme.typography.titleMedium)
+                Button(
+                    onClick = { exportVideo() },
+                    enabled = !exporting && images.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (exporting) "در حال ساخت ویدئو…" else "ساخت ویدئوی MP4 روی گوشی") }
+                if (exporting) {
+                    LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                    Text("پیشرفت تقریبی: $progress٪")
+                }
+                Button(
+                    onClick = { shareOutput() },
+                    enabled = !exporting && outputFile != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("اشتراک‌گذاری فایل MP4") }
+                Text(status, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Text(
+            "محدودیت شفاف: این موتور، تدوین ویدئوی واقعی از تصاویر و صدا را به‌صورت داخلی انجام می‌دهد؛ تولید مولد ویدئو از متن یا تبدیل یک عکس به حرکت سینمایی، هنوز موتور جداگانه و سازگار با سخت‌افزار یا سرویس استنتاجی لازم دارد.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
