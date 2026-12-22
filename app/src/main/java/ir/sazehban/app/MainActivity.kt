@@ -541,7 +541,7 @@ private fun SazehbanApp() {
                     if (selectedTab == 0) {
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                MetricCard("پروژه فعال", "۱", "🏢", Teal, Modifier.weight(1f))
+                                MetricCard("پروژه‌های ثبت‌شده", formatter.format(projects.size), "🏢", Teal, Modifier.weight(1f))
                                 MetricCard("تعداد هزینه‌ها", formatter.format(expenses.size), "🧾", Color(0xFF2874D0), Modifier.weight(1f))
                             }
                         }
@@ -674,7 +674,7 @@ private fun SazehbanApp() {
                             }
                         }
                     }
-                    if (selectedTab != 1 && selectedTab != 3) {
+                    if (selectedTab == 2) {
                         item {
                             Card(
                                 shape = RoundedCornerShape(20.dp),
