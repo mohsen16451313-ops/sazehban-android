@@ -158,7 +158,12 @@ private fun OperationsCenter(context: Context, selectedProject: String) {
                 OutlinedTextField(pName,{pName=it},label={Text(tr("نام پروژه"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(pAddress,{pAddress=it},label={Text(tr("نشانی"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(pBudget,{pBudget=opsFormatInput(it)},label={Text(tr("بودجه به ریال"))},modifier=Modifier.fillMaxWidth())
-                Button(onClick={if(pName.isBlank())notice="نام پروژه را وارد کن." else{projects.add(OpsProject(System.currentTimeMillis(),pName.trim(),pAddress.trim(),opsMoney(pBudget)));saveProjects();pName="";pAddress="";pBudget="";notice="پروژه ذخیره شد."}},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پروژه"))}
+                Button(onClick={
+                    val parsedBudget=if(pBudget.isBlank()) 0L else opsMoneyOrNull(pBudget)
+                    if(pName.isBlank()) notice="نام پروژه را وارد کنید."
+                    else if(parsedBudget==null || parsedBudget<0L) notice="بودجه باید عدد معتبر و غیرمنفی باشد؛ ورودی نامعتبر به صفر تبدیل نمی‌شود."
+                    else{projects.add(OpsProject(System.currentTimeMillis(),pName.trim(),pAddress.trim(),parsedBudget));saveProjects();pName="";pAddress="";pBudget="";notice="پروژه ذخیره شد."}
+                },modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پروژه"))}
                 Text(tr("پروژه‌های ثبت‌شده: ")+projects.size,fontWeight=FontWeight.Bold)
                 filteredProjects.forEach{p->Card{Column(Modifier.fillMaxWidth().padding(12.dp)){Text(p.name,fontWeight=FontWeight.Bold);Text(p.address);Text(tr("بودجه: ")+opsFormat(p.budget)+" ریال");TextButton(onClick={projects.remove(p);saveProjects();notice="پروژه حذف شد."}){Text(tr("حذف"))}}}}
             }
