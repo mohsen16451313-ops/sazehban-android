@@ -26,6 +26,7 @@ on:
       - feature/document-center-conversion-v1
       - feature/ux-simplification-workflows-v1
 # Every capability commit on this branch is built before release review.
+# UX simplification changes are validated on their exact head commit.
 permissions:
   contents: read
 concurrency:
