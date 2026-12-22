@@ -22,7 +22,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ir.sazehban.app.ai.AiEndpointConfig
 import ir.sazehban.app.ai.AiSecretStore
-import ir.sazehban.app.ai.OpenAiCompatibleClient
+import ir.sazehban.app.ai.core.AiCapability
+import ir.sazehban.app.ai.core.AiDataClass
+import ir.sazehban.app.ai.core.AiProviderRuntime
+import ir.sazehban.app.ai.core.AiTaskRequest
+import ir.sazehban.app.ai.core.OpenAiCompatibleChatAdapter
 import ir.sazehban.app.ai.local.OnDeviceAiProfile
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -66,6 +70,8 @@ private fun AiAssistantScreen(projectName: String) {
     var status by remember { mutableStateOf(if (AiSecretStore.load(context) == null) "برای اتصال واقعی، آدرس سرویس، مدل و کلید API خود را وارد کنید." else "کلید رمزگذاری‌شده ذخیره شده است؛ آزمون اتصال را اجرا کنید.") }
     var busy by remember { mutableStateOf(false) }
     var includeProjectContext by remember { mutableStateOf(false) }
+    var remoteAiConsent by remember { mutableStateOf(false) }
+    var approveSensitiveContext by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
     val speechInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -112,6 +118,14 @@ private fun AiAssistantScreen(projectName: String) {
             status = "کلید API ذخیره نشده است."
             return
         }
+        if (!remoteAiConsent) {
+            status = "برای ارسال درخواست به سرویس بیرونی، رضایت صریح ارسال داده را فعال کنید."
+            return
+        }
+        if (includeProjectContext && !approveSensitiveContext) {
+            status = "خلاصه مالی پروژه داده حساس محسوب می‌شود؛ تأیید جداگانه ارسال آن لازم است."
+            return
+        }
         busy = true
         status = "در حال ارتباط با سرویس هوش مصنوعی…"
         val enrichedPrompt = if (includeProjectContext) {
@@ -120,8 +134,18 @@ private fun AiAssistantScreen(projectName: String) {
         } else text
         scope.launch {
             try {
-                answer = OpenAiCompatibleClient.ask(config, key, enrichedPrompt)
-                status = "پاسخ واقعی از سرویس دریافت شد."
+                val runtime = AiProviderRuntime(
+                    listOf(OpenAiCompatibleChatAdapter(config, key))
+                )
+                val request = AiTaskRequest(
+                    taskId = java.util.UUID.randomUUID().toString(),
+                    capability = AiCapability.CHAT,
+                    dataClass = if (includeProjectContext) AiDataClass.FINANCIAL else AiDataClass.PUBLIC,
+                    remoteDataConsent = remoteAiConsent,
+                    humanApproved = approveSensitiveContext
+                )
+                answer = runtime.execute(request, enrichedPrompt)
+                status = "پاسخ از موتور انتخاب‌شده توسط مسیریاب سیاست‌محور دریافت شد."
             } catch (e: Exception) {
                 status = e.message ?: "ارتباط ناموفق بود."
             } finally {
@@ -181,6 +205,16 @@ private fun AiAssistantScreen(projectName: String) {
                     Text("ارسال خلاصه اطلاعات پروژه به هوش مصنوعی")
                 }
                 Text("با فعال‌سازی، خلاصه هزینه‌ها، شمار کارکنان و تعداد قراردادهای همین پروژه به سرویس بیرونی ارسال می‌شود؛ شماره تماس و اطلاعات هویتی ارسال نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = remoteAiConsent, onCheckedChange = { remoteAiConsent = it })
+                    Text("رضایت دارم متن درخواست به سرویس هوش مصنوعی بیرونی ارسال شود.")
+                }
+                if (includeProjectContext) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = approveSensitiveContext, onCheckedChange = { approveSensitiveContext = it })
+                        Text("تأیید جداگانه ارسال خلاصه مالی و داخلی این پروژه")
+                    }
+                }
                 Button(enabled = !busy && prompt.isNotBlank(), onClick = { runRequest(prompt.trim()) }, modifier = Modifier.fillMaxWidth()) { Text("ارسال پرسش") }
                 if (answer.isNotBlank()) {
                     Text("پاسخ مدل", style = MaterialTheme.typography.titleSmall)
