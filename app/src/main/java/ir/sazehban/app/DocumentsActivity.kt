@@ -127,7 +127,7 @@ private fun sha256(file: File): String {
             digest.update(buffer, 0, count)
         }
     }
-    return digest.digest().joinToString("") { "%02x".format(it) }
+    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
 private fun recognizePersianArabic(context: Context, imageFile: File): String {
