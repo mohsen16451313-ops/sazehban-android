@@ -576,7 +576,7 @@ private fun SazehbanApp() {
                                                     expenses.clear()
                                                     try {
                                                         val data = JSONArray(scopedExpenses ?: "[]")
-                                                        for (i in 0 until data.length()) { val item = data.getJSONObject(i); expenses.add(Expense(item.optString("title"), item.optLong("amount"), item.optString("project"))) }
+                                                        for (i in 0 until data.length()) { val item = data.getJSONObject(i); expenses.add(Expense(item.optString("title"), item.optLong("amount"), item.optString("project"), item.optString("recordedBy"))) }
                                                     } catch (_: Exception) { }
                                                     contracts.clear()
                                                     try {
