@@ -35,7 +35,7 @@ class AiAssistantActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val project = intent.getStringExtra("project_name").orEmpty()
-        setContent { MaterialTheme { AiAssistantScreen(project) } }
+        setContent { SazehbanTheme { AiAssistantScreen(project) } }
     }
 }
 
