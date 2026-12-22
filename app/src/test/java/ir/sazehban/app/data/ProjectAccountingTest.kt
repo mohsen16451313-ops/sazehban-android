@@ -47,8 +47,14 @@ class ProjectAccountingTest {
     @Test fun rialMoneyAcceptsPersianDigitsAndThousandsSeparatorsWithoutChangingValue() {
         assertEquals(123000L, AccountingNumber.parseMoneyMinor("۱۲۳٬۰۰۰", AccountingCurrency.IRR))
         assertEquals(1000L, AccountingNumber.parseMoneyMinor("1,000", AccountingCurrency.IRR))
-        assertEquals(123000L, AccountingNumber.parseMoneyMinor("١،٢٣٤،٠٠٠", AccountingCurrency.IRR))
+        assertEquals(1_234_000L, AccountingNumber.parseMoneyMinor("١،٢٣٤،٠٠٠", AccountingCurrency.IRR))
         assertEquals(0L, AccountingNumber.parseMoneyMinor("۰", AccountingCurrency.IRR))
+    }
+
+    @Test fun moneyParserRejectsMalformedThousandsGroupsInsteadOfConcatenatingDigits() {
+        assertEquals(null, AccountingNumber.parseMoneyMinor("۱۲,۳۴", AccountingCurrency.IRR))
+        assertEquals(null, AccountingNumber.parseMoneyMinor("1,,234", AccountingCurrency.IRR))
+        assertEquals(null, AccountingNumber.parseQuantityMilli("12,34"))
     }
 
     @Test fun moneyParserRejectsLettersAndRialFractionsInsteadOfDroppingCharacters() {
