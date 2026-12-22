@@ -6,8 +6,8 @@ import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -76,7 +76,7 @@ private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,
  val permissions=listOf("مشاهده پروژه","ثبت اطلاعات","ویرایش اطلاعات","ثبت هزینه","مشاهده مالی","تأیید هزینه","مدیریت خرید","مدیریت اسناد","گزارش‌گیری","مدیریت کارکنان","حذف اطلاعات")
  if(pendingDeleteId!=null)AlertDialog(onDismissRequest={pendingDeleteId=null},title={Text("حذف کارمند")},text={Text("این کارمند از فهرست همین پروژه حذف می‌شود. ادامه می‌دهید؟")},confirmButton={TextButton(onClick={val id=pendingDeleteId;members.removeAll{it.id==id};persist();notice="کارمند حذف شد.";pendingDeleteId=null}){Text("حذف")}},dismissButton={TextButton(onClick={pendingDeleteId=null}){Text("انصراف")}})
  if(confirmClean)AlertDialog(onDismissRequest={confirmClean=false},title={Text("حذف ثبت‌های آزمایشی")},text={Text("فقط کارکنانی حذف می‌شوند که هنگام ثبت، آزمایشی علامت‌گذاری شده‌اند.")},confirmButton={TextButton(onClick={members.removeAll{it.testRecord};persist();notice="ثبت‌های آزمایشی حذف شدند.";confirmClean=false}){Text("حذف آزمایشی‌ها")}},dismissButton={TextButton(onClick={confirmClean=false}){Text("انصراف")}})
- Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
   Text("مدیریت تیم پروژه",style=MaterialTheme.typography.headlineSmall)
   Text("پروژه: ${project.ifBlank{"انتخاب نشده"}}",style=MaterialTheme.typography.titleMedium)
   Text("این فهرست محلی و مخصوص همین پروژه است. احراز هویت سازمانی و همگام‌سازی چنددستگاهی هنوز به سرور متصل نیست؛ بنابراین این گزینه‌ها فعلاً تنظیم دسترسی داخلی‌اند، نه امنیت حساب کاربری واقعی.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
@@ -107,6 +107,6 @@ private fun syncTeamMembersToOperations(prefs:android.content.SharedPreferences,
   OutlinedTextField(teamSearch,{teamSearch=it;appliedTeamSearch=""},label={Text("جست‌وجوی نام، سمت، واحد یا شماره تماس")},modifier=Modifier.fillMaxWidth(),singleLine=true)
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { Button(onClick={appliedTeamSearch=teamSearch.trim();notice="جست‌وجوی کارکنان تأیید و اجرا شد."},modifier=Modifier.weight(1f)){Text("تأیید جست‌وجو")};OutlinedButton(onClick={teamSearch="";appliedTeamSearch=""}){Text("پاک‌کردن")} }
   val visibleMembers=members.filter{appliedTeamSearch.isBlank()||SazehbanSearch.matchesAny(appliedTeamSearch,it.name,it.phone,it.department,it.role)}
-  LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){items(visibleMembers,key={it.id}){m->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text(m.name,style=MaterialTheme.typography.titleMedium);Text("${m.department} | ${m.role}");if(m.phone.isNotBlank())Text(m.phone);Text("دسترسی: ${m.permissions.joinToString("، ")}",style=MaterialTheme.typography.bodySmall);Text(if(m.testRecord)"آزمایشی" else "واقعی");Row{TextButton(onClick={val i=members.indexOfFirst{it.id==m.id};if(i>=0){members[i]=m.copy(active=!m.active);persist()}}){Text(if(m.active)"غیرفعال‌سازی" else "فعال‌سازی")};TextButton(onClick={editingMemberId=m.id;name=m.name;phone=m.phone;department=m.department;role=m.role;selectedPermissions=m.permissions;testRecord=m.testRecord;notice="اطلاعات برای ویرایش بارگذاری شد."}){Text("ویرایش")};TextButton(onClick={pendingDeleteId=m.id}){Text("حذف")}}}}}}
+  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){visibleMembers.forEach{m->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text(m.name,style=MaterialTheme.typography.titleMedium);Text("${m.department} | ${m.role}");if(m.phone.isNotBlank())Text(m.phone);Text("دسترسی: ${m.permissions.joinToString("، ")}",style=MaterialTheme.typography.bodySmall);Text(if(m.testRecord)"آزمایشی" else "واقعی");Row{TextButton(onClick={val i=members.indexOfFirst{it.id==m.id};if(i>=0){members[i]=m.copy(active=!m.active);persist()}}){Text(if(m.active)"غیرفعال‌سازی" else "فعال‌سازی")};TextButton(onClick={editingMemberId=m.id;name=m.name;phone=m.phone;department=m.department;role=m.role;selectedPermissions=m.permissions;testRecord=m.testRecord;notice="اطلاعات برای ویرایش بارگذاری شد."}){Text("ویرایش")};TextButton(onClick={pendingDeleteId=m.id}){Text("حذف")}}}}}}
  }
 }
