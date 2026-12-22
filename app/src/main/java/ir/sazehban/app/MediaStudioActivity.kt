@@ -268,21 +268,30 @@ private fun MediaStudioScreen(projectName: String) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("استودیوی رسانه سازه‌بان", style = MaterialTheme.typography.headlineSmall)
-        if (projectName.isNotBlank()) {
-            Text("پروژه فعال: $projectName", style = MaterialTheme.typography.titleSmall)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("استودیوی رسانه سازه‌بان", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                if (projectName.isNotBlank()) {
+                    Text("پروژه فعال: $projectName", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                Text(
+                    "با چند تصویر، یک فایل صوتی و متن گویندگی، ویدئوی MP4 بسازید؛ تدوین روی همین گوشی انجام می‌شود.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
         }
-        Text(
-            "تدوین داخلی و رایگان: تبدیل تصاویر به ویدئوی MP4، افزودن صدای انتخابی و ساخت گویندگی با موتور گفتار نصب‌شده روی گوشی. پردازش تدوین روی دستگاه انجام می‌شود.",
-            style = MaterialTheme.typography.bodyMedium
-        )
         Card {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("۱. تصاویر و ترتیب نماها", style = MaterialTheme.typography.titleMedium)
+                Text("گام اول · انتخاب تصاویر", style = MaterialTheme.typography.titleMedium)
                 Button(onClick = { imagePicker.launch(arrayOf("image/*")) }, enabled = !exporting) {
                     Text("انتخاب تصاویر")
                 }
-                Text("تعداد تصاویر: ${images.size} از ۴۰")
+                Text(if (images.isEmpty()) "هنوز تصویری انتخاب نشده است." else "${images.size} تصویر انتخاب شده است.")
                 Text("ترتیب خروجی مطابق ترتیب انتخاب فایل‌ها خواهد بود.", style = MaterialTheme.typography.bodySmall)
                 Text("مدت نمایش هر تصویر: ${secondsPerImage} ثانیه")
                 Slider(
@@ -296,7 +305,7 @@ private fun MediaStudioScreen(projectName: String) {
         }
         Card {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("۲. گویندگی و صدا", style = MaterialTheme.typography.titleMedium)
+                Text("گام دوم · صدا و گویندگی", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = narration,
                     onValueChange = { narration = it },
@@ -328,7 +337,7 @@ private fun MediaStudioScreen(projectName: String) {
         }
         Card {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("۳. رندر و خروجی", style = MaterialTheme.typography.titleMedium)
+                Text("گام سوم · ساخت و دریافت ویدئو", style = MaterialTheme.typography.titleMedium)
                 Button(
                     onClick = { exportVideo() },
                     enabled = !exporting && images.isNotEmpty(),
