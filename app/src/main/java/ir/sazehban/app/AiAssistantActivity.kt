@@ -137,6 +137,10 @@ private fun AiAssistantScreen(projectName: String) {
                 Text("درخواستت را بنویس یا با صدا بیان کن. مدیر مرکزی کار را بین کارمندان تخصصی تقسیم و خروجی را کنترل می‌کند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
+        OutlinedButton(
+            onClick = { context.startActivity(Intent(context, AiKnowledgeActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("مرکز دانش، دریافت اینترنتی و یادگیری مستمر") }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
