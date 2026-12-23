@@ -29,6 +29,7 @@ import ir.sazehban.app.ai.core.AiWorkflowEngine
 import ir.sazehban.app.ai.core.AiWorkflowTaskDefinition
 import ir.sazehban.app.ai.core.AiWorkflowDispatcher
 import ir.sazehban.app.ai.core.AiWorkflowDispatchResult
+import ir.sazehban.app.ai.core.AiWorkflowResumeWorker
 import ir.sazehban.app.data.AiResponseFeedbackEntity
 import ir.sazehban.app.data.AiChatHistoryRepository
 import ir.sazehban.app.data.AiChatHistoryScope
@@ -298,6 +299,10 @@ private fun AiAssistantScreen(projectName: String) {
                     )
                     val repository = AiWorkflowRepository(SazehbanDatabase.get(context.applicationContext))
                     repository.save(organizationId, historyProjectKey, AiWorkflowEngine.create(definition))
+                    AiWorkflowResumeWorker.enqueue(
+                        context.applicationContext, organizationId, historyProjectKey,
+                        activeProjectName, workflowId, includeProjectContext
+                    )
                     val readOnlyCapabilities = setOf(
                         AiAgentCapability.PROJECT_READ, AiAgentCapability.DOCUMENT_READ,
                         AiAgentCapability.FINANCE_READ, AiAgentCapability.PROCUREMENT_READ,
@@ -315,8 +320,11 @@ private fun AiAssistantScreen(projectName: String) {
                         timeoutMs = 120_000L
                     )
                     when (val dispatched = dispatcher.dispatchNext(organizationId, historyProjectKey, workflowId)) {
-                        is AiWorkflowDispatchResult.Completed -> adapter.lastResult
-                            ?: error("نتیجه موتور محلی پس از ثبت گردش‌کار در دسترس نیست.")
+                        is AiWorkflowDispatchResult.Completed -> {
+                            AiWorkflowResumeWorker.cancel(context.applicationContext, workflowId)
+                            adapter.lastResult
+                                ?: error("نتیجه موتور محلی پس از ثبت گردش‌کار در دسترس نیست.")
+                        }
                         is AiWorkflowDispatchResult.RetryScheduled -> error("اجرای موتور محلی نیازمند تلاش مجدد است.")
                         is AiWorkflowDispatchResult.Failed -> error(dispatched.reason)
                         AiWorkflowDispatchResult.WorkflowMissing -> error("گردش‌کار در حافظه پایدار پیدا نشد.")
