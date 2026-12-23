@@ -65,7 +65,7 @@ object AiWorkflowEngine {
 
     /** Throws for malformed graphs, unknown dependencies, or cycles. */
     fun validate(definition: AiWorkflowDefinition) {
-        require(definition.id.isNotBlank()) { "شناسه گردش‌کار خالی است." }
+        require(definition.id.isNotBlank() && definition.id.length <= 128) { "شناسه گردش‌کار خالی یا بیش از حد مجاز است." }
         require(definition.tasks.isNotEmpty() && definition.tasks.size <= 64) {
             "تعداد وظایف گردش‌کار باید بین ۱ تا ۶۴ باشد."
         }
@@ -77,8 +77,11 @@ object AiWorkflowEngine {
         }
         val known = ids.toSet()
         definition.tasks.forEach { task ->
-            require(task.agentId.isNotBlank() && task.objective.isNotBlank()) {
-                "عامل و هدف هر وظیفه باید مشخص باشند."
+            require(task.id.length <= 128 && task.agentId.isNotBlank() && task.agentId.length <= 128 &&
+                task.objective.isNotBlank() && task.objective.length <= 2_000 &&
+                task.dependencies.size <= 64
+            ) {
+                "شناسه، عامل، هدف یا تعداد وابستگی‌های وظیفه نامعتبر است."
             }
             require(task.attemptLimit in 1..5) { "محدودیت تلاش هر وظیفه باید بین ۱ تا ۵ باشد." }
             require(task.id !in task.dependencies) { "یک وظیفه نمی‌تواند وابسته به خودش باشد." }
@@ -105,12 +108,9 @@ object AiWorkflowEngine {
         require(visited == definition.tasks.size) { "وابستگی دوری در گردش‌کار شناسایی شد." }
     }
 
-    /** Returns eligible task IDs in stable definition order, within the parallelism budget. */
-    fun readyTaskIds(snapshot: AiWorkflowSnapshot): List<String> {
+    /** All dependency-ready tasks in stable definition order, before applying capacity. */
+    fun eligibleTaskIds(snapshot: AiWorkflowSnapshot): List<String> {
         if (snapshot.cancelRequested) return emptyList()
-        val running = snapshot.tasks.count { it.status == AiWorkflowTaskStatus.RUNNING }
-        val slots = (snapshot.maxParallelism - running).coerceAtLeast(0)
-        if (slots == 0) return emptyList()
         val successful = snapshot.tasks
             .filter { it.status == AiWorkflowTaskStatus.SUCCEEDED }
             .map { it.definition.id }
@@ -118,9 +118,15 @@ object AiWorkflowEngine {
         return snapshot.tasks.asSequence()
             .filter { it.status == AiWorkflowTaskStatus.PENDING }
             .filter { task -> task.definition.dependencies.all { it in successful } }
-            .take(slots)
             .map { it.definition.id }
             .toList()
+    }
+
+    /** Returns eligible task IDs within the configured parallelism budget. */
+    fun readyTaskIds(snapshot: AiWorkflowSnapshot): List<String> {
+        val slots = (snapshot.maxParallelism -
+            snapshot.tasks.count { it.status == AiWorkflowTaskStatus.RUNNING }).coerceAtLeast(0)
+        return eligibleTaskIds(snapshot).take(slots)
     }
 
     fun start(snapshot: AiWorkflowSnapshot, taskId: String): AiWorkflowSnapshot {
