@@ -112,6 +112,42 @@ class CreativeProjectDraftTest {
         }
     }
 
+    private fun storyBible() = CreativeStoryBible(
+        storyId = "project-1", version = 1, title = "دفتر داستان",
+        worldRules = emptyList(),
+        characters = listOf(CreativeCharacterProfile("hero", "قهرمان", "چهره ثابت")),
+        locations = listOf(CreativeLocationProfile("palace", "کاخ", "تالار سنگی")),
+        props = listOf(CreativePropProfile("seal", "مهر", "مهر سلطنتی"))
+    )
+
+    @Test
+    fun acceptsSceneContinuityWithKnownReferences() {
+        val scene = CreativeSceneContinuity(
+            sceneId = "scene-1", characterIds = listOf("hero"),
+            locationId = "palace", propIds = listOf("seal")
+        )
+        draft().copy(storyBible = storyBible(), sceneContinuity = listOf(scene)).validate()
+    }
+
+    @Test
+    fun rejectsSceneContinuityWithUnknownCharacterReference() {
+        val scene = CreativeSceneContinuity(
+            sceneId = "scene-1", characterIds = listOf("missing"),
+            locationId = "palace", propIds = emptyList()
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            draft().copy(storyBible = storyBible(), sceneContinuity = listOf(scene)).validate()
+        }
+    }
+
+    @Test
+    fun rejectsDuplicateSceneContinuityIds() {
+        val scene = CreativeSceneContinuity("scene-1", emptyList(), null, emptyList())
+        assertThrows(IllegalArgumentException::class.java) {
+            draft().copy(sceneContinuity = listOf(scene, scene)).validate()
+        }
+    }
+
     @Test
     fun rejectsOutOfRangeImageDuration() {
         assertThrows(IllegalArgumentException::class.java) {
