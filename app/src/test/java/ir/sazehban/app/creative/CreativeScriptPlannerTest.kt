@@ -38,7 +38,7 @@ class CreativeScriptPlannerTest {
         val plan = CreativeScriptPlanner.compile(
             CreativeScriptBrief(
                 title = "آزمایش",
-                script = "مقدمه داستان و معرفی جهان.\\n\\nصحنه ۱: آغاز\\nشخصیت وارد می‌شود."
+                script = "مقدمه داستان و معرفی جهان.\n\\nصحنه ۱: آغاز\\nشخصیت وارد می‌شود."
             )
         )
         assertEquals(2, plan.scenes.size)
