@@ -820,6 +820,28 @@ if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
                                     invoiceTotal = amountForEdit("totalMinor")
                                     invoiceReviewDraft = scanned
                                 }) { Text("بازبینی و ثبت پیش‌نویس") }
+                            } else if (scanned.documentType == "فیش بانکی") {
+                                Column(horizontalAlignment = Alignment.End) {
+                                    TextButton(onClick = {
+                                        val json = JSONObject(scanned.extractionJson)
+                                        fun value(key: String): String = json.optJSONObject(key)?.opt("value")
+                                            ?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty()
+                                        receiptVendor = value("vendorName")
+                                        receiptAmount = value("totalMinor")
+                                        receiptDate = value("issueDateText")
+                                        receiptDescription = "فیش بانکی: \${scanned.documentName}"
+                                        receiptReviewDraft = scanned
+                                    }) { Text("تطبیق و ثبت پیش‌نویس فیش") }
+                                    TextButton(onClick = {
+                                        val doc = documents.firstOrNull { it.id == scanned.documentId }
+                                        if (doc != null) {
+                                            reviewedText = doc.extractedText
+                                            reviewedName = doc.name
+                                            reviewedCategory = doc.category
+                                            reviewDocument = doc
+                                        } else notice = "فایل سند در فهرست پروژه پیدا نشد؛ اصل سند حذف نشده است."
+                                    }) { Text("مشاهده متن") }
+                                }
                             } else {
                                 TextButton(onClick = {
                                     val doc = documents.firstOrNull { it.id == scanned.documentId }
