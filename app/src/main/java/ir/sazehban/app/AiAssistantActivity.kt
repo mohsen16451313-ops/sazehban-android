@@ -569,8 +569,12 @@ private fun AiAssistantScreen(projectName: String) {
                             Text(if (installedModel != null) installedModel!!.descriptor.displayName + " · " + installedModel!!.descriptor.estimatedSizeLabel else "فایل یکی از دو مدل رسمی را از صفحه همان مدل دریافت و در این قسمت انتخاب کنید. وزن مدل داخل APK قرار نمی‌گیرد.", style = MaterialTheme.typography.bodySmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { modelFilePicker.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.weight(1f)) { Text(if (installedModel == null) "انتخاب فایل مدل" else "جایگزینی مدل") }
-                                TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(installedModel?.descriptor?.modelCardUrl ?: SazehbanLocalModelCatalog.models.first().modelCardUrl))) }) { Text("صفحه رسمی مدل") }
+                                TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(SazehbanLocalModelCatalog.models[0].modelCardUrl))) }) { Text("مدل سبک") }
                             }
+                            TextButton(
+                                onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(SazehbanLocalModelCatalog.models[1].modelCardUrl))) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("دریافت مدل قوی‌تر Qwen3 1.7B") }
                             Text("پیش از اجرا، فضای حافظه و RAM بررسی می‌شود؛ اگر مدل انتخابی برای گوشی سنگین باشد، اجرای آن متوقف و موتور محلی سبک فعال می‌ماند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
