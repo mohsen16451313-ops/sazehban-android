@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import org.json.JSONArray
 import org.json.JSONObject
+import ir.sazehban.app.ai.core.PersianExpenseVoiceParser
 import ir.sazehban.app.data.FinanceContractorEntity
 import ir.sazehban.app.data.FinanceContractEntity
 import ir.sazehban.app.data.FinancePaymentEntity
@@ -410,9 +411,9 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             "paynote" -> payNote = spoken
             "command" -> {
                 voiceCommandInput = spoken
-                val amount = parseVoiceAmountRial(spoken)
-                val vendor = Regex("(?:از|به)\\s+(?:(?:آقای|اقای|خانم)\\s*)?([^،,.]+?)(?:\\s+به\\s+مبلغ|\\s+مبلغ|$)").find(spoken)?.groupValues?.get(1)?.trim()
                 if (spoken.contains("پرداخت")) {
+                    val amount = parseVoiceAmountRial(spoken)
+                    val vendor = Regex("""(?:از|به)\s+(?:(?:آقای|اقای|خانم)\s*)?([^،,.]+?)(?:\s+به\s+مبلغ|\s+مبلغ|$)""").find(spoken)?.groupValues?.get(1)?.trim()
                     tab = 0
                     showPaymentForm = true
                     if (vendor != null) {
@@ -423,14 +424,22 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                     if (amount != null) payAmount = amount.toString()
                     notice = "پیش‌نویس اطلاعات پرداخت از گفتار آماده شد؛ پیش از ذخیره بازبینی کنید."
                 } else if (spoken.contains("خرید") || spoken.contains("هزینه")) {
+                    val draft = PersianExpenseVoiceParser.parse(spoken)
                     tab = 1
                     showExpenseForm = true
-                    expenseVendorName = vendor.orEmpty()
-                    val item = Regex("خرید\\s+(.+?)\\s+(?:از|به)\\s+").find(spoken)?.groupValues?.get(1)
-                    expenseTitle = item?.let { "خرید $it" } ?: spoken.take(100)
-                    expenseNote = "فرمان صوتی: $spoken"
-                    if (amount != null) { expenseAmount = amount.toString(); expensePaidAmount = "0"; showExpenseDetails = true; expensePaymentMethod = "UNSPECIFIED" }
-                    notice = "پیش‌نویس هزینه از گفتار آماده شد؛ فروشنده، مبلغ و شرایط را بازبینی و تکمیل کنید."
+                    expenseTitle = draft.description
+                    expenseVendorName = draft.vendor.orEmpty()
+                    expenseNote = draft.note
+                    if (draft.amountRial != null) {
+                        expenseAmount = draft.amountRial.toString()
+                        expensePaidAmount = "0"
+                        showExpenseDetails = true
+                        expensePaymentMethod = "UNSPECIFIED"
+                    }
+                    notice = buildString {
+                        append("پیش‌نویس هزینه از گفتار تفکیک شد؛ نام ثبت‌کننده و روش پرداخت را خودتان تکمیل کنید.")
+                        if (draft.warnings.isNotEmpty()) append(" " + draft.warnings.joinToString(" "))
+                    }
                 } else notice = "نوع عملیات مشخص نیست؛ از عبارت خرید، هزینه یا پرداخت استفاده کنید."
             }
         }
