@@ -3,6 +3,8 @@ package ir.sazehban.app
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
@@ -144,27 +146,30 @@ private fun MediaStudioScreen(projectName: String) {
         if (languageStatus == TextToSpeech.LANG_MISSING_DATA ||
             languageStatus == TextToSpeech.LANG_NOT_SUPPORTED
         ) {
-            status = "صدای فارسی روی موتور گفتار دستگاه نصب یا پشتیبانی نمی‌شود."
+            status = "صدای فارسی روی موتور گفتار دستگاه نصب یا پشتیبانی نمی‌شود. از دکمه نصب بسته صدا استفاده کنید یا موتور گفتار دیگری در تنظیمات گوشی انتخاب کنید."
             return
         }
+        val mainHandler = Handler(Looper.getMainLooper())
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {
-                status = "در حال تولید فایل گویندگی با موتور گفتار دستگاه…"
+                mainHandler.post { status = "در حال تبدیل متن فارسی به فایل صوتی…" }
             }
             override fun onDone(id: String?) {
-                if (id == utteranceId && target.exists() && target.length() > 1024L) {
-                    audioUri = Uri.fromFile(target)
-                    status = "فایل گویندگی ساخته شد و به‌عنوان صدای ویدئو انتخاب شد."
-                } else {
-                    status = "ساخت فایل گویندگی کامل نشد."
+                mainHandler.post {
+                    if (id == utteranceId && target.exists() && target.length() > 1024L) {
+                        audioUri = Uri.fromFile(target)
+                        status = "گویندگی فارسی ساخته شد و به صدای ویدئو افزوده شد."
+                    } else {
+                        status = "موتور گفتار پایان را اعلام کرد، اما فایل صوتی معتبر تولید نشد."
+                    }
                 }
             }
             @Deprecated("Deprecated in Android")
             override fun onError(id: String?) {
-                status = "موتور گفتار نتوانست فایل گویندگی را تولید کند."
+                mainHandler.post { status = "موتور گفتار نتوانست فایل گویندگی را تولید کند." }
             }
             override fun onError(id: String?, errorCode: Int) {
-                status = "خطای تولید گویندگی: کد $errorCode"
+                mainHandler.post { status = "خطای تولید گویندگی: کد " + errorCode }
             }
         })
         val result = engine.synthesizeToFile(text, Bundle(), target, utteranceId)
@@ -315,7 +320,19 @@ private fun MediaStudioScreen(projectName: String) {
                     placeholder = { Text("متن روایت یا توضیح ویدئو را بنویسید…") }
                 )
                 Button(onClick = { createNarrationFile() }, enabled = !exporting && ttsReady && narration.isNotBlank()) {
-                    Text("تبدیل متن به فایل صوتی")
+                    Text("تبدیل متن به فایل صوتی فارسی")
+                }
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
+                        }.onFailure {
+                            status = "صفحه نصب بسته گفتار باز نشد؛ موتور گفتار را از تنظیمات گوشی بررسی کنید."
+                        }
+                    },
+                    enabled = !exporting
+                ) {
+                    Text("بررسی و نصب بسته صدای فارسی")
                 }
                 OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }, enabled = !exporting) {
                     Text("انتخاب فایل صوتی یا موسیقی")
