@@ -54,6 +54,48 @@ class CreativeProjectDraftTest {
     }
 
     @Test
+    fun acceptsStoryBibleBoundToTheSameProject() {
+        val bible = CreativeStoryBible(
+            storyId = "project-1",
+            version = 1,
+            title = "دفتر داستان",
+            worldRules = listOf("ثبات ویژگی‌های شخصیت"),
+            characters = listOf(
+                CreativeCharacterProfile(
+                    id = "hero",
+                    displayName = "قهرمان",
+                    canonicalAppearance = "لباس تاریخی آبی",
+                    defaultWardrobe = "لباس تاریخی آبی",
+                    lockedTraits = setOf("wardrobe")
+                )
+            ),
+            locations = listOf(
+                CreativeLocationProfile("palace", "کاخ", "تالار سنگی")
+            ),
+            props = listOf(
+                CreativePropProfile("seal", "مهر", "مهر سلطنتی")
+            )
+        )
+        draft().copy(storyBible = bible).validate()
+    }
+
+    @Test
+    fun rejectsStoryBibleFromAnotherProject() {
+        val bible = CreativeStoryBible(
+            storyId = "another-project",
+            version = 1,
+            title = "دفتر داستان",
+            worldRules = emptyList(),
+            characters = emptyList(),
+            locations = emptyList(),
+            props = emptyList()
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            draft().copy(storyBible = bible).validate()
+        }
+    }
+
+    @Test
     fun rejectsOutOfRangeImageDuration() {
         assertThrows(IllegalArgumentException::class.java) {
             draft(secondsPerImage = 1).validate()
