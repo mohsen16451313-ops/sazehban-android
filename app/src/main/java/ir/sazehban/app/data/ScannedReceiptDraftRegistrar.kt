@@ -1,5 +1,7 @@
 package ir.sazehban.app.data
 
+import ir.sazehban.app.SazehbanFormat
+
 import java.util.Locale
 import java.util.UUID
 
@@ -24,7 +26,7 @@ object ScannedReceiptDraftRegistrar {
         reviewedBy: String,
         contractId: String? = null
     ): ScannedReceiptRegistration {
-        require(scanned.documentType.contains("فیش") || scanned.documentType.contains("رسید")) {
+        require(scanned.documentType == "فیش بانکی") {
             "این سند به‌عنوان فیش یا رسید شناسایی نشده است."
         }
         require(contractorName.isNotBlank()) { "نام فروشنده یا دریافت‌کننده وجه الزامی است." }
