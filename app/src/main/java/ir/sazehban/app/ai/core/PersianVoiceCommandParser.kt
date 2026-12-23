@@ -70,6 +70,7 @@ object PersianVoiceCommandParser {
         val missing = mutableListOf<String>()
         if (intent in setOf(Intent.CREATE_EXPENSE_DRAFT, Intent.CREATE_PAYMENT_DRAFT) && amount == null) missing += "مبلغ دقیق"
         if (intent in setOf(Intent.CREATE_EXPENSE_DRAFT, Intent.CREATE_PAYMENT_DRAFT) && currency == null) missing += "واحد پول (ریال/تومان/ارز)"
+        if (intent == Intent.CREATE_PAYMENT_DRAFT && counterparty == null) missing += "طرف حساب یا پیمانکار"
         if (intent == Intent.REGISTER_BANK_RECEIPT_DRAFT && amount == null) missing += "مبلغ فیش"
         if (intent == Intent.REGISTER_BANK_RECEIPT_DRAFT && counterparty == null) missing += "نام طرف حساب"
         val warnings = mutableListOf<String>()
