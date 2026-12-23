@@ -269,6 +269,12 @@ interface FinanceDao {
     @Query("SELECT * FROM finance_contractor_receipts WHERE id = :id AND organizationId = :org AND projectId = :project LIMIT 1")
     suspend fun receiptById(org: String, project: String, id: String): FinanceContractorReceiptEntity?
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertReceiptIfAbsent(item: FinanceContractorReceiptEntity): Long
+
+    @Query("SELECT * FROM finance_contractor_receipts WHERE id = :id AND organizationId = :org AND projectId = :project LIMIT 1")
+    suspend fun receiptByIdempotencyKey(org: String, project: String, id: String): FinanceContractorReceiptEntity?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertBankAccount(item: FinanceContractorBankAccountEntity)
 
