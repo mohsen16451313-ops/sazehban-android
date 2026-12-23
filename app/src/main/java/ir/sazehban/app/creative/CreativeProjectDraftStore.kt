@@ -1,7 +1,6 @@
 package ir.sazehban.app.creative
 
 import android.content.Context
-import android.net.Uri
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -9,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.URI
 import java.security.MessageDigest
 
 /**
@@ -36,16 +36,16 @@ data class CreativeProjectDraft(
         require(scenario.length <= 100_000 && narration.length <= 100_000) { "متن پروژه بیش از حد طولانی است." }
         require(imageUris.size <= 40 && imageUris.all { raw ->
             raw.isNotBlank() && raw.length <= 2_048 &&
-                runCatching { Uri.parse(raw).scheme == "content" }.getOrDefault(false)
+                runCatching { URI(raw).scheme.equals("content", ignoreCase = true) }.getOrDefault(false)
         }) {
             "فهرست تصاویر پروژه نامعتبر است؛ نشانی هر تصویر باید یک مجوز محتوایی معتبر باشد."
         }
         require(audioUri == null || (
             audioUri.length <= 2_048 && runCatching {
-                val parsed = Uri.parse(audioUri)
-                when (parsed.scheme) {
-                    "content" -> true
-                    "file" -> {
+                val parsed = URI(audioUri)
+                when {
+                    parsed.scheme.equals("content", ignoreCase = true) -> true
+                    parsed.scheme.equals("file", ignoreCase = true) -> {
                         val allowedRoot = localAudioDirectory?.canonicalFile
                         val candidate = File(parsed.path ?: "").canonicalFile
                         allowedRoot != null &&
