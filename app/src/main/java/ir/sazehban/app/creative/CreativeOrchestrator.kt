@@ -250,7 +250,9 @@ class CreativeOrchestrator(
                     halfOpenProbes.remove(task.engineId)
                     val count = consecutiveFailures.getOrDefault(task.engineId, 0) + 1
                     consecutiveFailures[task.engineId] = count
-                    if (count >= maxConsecutiveEngineFailures) openCircuitsUntil[task.engineId] =\n                        System.currentTimeMillis() + circuitCooldownMs
+                    if (count >= maxConsecutiveEngineFailures) {
+                        openCircuitsUntil[task.engineId] = System.currentTimeMillis() + circuitCooldownMs
+                    }
                     val message = cause.message?.take(500) ?: cause.javaClass.simpleName
                     failures += CreativeTaskFailure(task.taskId, message, task.maxAttempts)
                     checkpoint.markFailed(projectId, task.taskId, message, true)
