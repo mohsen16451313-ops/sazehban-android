@@ -160,33 +160,41 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
         ActivityResultContracts.OpenMultipleDocuments()
     ) { selected ->
         val accepted = selected.take(40)
-        images = accepted
-        status = if (selected.size > 40) {
-            "حداکثر ۴۰ تصویر انتخاب شد؛ برای پایداری خروجی، تصاویر اضافه کنار گذاشته شدند."
-        } else {
-            "${accepted.size} تصویر انتخاب شده است."
-        }
-        selected.forEach { uri ->
+        val persistable = accepted.filter { uri ->
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            }
+                true
+            }.getOrDefault(false)
+        }
+        images = persistable
+        status = when {
+            selected.isEmpty() -> "انتخاب تصویر لغو شد."
+            persistable.size < accepted.size ->
+                "${persistable.size} تصویر با مجوز ماندگار پذیرفته شد؛ ${accepted.size - persistable.size} مورد به دلیل نداشتن مجوز پایدار کنار گذاشته شد."
+            selected.size > 40 ->
+                "حداکثر ۴۰ تصویر انتخاب شد؛ تصاویر اضافه کنار گذاشته شدند."
+            else -> "${persistable.size} تصویر با مجوز ماندگار انتخاب شد."
         }
     }
 
     val audioPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { selected ->
-        audioUri = selected
-        selected?.let { uri ->
+        audioUri = selected?.takeIf { uri ->
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            }
+                true
+            }.getOrDefault(false)
         }
-        status = if (selected == null) "انتخاب فایل صوتی لغو شد." else "فایل صوتی انتخاب شد."
+        status = when {
+            selected == null -> "انتخاب فایل صوتی لغو شد."
+            audioUri == null -> "مجوز ماندگار فایل صوتی دریافت نشد؛ فایل انتخاب‌شده برای بازیابی بعدی ذخیره نمی‌شود."
+            else -> "فایل صوتی با مجوز ماندگار انتخاب شد."
+        }
     }
 
     val saveVideoLauncher = rememberLauncherForActivityResult(
