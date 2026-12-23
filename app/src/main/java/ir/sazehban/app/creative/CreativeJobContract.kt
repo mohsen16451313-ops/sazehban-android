@@ -116,14 +116,11 @@ data class CreativeJobRequest(
             "شناسه دارایی ورودی تکراری است."
         }
         require(continuityAssetIds.all { id -> id.isNotBlank() })
-        if (privacyMode == CreativePrivacyMode.PRIVATE_ONLY) {
-            require(!userApprovedServerProcessing) {
-                "پروژه Private-only نباید برای پردازش سروری تأیید شده باشد."
-            }
-        } else {
-            require(userApprovedServerProcessing) {
-                "ارسال به سرور بدون تأیید روشن کاربر مجاز نیست."
-            }
+        require(privacyMode != CreativePrivacyMode.PRIVATE_ONLY) {
+            "پروژه Private-only فقط باید روی دستگاه پردازش شود و نباید job سروری بسازد."
+        }
+        require(userApprovedServerProcessing) {
+            "ارسال به سرور بدون تأیید روشن کاربر مجاز نیست."
         }
         when (workflow) {
             CreativeWorkflow.SCRIPT_TO_STORYBOARD,
@@ -172,7 +169,9 @@ data class CreativeJobSnapshot(
         require(jobId.isNotBlank() && projectId.isNotBlank())
         require(stage.isNotBlank() && eventsCursor.isNotBlank())
         progress.validate()
-        require(state == CreativeJobState.FAILED_RETRYABLE || errorCode == null || errorCode.isNotBlank())
+        if (state == CreativeJobState.FAILED_RETRYABLE || state == CreativeJobState.FAILED_FINAL) {
+            require(!errorCode.isNullOrBlank()) { "برای وضعیت خطا، کد خطای قابل ردیابی لازم است." }
+        }
     }
 }
 
