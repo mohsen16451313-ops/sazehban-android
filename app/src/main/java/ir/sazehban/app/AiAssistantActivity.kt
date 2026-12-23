@@ -409,6 +409,7 @@ private fun AiAssistantScreen(projectName: String) {
                                     PersianVoiceCommandParser.Intent.CREATE_EXPENSE_DRAFT -> "نوع درخواست: پیش‌نویس هزینه"
                                     PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT -> "نوع درخواست: پیش‌نویس پرداخت"
                                     PersianVoiceCommandParser.Intent.REGISTER_BANK_RECEIPT_DRAFT -> "نوع درخواست: پیش‌نویس فیش بانکی"
+                                    PersianVoiceCommandParser.Intent.REGISTER_PURCHASE_INVOICE_DRAFT -> "نوع درخواست: ثبت پیش‌نویس فاکتور خرید"
                                     PersianVoiceCommandParser.Intent.FIND_RECORDS -> "نوع درخواست: جست‌وجوی سوابق"
                                     PersianVoiceCommandParser.Intent.CREATE_REPORT -> "نوع درخواست: تهیه گزارش"
                                     PersianVoiceCommandParser.Intent.UNKNOWN -> "نوع درخواست: نامشخص"
@@ -429,6 +430,30 @@ private fun AiAssistantScreen(projectName: String) {
                                 "این فقط پیش‌نمایش تشخیص گفتار است؛ هنوز سندی ثبت یا پرداختی انجام نشده است.",
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            if (parsedVoiceCommand.intent in setOf(
+                                    PersianVoiceCommandParser.Intent.REGISTER_BANK_RECEIPT_DRAFT,
+                                    PersianVoiceCommandParser.Intent.REGISTER_PURCHASE_INVOICE_DRAFT
+                                )) {
+                                val activeProjectName = projectName.takeIf { it.isNotBlank() }
+                                    ?: context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
+                                        .getString("project_name", "").orEmpty()
+                                Button(
+                                    enabled = activeProjectName.isNotBlank(),
+                                    onClick = {
+                                        context.startActivity(
+                                            Intent(context, DocumentsActivity::class.java)
+                                                .putExtra("project_name", activeProjectName)
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (parsedVoiceCommand.intent == PersianVoiceCommandParser.Intent.REGISTER_BANK_RECEIPT_DRAFT)
+                                        "بازکردن اسناد برای اسکن و تطبیق فیش"
+                                    else "بازکردن اسناد برای اسکن و ثبت فاکتور خرید")
+                                }
+                                if (activeProjectName.isBlank()) Text("ابتدا پروژه فعال را انتخاب کنید.",
+                                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            }
                             if (parsedVoiceCommand.intent in setOf(
                                     PersianVoiceCommandParser.Intent.CREATE_EXPENSE_DRAFT,
                                     PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT
