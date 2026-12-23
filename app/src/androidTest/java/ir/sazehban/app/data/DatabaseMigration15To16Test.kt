@@ -56,7 +56,10 @@ class DatabaseMigration15To16Test {
         }
 
         val migratedDatabase = Room.databaseBuilder(context, SazehbanDatabase::class.java, databaseName)
-            .addMigrations(SazehbanDatabase.MIGRATION_15_16)
+            .addMigrations(
+                SazehbanDatabase.MIGRATION_15_16,
+                SazehbanDatabase.MIGRATION_16_17
+            )
             .build()
 
         try {
