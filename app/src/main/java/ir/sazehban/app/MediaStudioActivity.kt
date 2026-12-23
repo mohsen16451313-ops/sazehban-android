@@ -39,12 +39,45 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
+import ir.sazehban.app.creative.*
 
 class MediaStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val projectName = intent.getStringExtra("project_name").orEmpty()
         setContent { SazehbanTheme { MediaStudioScreen(projectName) } }
+    }
+}
+
+fun validateMp4Output(file: File, audioRequired: Boolean): Pair<Boolean, String> {
+    if (!file.exists() || file.length() <= 4096L) return false to "فایل وجود ندارد یا اندازه آن غیرعادی است"
+    val extractor = MediaExtractor()
+    return try {
+        extractor.setDataSource(file.absolutePath)
+        var videoFound = false
+        var audioFound = false
+        var videoDurationUs = 0L
+        for (index in 0 until extractor.trackCount) {
+            val format = extractor.getTrackFormat(index)
+            val mime = format.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+            if (mime.startsWith("video/")) {
+                videoFound = true
+                if (format.containsKey(android.media.MediaFormat.KEY_DURATION)) {
+                    videoDurationUs = maxOf(videoDurationUs, format.getLong(android.media.MediaFormat.KEY_DURATION))
+                }
+            }
+            if (mime.startsWith("audio/")) audioFound = true
+        }
+        when {
+            !videoFound -> false to "ترک ویدئو در فایل MP4 پیدا نشد"
+            videoDurationUs <= 0L -> false to "مدت ترک ویدئو قابل تشخیص نیست"
+            audioRequired && !audioFound -> false to "صدای درخواستی در فایل نهایی وجود ندارد"
+            else -> true to "ترک ویدئو${if (audioFound) " و صوت" else ""} و مدت فایل تأیید شد"
+        }
+    } catch (error: Exception) {
+        false to "خواندن ساختار MP4 ناموفق بود: ${error.message ?: "خطای رسانه"}"
+    } finally {
+        extractor.release()
     }
 }
 
@@ -273,38 +306,6 @@ private fun MediaStudioScreen(projectName: String) {
         }
     }
 
-
-    fun validateMp4Output(file: File, audioRequired: Boolean): Pair<Boolean, String> {
-        if (!file.exists() || file.length() <= 4096L) return false to "فایل وجود ندارد یا اندازه آن غیرعادی است"
-        val extractor = MediaExtractor()
-        return try {
-            extractor.setDataSource(file.absolutePath)
-            var videoFound = false
-            var audioFound = false
-            var videoDurationUs = 0L
-            for (index in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(index)
-                val mime = format.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
-                if (mime.startsWith("video/")) {
-                    videoFound = true
-                    if (format.containsKey(android.media.MediaFormat.KEY_DURATION)) {
-                        videoDurationUs = maxOf(videoDurationUs, format.getLong(android.media.MediaFormat.KEY_DURATION))
-                    }
-                }
-                if (mime.startsWith("audio/")) audioFound = true
-            }
-            when {
-                !videoFound -> false to "ترک ویدئو در فایل MP4 پیدا نشد"
-                videoDurationUs <= 0L -> false to "مدت ترک ویدئو قابل تشخیص نیست"
-                audioRequired && !audioFound -> false to "صدای درخواستی در فایل نهایی وجود ندارد"
-                else -> true to "ترک ویدئو${if (audioFound) " و صوت" else ""} و مدت فایل تأیید شد"
-            }
-        } catch (error: Exception) {
-            false to "خواندن ساختار MP4 ناموفق بود: ${error.message ?: "خطای رسانه"}"
-        } finally {
-            extractor.release()
-        }
-    }
 
     fun compileScenario() {
         val text = scenario.trim()
