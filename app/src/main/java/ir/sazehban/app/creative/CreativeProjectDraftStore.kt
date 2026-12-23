@@ -124,7 +124,7 @@ class CreativeProjectDraftStore(private val context: Context) {
     }.toString()
 
     private fun decode(encoded: String): CreativeProjectDraft {
-        require(encoded.length <= MAX_DRAFT_BYTES) { "حجم پیش‌نویس ذخیره‌شده غیرمجاز است." }
+        require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_DRAFT_BYTES) { "حجم پیش‌نویس ذخیره‌شده غیرمجاز است." }
         val json = JSONObject(encoded)
         val storedSchema = json.optInt("schemaVersion", -1)
         require(storedSchema in 1..SCHEMA_VERSION) {
