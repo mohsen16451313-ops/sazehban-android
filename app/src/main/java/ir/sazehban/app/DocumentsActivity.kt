@@ -456,7 +456,9 @@ private fun ProjectDocumentsScreen(project: String) {
 
     // Existing scans from older app versions are also queued once on opening this project.
     LaunchedEffect(project) {
-        pendingScannedDrafts = SazehbanDatabase.get(context).scannedDocumentDrafts().pendingReview(\n            "local-default-organization", accountingProjectKeyForDocuments(project)\n        )
+        pendingScannedDrafts = SazehbanDatabase.get(context).scannedDocumentDrafts().pendingReview(
+            "local-default-organization", accountingProjectKeyForDocuments(project)
+        )
         val pending = documents.filter {
             it.extractedText.isBlank() && it.storedPath.isNotBlank() &&
                 (it.mimeType == "application/pdf" || it.mimeType.startsWith("image/"))
