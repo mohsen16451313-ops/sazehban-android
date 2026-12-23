@@ -366,6 +366,8 @@ interface AiKnowledgeDao {
     suspend fun enabledSources(): List<AiResearchSourceEntity>
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addSource(source: AiResearchSourceEntity)
+    @Query("UPDATE ai_research_sources SET enabled = 0, updatedAt = :now WHERE id = :sourceId")
+    suspend fun disableSource(sourceId: String, now: Long): Int
     @Query("UPDATE ai_research_sources SET lastFetchedAt = :fetchedAt, nextFetchAt = :nextFetchAt, etag = :etag, lastModified = :lastModified, lastError = :error, updatedAt = :fetchedAt WHERE id = :sourceId")
     suspend fun updateSourceFetch(sourceId: String, fetchedAt: Long, nextFetchAt: Long, etag: String?, lastModified: String?, error: String?)
     @Insert(onConflict = OnConflictStrategy.IGNORE)
