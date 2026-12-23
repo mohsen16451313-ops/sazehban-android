@@ -46,7 +46,20 @@ class AiResearchNetworkPolicyTest {
             }
     }
 
-    private fun assertRejected(url: String) {
+
+    @Test
+    fun pinnedDnsReturnsOnlyValidatedAddressesForTheExpectedHost() {
+        val pinned = listOf(InetAddress.getByName("1.1.1.1"))
+        val dns = AiResearchNetworkPolicy.pinnedDns("example.com", pinned)
+        assertEquals(pinned, dns.lookup("example.com"))
+        try {
+            dns.lookup("attacker.example")
+            fail("Unexpected host must not be resolved")
+        } catch (_: java.net.UnknownHostException) {
+            // Expected: the resolver is pinned to one validated hostname.
+        }
+    }
+\n    private fun assertRejected(url: String) {
         try {
             AiResearchNetworkPolicy.parseAndValidate(url)
             fail("Expected URL to be rejected: $url")

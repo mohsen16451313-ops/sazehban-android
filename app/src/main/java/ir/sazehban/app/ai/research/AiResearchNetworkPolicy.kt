@@ -4,6 +4,8 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
+import java.net.UnknownHostException
+import okhttp3.Dns
 import java.util.Locale
 
 /**

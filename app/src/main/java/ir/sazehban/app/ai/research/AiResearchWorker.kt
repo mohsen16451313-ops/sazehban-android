@@ -6,11 +6,9 @@ import androidx.work.WorkerParameters
 import ir.sazehban.app.data.AiKnowledgeDocumentEntity
 import ir.sazehban.app.data.AiResearchSourceEntity
 import ir.sazehban.app.data.SazehbanDatabase
-import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.Proxy
-import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
@@ -63,14 +61,8 @@ class AiResearchWorker(context: Context, params: WorkerParameters) : CoroutineWo
         // Resolve once, reject every non-public answer, and pin this exact address list.
         // OkHttp keeps the original hostname for TLS SNI and certificate validation.
         val pinnedAddresses = AiResearchNetworkPolicy.resolvePublicAddresses(host)
-        val normalizedHost = host.lowercase(Locale.ROOT)
         val client = OkHttpClient.Builder()
-            .dns(Dns { requestedHost ->
-                if (!requestedHost.equals(normalizedHost, ignoreCase = true)) {
-                    throw UnknownHostException("Research request attempted to resolve an unexpected host.")
-                }
-                pinnedAddresses
-            })
+            .dns(AiResearchNetworkPolicy.pinnedDns(host, pinnedAddresses))
             .proxy(Proxy.NO_PROXY)
             .followRedirects(false)
             .followSslRedirects(false)
