@@ -99,10 +99,10 @@ interface AiWorkflowDao {
  * Persists the scheduler state after every transition. This repository stores
  * workflow metadata only; it deliberately exposes no financial or project-write API.
  */
-class AiWorkflowRepository(private val database: SazehbanDatabase) {
+class AiWorkflowRepository(private val database: SazehbanDatabase) : ir.sazehban.app.ai.core.AiWorkflowStore {
     private val dao = database.aiWorkflows()
 
-    suspend fun save(
+    override suspend fun save(
         organizationId: String,
         projectId: String?,
         snapshot: AiWorkflowSnapshot
@@ -155,7 +155,7 @@ class AiWorkflowRepository(private val database: SazehbanDatabase) {
         dao.saveAtomically(run, tasks)
     }
 
-    suspend fun load(
+    override suspend fun load(
         organizationId: String,
         projectId: String?,
         workflowId: String
