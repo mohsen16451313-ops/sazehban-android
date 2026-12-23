@@ -246,6 +246,8 @@ class CreativeOrchestrator(
                     halfOpenProbes.remove(task.engineId)
                 } catch (error: ExecutionException) {
                     val cause = error.cause ?: error
+                    if (cause is Error) throw cause
+                    halfOpenProbes.remove(task.engineId)
                     val count = consecutiveFailures.getOrDefault(task.engineId, 0) + 1
                     consecutiveFailures[task.engineId] = count
                     if (count >= maxConsecutiveEngineFailures) openCircuitsUntil[task.engineId] =\n                        System.currentTimeMillis() + circuitCooldownMs
