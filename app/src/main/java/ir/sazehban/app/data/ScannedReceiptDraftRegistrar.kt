@@ -15,9 +15,12 @@ object ScannedReceiptDraftRegistrar {
         val amount = SazehbanFormat.parseRial(amountText) ?: throw IllegalArgumentException("مبلغ فیش معتبر نیست.")
         require(amount > 0L) { "مبلغ فیش باید بیشتر از صفر باشد." }
         val receiptDate = ScannedInvoiceDraftRegistrar.parseDocumentDate(receiptDateText) ?: throw IllegalArgumentException("تاریخ فیش معتبر نیست.")
-        val normalized = contractorName.trim().lowercase(Locale.ROOT).replace(Regex("^(آقای|اقای|خانم|مهندس|دکتر)\\s+"), "").replace(Regex("\\s+"), " ")
+        val rawNormalized = contractorName.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        val withoutTitle = rawNormalized.replace(Regex("^(آقای|اقای|خانم|مهندس|دکتر)\\s+"), "").trim()
         val dao = database.finance()
-        val matches = dao.contractorsByNormalizedName(scanned.organizationId, scanned.projectId, normalized)
+        val matches = (listOf(rawNormalized, withoutTitle).distinct().flatMap { name ->
+            dao.contractorsByNormalizedName(scanned.organizationId, scanned.projectId, name)
+        }).distinctBy { it.id }
         require(matches.size == 1) { if (matches.isEmpty()) "فروشنده با این نام در پرونده مالی پروژه ثبت نشده است؛ ابتدا طرف حساب را تعریف کنید." else "چند طرف حساب با این نام وجود دارد؛ انتخاب دقیق فروشنده لازم است." }
         val contractor = matches.single()
         val ownedContracts = dao.contractsForContractor(scanned.organizationId, scanned.projectId, contractor.id)
