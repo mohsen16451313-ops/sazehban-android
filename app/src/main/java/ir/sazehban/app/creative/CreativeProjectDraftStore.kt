@@ -26,7 +26,8 @@ data class CreativeProjectDraft(
     val audioUri: String?,
     val secondsPerImage: Int,
     val loopAudio: Boolean,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val storyBible: CreativeStoryBible? = null
 ) {
     fun validate() {
         require(projectId.isNotBlank() && projectId.length <= 256) { "شناسه پروژه نامعتبر است." }
@@ -45,6 +46,26 @@ data class CreativeProjectDraft(
         ) { "نشانی فایل صوتی نامعتبر است." }
         require(secondsPerImage in 2..15) { "مدت نمایش تصویر باید بین ۲ تا ۱۵ ثانیه باشد." }
         require(updatedAt >= 0L) { "زمان ذخیره پروژه نامعتبر است." }
+        storyBible?.let { bible ->
+            bible.validate()
+            require(bible.storyId == projectId) { "دفتر داستان باید به همین پروژه تعلق داشته باشد." }
+            require(bible.title.length <= 300 && bible.worldRules.size <= 100) {
+                "عنوان یا تعداد قوانین دفتر داستان بیش از حد مجاز است."
+            }
+            require(bible.worldRules.all { it.length <= 2_000 }) { "یکی از قوانین دفتر داستان بیش از حد طولانی است." }
+            require(bible.characters.size <= 100 && bible.locations.size <= 100 && bible.props.size <= 200) {
+                "تعداد شخصیت‌ها، مکان‌ها یا اشیای دفتر داستان بیش از حد مجاز است."
+            }
+            require(bible.characters.all { it.displayName.length <= 200 && it.canonicalAppearance.length <= 2_000 }) {
+                "مشخصات یکی از شخصیت‌های دفتر داستان بیش از حد طولانی است."
+            }
+            require(bible.locations.all { it.displayName.length <= 200 && it.canonicalDescription.length <= 2_000 }) {
+                "مشخصات یکی از مکان‌های دفتر داستان بیش از حد طولانی است."
+            }
+            require(bible.props.all { it.displayName.length <= 200 && it.canonicalDescription.length <= 2_000 }) {
+                "مشخصات یکی از اشیای دفتر داستان بیش از حد طولانی است."
+            }
+        }
     }
 }
 
@@ -97,12 +118,16 @@ class CreativeProjectDraftStore(private val context: Context) {
         put("secondsPerImage", draft.secondsPerImage)
         put("loopAudio", draft.loopAudio)
         put("updatedAt", draft.updatedAt)
+        draft.storyBible?.let { bible ->
+            put("storyBible", encodeStoryBible(bible))
+        }
     }.toString()
 
     private fun decode(encoded: String): CreativeProjectDraft {
         require(encoded.length <= MAX_DRAFT_BYTES) { "حجم پیش‌نویس ذخیره‌شده غیرمجاز است." }
         val json = JSONObject(encoded)
-        require(json.optInt("schemaVersion", -1) == SCHEMA_VERSION) {
+        val storedSchema = json.optInt("schemaVersion", -1)
+        require(storedSchema in 1..SCHEMA_VERSION) {
             "نسخه پیش‌نویس استودیو پشتیبانی نمی‌شود."
         }
         val images = json.optJSONArray("imageUris") ?: JSONArray()
@@ -119,12 +144,106 @@ class CreativeProjectDraftStore(private val context: Context) {
             audioUri = audio,
             secondsPerImage = json.optInt("secondsPerImage", 5),
             loopAudio = json.optBoolean("loopAudio", false),
-            updatedAt = json.optLong("updatedAt", 0L)
+            updatedAt = json.optLong("updatedAt", 0L),
+            storyBible = if (storedSchema >= 2 && json.has("storyBible") && !json.isNull("storyBible")) {
+                decodeStoryBible(json.getJSONObject("storyBible"))
+            } else null
+        )
+    }
+
+    private fun encodeStoryBible(bible: CreativeStoryBible): JSONObject = JSONObject().apply {
+        put("storyId", bible.storyId)
+        put("version", bible.version)
+        put("title", bible.title)
+        put("worldRules", JSONArray(bible.worldRules))
+        put("characters", JSONArray().apply {
+            bible.characters.forEach { character ->
+                put(JSONObject().apply {
+                    put("id", character.id)
+                    put("displayName", character.displayName)
+                    put("canonicalAppearance", character.canonicalAppearance)
+                    put("voiceProfileId", character.voiceProfileId ?: JSONObject.NULL)
+                    put("defaultWardrobe", character.defaultWardrobe ?: JSONObject.NULL)
+                    put("referenceAssetIds", JSONArray(character.referenceAssetIds))
+                    put("lockedTraits", JSONArray(character.lockedTraits.toList()))
+                })
+            }
+        })
+        put("locations", JSONArray().apply {
+            bible.locations.forEach { location ->
+                put(JSONObject().apply {
+                    put("id", location.id)
+                    put("displayName", location.displayName)
+                    put("canonicalDescription", location.canonicalDescription)
+                    put("lightingContinuity", location.lightingContinuity ?: JSONObject.NULL)
+                    put("referenceAssetIds", JSONArray(location.referenceAssetIds))
+                })
+            }
+        })
+        put("props", JSONArray().apply {
+            bible.props.forEach { prop ->
+                put(JSONObject().apply {
+                    put("id", prop.id)
+                    put("displayName", prop.displayName)
+                    put("canonicalDescription", prop.canonicalDescription)
+                    put("referenceAssetIds", JSONArray(prop.referenceAssetIds))
+                })
+            }
+        })
+    }
+
+    private fun decodeStoryBible(json: JSONObject): CreativeStoryBible {
+        fun stringList(array: JSONArray?): List<String> =
+            (0 until (array?.length() ?: 0)).map { array!!.getString(it) }
+        fun nullableString(value: Any?): String? =
+            if (value == null || value == JSONObject.NULL) null else value.toString()
+        val characters = json.optJSONArray("characters") ?: JSONArray()
+        val locations = json.optJSONArray("locations") ?: JSONArray()
+        val props = json.optJSONArray("props") ?: JSONArray()
+        require(characters.length() <= 100 && locations.length() <= 100 && props.length() <= 200) {
+            "دفتر داستان ذخیره‌شده از سقف تعداد موجودیت‌ها عبور کرده است."
+        }
+        return CreativeStoryBible(
+            storyId = json.getString("storyId"),
+            version = json.optInt("version", 1),
+            title = json.optString("title"),
+            worldRules = stringList(json.optJSONArray("worldRules")),
+            characters = (0 until characters.length()).map { index ->
+                val item = characters.getJSONObject(index)
+                CreativeCharacterProfile(
+                    id = item.getString("id"),
+                    displayName = item.getString("displayName"),
+                    canonicalAppearance = item.getString("canonicalAppearance"),
+                    voiceProfileId = nullableString(item.opt("voiceProfileId")),
+                    defaultWardrobe = nullableString(item.opt("defaultWardrobe")),
+                    referenceAssetIds = stringList(item.optJSONArray("referenceAssetIds")),
+                    lockedTraits = stringList(item.optJSONArray("lockedTraits")).toSet()
+                )
+            },
+            locations = (0 until locations.length()).map { index ->
+                val item = locations.getJSONObject(index)
+                CreativeLocationProfile(
+                    id = item.getString("id"),
+                    displayName = item.getString("displayName"),
+                    canonicalDescription = item.getString("canonicalDescription"),
+                    lightingContinuity = nullableString(item.opt("lightingContinuity")),
+                    referenceAssetIds = stringList(item.optJSONArray("referenceAssetIds"))
+                )
+            },
+            props = (0 until props.length()).map { index ->
+                val item = props.getJSONObject(index)
+                CreativePropProfile(
+                    id = item.getString("id"),
+                    displayName = item.getString("displayName"),
+                    canonicalDescription = item.getString("canonicalDescription"),
+                    referenceAssetIds = stringList(item.optJSONArray("referenceAssetIds"))
+                )
+            }
         )
     }
 
     private companion object {
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
         const val MAX_DRAFT_BYTES = 512_000
     }
 }
