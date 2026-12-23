@@ -76,9 +76,8 @@ sealed interface AiWorkflowDispatchResult {
 }
 
 /**
- * Executes one ready task per call. State is durably marked RUNNING before invoking
- * an adapter, and the result/failure is persisted before returning. The caller must
- * serialize calls per workflow; database revision checks reject stale concurrent saves.
+ * Claims ready tasks atomically, runs them concurrently within the workflow budget,
+ * and persists every terminal transition. Model execution never holds the persistence lock.
  */
 class AiWorkflowDispatcher(
     private val store: AiWorkflowStore,
@@ -106,7 +105,10 @@ class AiWorkflowDispatcher(
             var current = store.load(organizationId, projectId, workflowId)
                 ?: return listOf(AiWorkflowDispatchResult.WorkflowMissing)
             val claimed = mutableListOf<Pair<AiWorkflowTaskSnapshot, AiAgentAdapter>>()
-            for (taskId in AiWorkflowEngine.readyTaskIds(current)) {
+            val freeSlots = (current.maxParallelism -
+                current.tasks.count { it.status == AiWorkflowTaskStatus.RUNNING }).coerceAtLeast(0)
+            for (taskId in AiWorkflowEngine.eligibleTaskIds(current)) {
+                if (claimed.size >= freeSlots) break
                 val task = current.tasks.first { it.definition.id == taskId }
                 val adapter = registry.find(task.definition.agentId)
                 if (adapter == null) {
@@ -137,8 +139,6 @@ class AiWorkflowDispatcher(
 
         if (claims.isEmpty()) {
             if (immediateResults.isNotEmpty()) return immediateResults
-            val snapshot = store.load(organizationId, projectId, workflowId)
-                ?: return listOf(AiWorkflowDispatchResult.WorkflowMissing)
             return listOf(AiWorkflowDispatchResult.NoReadyTask)
         }
 
@@ -159,7 +159,14 @@ class AiWorkflowDispatcher(
         organizationId: String,
         projectId: String?,
         workflowId: String
-    ): AiWorkflowDispatchResult = dispatchReady(organizationId, projectId, workflowId).first()
+    ): AiWorkflowDispatchResult {
+        val results = dispatchReady(organizationId, projectId, workflowId)
+        return results.firstOrNull {
+            it is AiWorkflowDispatchResult.Completed ||
+                it is AiWorkflowDispatchResult.RetryScheduled ||
+                it is AiWorkflowDispatchResult.Failed
+        } ?: results.first()
+    }
 
     private suspend fun executeClaimed(
         organizationId: String,
@@ -211,18 +218,18 @@ class AiWorkflowDispatcher(
         if (active?.status != AiWorkflowTaskStatus.RUNNING) {
             return@withLock AiWorkflowDispatchResult.Failed(latest, taskId, "نتیجه دیرهنگام بود و وضعیت وظیفه تغییر کرده است.")
         }
-        val updated = runCatching { AiWorkflowEngine.complete(latest, taskId, result) }
-            .getOrElse { error ->
-                val failed = AiWorkflowEngine.fail(
-                    latest, taskId, (error.message ?: "خروجی عامل نامعتبر بود.").take(500), retryable = true
-                )
-                store.save(organizationId, projectId, failed)
-                return@withLock if (failed.tasks.first { it.definition.id == taskId }.status == AiWorkflowTaskStatus.PENDING) {
-                    AiWorkflowDispatchResult.RetryScheduled(failed, taskId)
-                } else {
-                    AiWorkflowDispatchResult.Failed(failed, taskId, "خروجی عامل نامعتبر بود.")
-                }
+        val updated = try {
+            AiWorkflowEngine.complete(latest, taskId, result)
+        } catch (error: Exception) {
+            val reason = (error.message ?: "خروجی عامل نامعتبر بود.").take(500)
+            val failed = AiWorkflowEngine.fail(latest, taskId, reason, retryable = true)
+            store.save(organizationId, projectId, failed)
+            return@withLock if (failed.tasks.first { it.definition.id == taskId }.status == AiWorkflowTaskStatus.PENDING) {
+                AiWorkflowDispatchResult.RetryScheduled(failed, taskId)
+            } else {
+                AiWorkflowDispatchResult.Failed(failed, taskId, reason)
             }
+        }
         store.save(organizationId, projectId, updated)
         AiWorkflowDispatchResult.Completed(updated, taskId)
     }
