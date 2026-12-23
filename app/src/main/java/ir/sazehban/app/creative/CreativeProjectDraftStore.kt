@@ -28,7 +28,8 @@ data class CreativeProjectDraft(
     val secondsPerImage: Int,
     val loopAudio: Boolean,
     val updatedAt: Long,
-    val storyBible: CreativeStoryBible? = null
+    val storyBible: CreativeStoryBible? = null,
+    val sceneContinuity: List<CreativeSceneContinuity> = emptyList()
 ) {
     fun validate(localAudioDirectory: File? = null) {
         require(projectId.isNotBlank() && projectId.length <= 256) { "شناسه پروژه نامعتبر است." }
@@ -58,8 +59,17 @@ data class CreativeProjectDraft(
         ) { "نشانی فایل صوتی نامعتبر است؛ فقط فایل محتوایی یا فایل داخلی همین برنامه پذیرفته می‌شود." }
         require(secondsPerImage in 2..15) { "مدت نمایش تصویر باید بین ۲ تا ۱۵ ثانیه باشد." }
         require(updatedAt >= 0L) { "زمان ذخیره پروژه نامعتبر است." }
+        require(sceneContinuity.size <= 300) { "تعداد صحنه‌های دارای پیوستگی بیش از حد مجاز است." }
+        require(sceneContinuity.map { it.sceneId }.distinct().size == sceneContinuity.size) {
+            "شناسه صحنه در داده‌های پیوستگی تکراری است."
+        }
         storyBible?.let { bible ->
             bible.validate()
+            sceneContinuity.forEach { scene ->
+                CreativeContinuityEngine.validateScene(bible, scene)
+            }
+        } ?: require(sceneContinuity.isEmpty()) { "برای ثبت پیوستگی صحنه ابتدا دفتر داستان را تعریف کنید." }
+        storyBible?.let { bible ->
             require(bible.storyId == projectId) { "دفتر داستان باید به همین پروژه تعلق داشته باشد." }
             require(bible.title.length <= 300 && bible.worldRules.size <= 100) {
                 "عنوان یا تعداد قوانین دفتر داستان بیش از حد مجاز است."
@@ -133,6 +143,19 @@ class CreativeProjectDraftStore(private val context: Context) {
         draft.storyBible?.let { bible ->
             put("storyBible", encodeStoryBible(bible))
         }
+        put("sceneContinuity", JSONArray().apply {
+            draft.sceneContinuity.forEach { scene ->
+                put(JSONObject().apply {
+                    put("sceneId", scene.sceneId)
+                    put("characterIds", JSONArray(scene.characterIds))
+                    put("locationId", scene.locationId ?: JSONObject.NULL)
+                    put("propIds", JSONArray(scene.propIds))
+                    put("wardrobeByCharacterId", JSONObject().apply {
+                        scene.wardrobeByCharacterId.forEach { (characterId, wardrobe) -> put(characterId, wardrobe) }
+                    })
+                })
+            }
+        })
     }.toString()
 
     private fun decode(encoded: String): CreativeProjectDraft {
@@ -159,7 +182,29 @@ class CreativeProjectDraftStore(private val context: Context) {
             updatedAt = json.optLong("updatedAt", 0L),
             storyBible = if (storedSchema >= 2 && json.has("storyBible") && !json.isNull("storyBible")) {
                 decodeStoryBible(json.getJSONObject("storyBible"))
-            } else null
+            } else null,
+            sceneContinuity = if (storedSchema >= 3) {
+                val scenes = json.optJSONArray("sceneContinuity") ?: JSONArray()
+                require(scenes.length() <= 300) { "تعداد صحنه‌های ذخیره‌شده بیش از حد مجاز است." }
+                (0 until scenes.length()).map { index ->
+                    val item = scenes.getJSONObject(index)
+                    val wardrobes = item.optJSONObject("wardrobeByCharacterId") ?: JSONObject()
+                    val wardrobeMap = buildMap {
+                        val keys = wardrobes.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            put(key, wardrobes.getString(key))
+                        }
+                    }
+                    CreativeSceneContinuity(
+                        sceneId = item.getString("sceneId"),
+                        characterIds = stringList(item.optJSONArray("characterIds")),
+                        locationId = nullableString(item.opt("locationId")),
+                        propIds = stringList(item.optJSONArray("propIds")),
+                        wardrobeByCharacterId = wardrobeMap
+                    )
+                }
+            } else emptyList()
         )
     }
 
@@ -255,7 +300,7 @@ class CreativeProjectDraftStore(private val context: Context) {
     }
 
     private companion object {
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
         const val MAX_DRAFT_BYTES = 512_000
     }
 }
