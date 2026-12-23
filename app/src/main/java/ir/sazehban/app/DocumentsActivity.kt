@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,7 @@ import kotlinx.coroutines.sync.withLock
 import ir.sazehban.app.data.ReceiptInvoiceExtractor
 import ir.sazehban.app.data.ScannedDocumentDraftEntity
 import ir.sazehban.app.data.ScannedInvoiceDraftRegistrar
+import ir.sazehban.app.data.ScannedReceiptDraftRegistrar
 import ir.sazehban.app.data.SazehbanDatabase
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
@@ -391,6 +393,12 @@ private fun ProjectDocumentsScreen(project: String) {
     var invoiceTotal by remember { mutableStateOf("") }
     var invoiceCurrency by remember { mutableStateOf("") }
     var invoiceSaving by remember { mutableStateOf(false) }
+    var receiptReviewDraft by remember { mutableStateOf<ScannedDocumentDraftEntity?>(null) }
+    var receiptVendor by remember { mutableStateOf("") }
+    var receiptAmount by remember { mutableStateOf("") }
+    var receiptDate by remember { mutableStateOf("") }
+    var receiptDescription by remember { mutableStateOf("") }
+    var receiptSaving by remember { mutableStateOf(false) }
 
     fun addStoredFile(file: File, mime: String, displayName: String, selectedCategory: String = category) {
         val relative = file.relativeTo(context.filesDir).path
@@ -654,6 +662,37 @@ private fun ProjectDocumentsScreen(project: String) {
         )
     }
 
+    receiptReviewDraft?.let { scanned ->
+        AlertDialog(
+            onDismissRequest = { if (!receiptSaving) receiptReviewDraft = null },
+            title = { Text("تطبیق فیش بانکی با طرف حساب") },
+            text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("اطلاعات را با اصل فیش تطبیق دهید. این عملیات فقط رسید پیش‌نویس می‌سازد و پرداخت یا تسویه ثبت نمی‌کند.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(receiptVendor, { receiptVendor = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام دقیق فروشنده / دریافت‌کننده") })
+                    OutlinedTextField(receiptAmount, { receiptAmount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("مبلغ به ریال") })
+                    OutlinedTextField(receiptDate, { receiptDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("تاریخ فیش (شمسی یا میلادی)") })
+                    OutlinedTextField(receiptDescription, { receiptDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("شرح") })
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !receiptSaving, onClick = {
+                    receiptSaving = true
+                    documentScope.launch {
+                        val result = runCatching { ScannedReceiptDraftRegistrar.registerReviewedReceipt(SazehbanDatabase.get(context), scanned, receiptVendor, receiptAmount, receiptDate, receiptDescription, "LOCAL_REVIEW") }
+                        receiptSaving = false
+                        result.onSuccess {
+                            SazehbanDatabase.get(context).scannedDocumentDrafts().updateStatus(scanned.id, scanned.organizationId, scanned.projectId, "RECEIPT_DRAFT_CREATED", System.currentTimeMillis())
+                            pendingScannedDrafts = SazehbanDatabase.get(context).scannedDocumentDrafts().pendingReview(scanned.organizationId, scanned.projectId)
+                            receiptReviewDraft = null
+                            notice = "رسید پیش‌نویس به پرونده طرف حساب متصل شد؛ پرداخت قطعی یا تسویه انجام نشد."
+                        }.onFailure { error -> notice = "ثبت پیش‌نویس فیش انجام نشد: " + (error.message ?: "اطلاعات را بررسی کنید.") }
+                    }
+                }) { Text(if (receiptSaving) "در حال ثبت…" else "تأیید و ثبت پیش‌نویس") }
+            },
+            dismissButton = { TextButton(enabled = !receiptSaving, onClick = { receiptReviewDraft = null }) { Text("انصراف") } }
+        )
+    }
     reviewDocument?.let { doc ->
         AlertDialog(
             onDismissRequest = { reviewDocument = null },
@@ -820,6 +859,28 @@ if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
                                     invoiceTotal = amountForEdit("totalMinor")
                                     invoiceReviewDraft = scanned
                                 }) { Text("بازبینی و ثبت پیش‌نویس") }
+                            } else if (scanned.documentType == "فیش بانکی") {
+                                Column(horizontalAlignment = Alignment.End) {
+                                    TextButton(onClick = {
+                                        val json = JSONObject(scanned.extractionJson)
+                                        fun value(key: String): String = json.optJSONObject(key)?.opt("value")
+                                            ?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty()
+                                        receiptVendor = value("vendorName")
+                                        receiptAmount = value("totalMinor")
+                                        receiptDate = value("issueDateText")
+                                        receiptDescription = "فیش بانکی: " + scanned.documentName
+                                        receiptReviewDraft = scanned
+                                    }) { Text("تطبیق و ثبت پیش‌نویس فیش") }
+                                    TextButton(onClick = {
+                                        val doc = documents.firstOrNull { it.id == scanned.documentId }
+                                        if (doc != null) {
+                                            reviewedText = doc.extractedText
+                                            reviewedName = doc.name
+                                            reviewedCategory = doc.category
+                                            reviewDocument = doc
+                                        } else notice = "فایل سند در فهرست پروژه پیدا نشد؛ اصل سند حذف نشده است."
+                                    }) { Text("مشاهده متن") }
+                                }
                             } else {
                                 TextButton(onClick = {
                                     val doc = documents.firstOrNull { it.id == scanned.documentId }
