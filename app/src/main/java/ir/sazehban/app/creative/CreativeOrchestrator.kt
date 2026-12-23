@@ -110,18 +110,21 @@ class CreativeOrchestrator(
     engines: List<CreativeTaskEngine>,
     private val checkpoint: CreativeOrchestrationCheckpoint,
     private val retryBaseDelayMs: Long = 150L,
-    private val maxConsecutiveEngineFailures: Int = 3
+    private val maxConsecutiveEngineFailures: Int = 3,
+    private val circuitCooldownMs: Long = 30_000L
 ) : AutoCloseable {
     private val engineById = engines.associateBy { it.engineId }
     private val closed = AtomicBoolean(false)
     private val openCircuitsUntil = mutableMapOf<String, Long>()
     private val consecutiveFailures = mutableMapOf<String, Int>()
+    private val halfOpenProbes = mutableSetOf<String>()
 
     init {
         budget.validate()
         require(engineById.size == engines.size) { "شناسه موتور تکراری است." }
         require(retryBaseDelayMs in 0L..10_000L)
         require(maxConsecutiveEngineFailures in 1..20)
+        require(circuitCooldownMs in 1_000L..600_000L)
     }
 
     /**
@@ -152,8 +155,8 @@ class CreativeOrchestrator(
         val skipped = linkedSetOf<String>()
         val pending = byId.keys.toMutableSet()
         val running = linkedMapOf<java.util.concurrent.Future<CompletedTask>, CreativeTaskSpec>()
-        val completion: CompletionService<CompletedTask> =
-            ExecutorCompletionService(Executors.newFixedThreadPool(budget.maxParallelTasks))
+        val executor = Executors.newFixedThreadPool(budget.maxParallelTasks)
+        val completion: CompletionService<CompletedTask> = ExecutorCompletionService(executor)
         var usedCpu = 0
         var usedRam = 0
         var usedGpu = 0
@@ -205,11 +208,9 @@ class CreativeOrchestrator(
                 var launched = false
                 for (task in ready) {
                     if (running.size >= budget.maxParallelTasks || !canReserve(task)) continue
-                    val openUntil = openCircuitsUntil[task.engineId]\n                    if (openUntil != null && System.currentTimeMillis() < openUntil) {
-                        pending.remove(task.taskId)
-                        failures += CreativeTaskFailure(task.taskId, "مدار موتور باز است؛ موتور موقتاً از دسترس خارج شده.", 0)
-                        checkpoint.markFailed(projectId, task.taskId, "ENGINE_CIRCUIT_OPEN", true)
-                        continue
+                    val openUntil = openCircuitsUntil[task.engineId]
+                    if (openUntil != null) {
+                        if (System.currentTimeMillis() < openUntil || !halfOpenProbes.add(task.engineId)) continue
                     }
                     val engine = engineById.getValue(task.engineId)
                     val dependencyOutputs = task.dependencies.associateWith { outputs.getValue(it).outputReference }
@@ -242,6 +243,7 @@ class CreativeOrchestrator(
                     outputs[task.taskId] = completed.output
                     consecutiveFailures[task.engineId] = 0
                     openCircuitsUntil.remove(task.engineId)
+                    halfOpenProbes.remove(task.engineId)
                 } catch (error: ExecutionException) {
                     val cause = error.cause ?: error
                     val count = consecutiveFailures.getOrDefault(task.engineId, 0) + 1
@@ -254,8 +256,14 @@ class CreativeOrchestrator(
             }
         } finally {
             running.keys.forEach { it.cancel(true) }
-            // ExecutorCompletionService wraps the pool; ensure no worker leaks.
-            // Worker tasks are interruptible by engine adapters where possible.
+            executor.shutdownNow()
+            try {
+                if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    // Engine adapters must honor interruption for prompt shutdown.
+                }
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
         }
         if (cancelled.get()) {
             pending.forEach { skipped.add(it) }
@@ -270,7 +278,7 @@ class CreativeOrchestrator(
         dependencies: Map<String, String>,
         cancelled: AtomicBoolean
     ): CompletedTask {
-        var last: Throwable? = null
+        var last: Exception? = null
         repeat(task.maxAttempts) { attempt ->
             if (cancelled.get() || Thread.currentThread().isInterrupted) {
                 throw InterruptedException("وظیفه لغو شد.")
@@ -283,7 +291,7 @@ class CreativeOrchestrator(
             } catch (error: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw error
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 last = error
                 if (attempt + 1 < task.maxAttempts) {
                     val delay = retryBaseDelayMs * (1L shl attempt.coerceAtMost(10))
