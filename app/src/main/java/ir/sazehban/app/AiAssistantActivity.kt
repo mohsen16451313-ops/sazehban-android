@@ -59,6 +59,8 @@ private fun AiAssistantScreen(projectName: String) {
     val parsedVoiceCommand = remember(prompt) { PersianVoiceCommandParser.parse(prompt) }
     var answer by remember { mutableStateOf("") }
     var feedbackCorrection by remember { mutableStateOf("") }
+    var lastAnsweredPrompt by remember { mutableStateOf("") }
+    var lastAnsweredProject by remember { mutableStateOf(projectName) }
     var feedbackStatus by remember { mutableStateOf("") }
     var feedbackSaved by remember { mutableStateOf(false) }
     var workforcePlanText by remember { mutableStateOf("مدیر مرکزی پس از دریافت درخواست، کارمندان تخصصی مرتبط را تعیین می‌کند.") }
@@ -106,6 +108,8 @@ private fun AiAssistantScreen(projectName: String) {
         feedbackCorrection = ""
         feedbackStatus = ""
         feedbackSaved = false
+        lastAnsweredPrompt = normalizedText
+        lastAnsweredProject = activeProjectName
         workforceExecutionText = ""
         showSpecialistReports = false
         scope.launch {
@@ -335,8 +339,8 @@ private fun AiAssistantScreen(projectName: String) {
                                             SazehbanDatabase.get(context).aiResponseFeedback().insert(
                                                 AiResponseFeedbackEntity(
                                                     id = java.util.UUID.randomUUID().toString(),
-                                                    projectId = projectName.ifBlank { "general" },
-                                                    requestText = prompt.take(4000),
+                                                    projectId = lastAnsweredProject.ifBlank { "general" },
+                                                    requestText = lastAnsweredPrompt.take(4000),
                                                     responseDigest = digest,
                                                     rating = "USEFUL",
                                                     correction = feedbackCorrection.trim(),
