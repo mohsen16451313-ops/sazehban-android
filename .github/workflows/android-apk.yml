@@ -12,6 +12,7 @@ on:
       - feature/ux-simplification-workflows-v1
       - feature/receipt-invoice-extraction-v1
       - feature/executive-ai-voice-ocr-v2
+      - feature/ai-self-learning-research-v1
   push:
     branches:
       - main
