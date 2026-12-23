@@ -524,6 +524,20 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
         } }
         ScrollableTabRow(selectedTabIndex=tab){listOf("استادکاران و پرداخت","ثبت هزینه","تأیید هزینه‌ها").forEachIndexed{i,s->Tab(selected=tab==i,onClick={tab=i},text={Text(tr(s))})}}
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
+        Card(shape = RoundedCornerShape(18.dp), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("ثبت با گفتار", style = MaterialTheme.typography.titleSmall)
+                Text("مثلاً: خرید سیمان از آقای عسگری به مبلغ ۵۰ میلیون ریال", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { stopOrSpeak("command") }, modifier = Modifier.weight(1f)) {
+                        Text(if (isListening && voiceTarget == "command") "پایان گفتار" else "🎙 صحبت و آماده‌سازی پیش‌نویس")
+                    }
+                    if (voiceCommandInput.isNotBlank()) TextButton(onClick = { voiceCommandInput = "" }) { Text("پاک‌کردن") }
+                }
+                if (voiceCommandInput.isNotBlank()) Text(voiceCommandInput, style = MaterialTheme.typography.bodyMedium)
+                Text("گفتار فقط فرم پیشنهادی را پر می‌کند؛ ذخیره نهایی با لمس دکمه و بازبینی شماست.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         if (voicePreview.isNotBlank()) {
             Card(shape = RoundedCornerShape(16.dp), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -631,6 +645,7 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                 Text(tr("پروژه فعال: $project"))
                 OutlinedTextField(employeeName,{employeeName=it},label={Text(tr("نام ثبت‌کننده"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("employee")}){Text(tr("🎙"))}})
                 OutlinedTextField(expenseTitle,{expenseTitle=it},label={Text(tr("شرح هزینه"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("title")}){Text(tr("🎙"))}})
+                    OutlinedTextField(expenseVendorName,{expenseVendorName=it},label={Text("فروشنده / طرف حساب (اختیاری)")},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(expenseAmount,{expenseAmount=financeFormatInput(it)},label={Text(tr("مبلغ به ریال"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("amount")}){Text(tr("🎙"))}})
                 OutlinedTextField(expenseNote,{expenseNote=it},label={Text(tr("فروشنده، فاکتور یا توضیح"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("note")}){Text(tr("🎙"))}})
                 Text(tr("روش پرداخت هزینه"))
@@ -682,7 +697,7 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                                 database.finance().insertExpense(FinanceExpenseEntity(
                                     id="screen-expense-$id", organizationId=organizationId, projectId=roomProjectId,
                                     title=title, amount=amount, currency="IRR", employeeName=employee,
-                                    vendorName=null, note=listOf(expenseNote.trim(), "پروژه: $project").filter { it.isNotBlank() }.joinToString(" | "), receiptUri=null,
+                                    vendorName=expenseVendorName.trim().ifBlank { null }, note=listOf(expenseNote.trim(), "پروژه: $project").filter { it.isNotBlank() }.joinToString(" | "), receiptUri=null,
                                     approvalState="SUBMITTED", paymentMethod=expensePaymentMethod,
                                     paymentTerms=expensePaymentTerms.trim(), dueDate=due,
                                     chequeNumber=expenseChequeNumber.trim().ifBlank { null }, chequeDueDate=chequeDue,
@@ -692,7 +707,7 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                                 ))
                             }.onSuccess {
                                 expenses.add(FinExpense(id,title,amount,employee,expenseNote.trim(),"در انتظار حسابدار","","",financeDate(),expensePaymentMethod,expensePaymentTerms.trim(),paid,if(paid==amount) "PAID" else if(paid>0L) "PARTIALLY_PAID" else "UNPAID",due,expenseChequeNumber.trim().ifBlank { null },chequeDue))
-                                expenseTitle="";expenseAmount="";expenseNote="";expensePaymentTerms="";expenseDueDate="";expenseChequeNumber="";expenseChequeDueDate="";expensePaidAmount="";expensePaymentMethod="CASH";showExpenseDetails=false
+                                expenseTitle="";expenseVendorName="";expenseAmount="";expenseNote="";expensePaymentTerms="";expenseDueDate="";expenseChequeNumber="";expenseChequeDueDate="";expensePaidAmount="";expensePaymentMethod="CASH";showExpenseDetails=false
                                 notice="هزینه و شرایط پرداخت در پرونده مالی همین پروژه ثبت شد؛ هنوز به حسابدار سرور ارسال یا تأیید نشده است."
                                 }.onFailure { notice="ثبت هزینه ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
                             } finally {
