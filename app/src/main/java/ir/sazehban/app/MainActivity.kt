@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "sazehban_daily_backup", ExistingPeriodicWorkPolicy.KEEP, backupRequest
         )
+        ir.sazehban.app.ai.research.AiResearchScheduler.schedulePeriodic(this)
         setContent { SazehbanTheme { SazehbanApp() } }
     }
 }
