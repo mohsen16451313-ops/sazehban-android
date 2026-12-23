@@ -15,7 +15,6 @@ import ir.sazehban.app.ai.core.AiWorkflowTaskSnapshot
 import ir.sazehban.app.ai.core.AiWorkflowTaskStatus
 import ir.sazehban.app.ai.core.AiWorkflowEngine
 import org.json.JSONArray
-import java.util.UUID
 
 @Entity(
     tableName = "ai_workflow_runs",
@@ -86,7 +85,7 @@ interface AiWorkflowDao {
     @Transaction
     suspend fun saveAtomically(run: AiWorkflowRunEntity, tasks: List<AiWorkflowTaskEntity>) {
         val existing = findRun(run.organizationId, run.projectId, run.id)
-        require(existing == null || run.revision >= existing.revision) {
+        require(existing == null || run.revision > existing.revision) {
             "نسخه گردش‌کار قدیمی‌تر از نسخه ذخیره‌شده است."
         }
         putRun(run)
