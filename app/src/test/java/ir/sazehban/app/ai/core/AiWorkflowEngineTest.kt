@@ -36,6 +36,33 @@ class AiWorkflowEngineTest {
     }
 
     @Test
+    fun eligibleCandidatesAreNotTruncatedByParallelCapacity() {
+        val state = AiWorkflowEngine.create(
+            definition(
+                maxParallelism = 1,
+                tasks = listOf(
+                    AiWorkflowTaskDefinition("a", "agent-a", "الف"),
+                    AiWorkflowTaskDefinition("b", "agent-b", "ب")
+                )
+            )
+        )
+        assertEquals(listOf("a", "b"), AiWorkflowEngine.eligibleTaskIds(state))
+        assertEquals(listOf("a"), AiWorkflowEngine.readyTaskIds(state))
+    }
+
+    @Test
+    fun cancellationAfterTerminalCompletionIsNoOp() {
+        var state = AiWorkflowEngine.create(
+            definition(tasks = listOf(AiWorkflowTaskDefinition("only", "agent", "کار")))
+        )
+        state = AiWorkflowEngine.start(state, "only")
+        state = AiWorkflowEngine.complete(state, "only", result())
+        val cancelled = AiWorkflowEngine.requestCancel(state)
+        assertEquals(state, cancelled)
+        assertTrue(AiWorkflowEngine.isSuccessful(cancelled))
+    }
+
+    @Test
     fun dependentTaskCannotStartBeforePrerequisiteSucceeds() {
         val state = AiWorkflowEngine.create(definition())
         assertThrows(IllegalArgumentException::class.java) {
