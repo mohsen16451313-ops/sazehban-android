@@ -295,7 +295,7 @@ private fun SazehbanApp() {
                             }
                         sql.execSQL(
                             "UPDATE local_projects SET name = ?, updatedAt = ? WHERE id = ? AND organizationId = ?",
-                            arrayOf(newName, System.currentTimeMillis(), oldProjectId, organizationId)
+                            arrayOf<Any?>(newName, System.currentTimeMillis(), oldProjectId, organizationId)
                         )
                     }
                 }
