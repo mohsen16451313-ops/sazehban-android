@@ -1,5 +1,6 @@
 package ir.sazehban.app.creative
 
+import java.io.File
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -50,6 +51,22 @@ class CreativeProjectDraftTest {
     fun rejectsAudioUriWithoutPersistableContentScheme() {
         assertThrows(IllegalArgumentException::class.java) {
             draft().copy(audioUri = "file:///tmp/audio.wav").validate()
+        }
+    }
+
+    @Test
+    fun acceptsGeneratedAudioInsideAppOwnedDirectory() {
+        val root = File(System.getProperty("java.io.tmpdir"), "sazehban-test/media_exports")
+        val audio = File(root, "narration.wav")
+        draft().copy(audioUri = audio.toURI().toString()).validate(root)
+    }
+
+    @Test
+    fun rejectsGeneratedAudioOutsideAppOwnedDirectory() {
+        val root = File(System.getProperty("java.io.tmpdir"), "sazehban-test/media_exports")
+        val outside = File(root.parentFile, "outside.wav")
+        assertThrows(IllegalArgumentException::class.java) {
+            draft().copy(audioUri = outside.toURI().toString()).validate(root)
         }
     }
 
