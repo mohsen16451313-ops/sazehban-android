@@ -372,6 +372,8 @@ interface AiKnowledgeDao {
     suspend fun insertKnowledge(document: AiKnowledgeDocumentEntity): Long
     @Query("SELECT * FROM ai_knowledge_documents WHERE domain = :domain AND verificationState = 'VERIFIED' ORDER BY COALESCE(publishedAt, fetchedAt) DESC LIMIT :limit")
     suspend fun verifiedKnowledge(domain: String, limit: Int = 50): List<AiKnowledgeDocumentEntity>
+    @Query("SELECT * FROM ai_knowledge_documents WHERE verificationState = 'VERIFIED' ORDER BY COALESCE(publishedAt, fetchedAt) DESC LIMIT :limit")
+    suspend fun allVerifiedKnowledge(limit: Int = 100): List<AiKnowledgeDocumentEntity>
     @Query("SELECT * FROM ai_knowledge_documents WHERE verificationState = 'UNVERIFIED' ORDER BY fetchedAt DESC LIMIT :limit")
     suspend fun pendingVerification(limit: Int = 100): List<AiKnowledgeDocumentEntity>
     @Query("UPDATE ai_knowledge_documents SET verificationState = :state WHERE id = :documentId AND verificationState = 'UNVERIFIED'")
