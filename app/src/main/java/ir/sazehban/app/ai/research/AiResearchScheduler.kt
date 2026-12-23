@@ -3,11 +3,11 @@ package ir.sazehban.app.ai.research
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import androidx.work.workDataOf
 import ir.sazehban.app.data.AiResearchSourceEntity
 import ir.sazehban.app.data.SazehbanDatabase
 import java.net.InetAddress
@@ -34,7 +34,11 @@ object AiResearchScheduler {
         val request = OneTimeWorkRequestBuilder<AiResearchWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
-        WorkManager.getInstance(context.applicationContext).enqueue(request)
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            AiResearchWorker.WORK_NAME + "_manual",
+            ExistingWorkPolicy.KEEP,
+            request
+        )
     }
 
     suspend fun addSource(context: Context, rawUrl: String, label: String, domain: String): String {
