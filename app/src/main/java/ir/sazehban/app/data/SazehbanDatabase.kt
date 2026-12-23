@@ -338,9 +338,51 @@ interface SyncOutboxDao {
     suspend fun outstandingCount(organizationId: String): Int
 }
 
+
+@Entity(tableName = "ai_research_sources", indices = [Index(value = ["enabled", "nextFetchAt"])])
+data class AiResearchSourceEntity(
+    @PrimaryKey val id: String, val url: String, val label: String, val domain: String,
+    val enabled: Boolean = true, val trustLevel: String = "UNVERIFIED",
+    val lastFetchedAt: Long = 0L, val nextFetchAt: Long = 0L,
+    val etag: String? = null, val lastModified: String? = null, val lastError: String? = null,
+    val createdAt: Long, val updatedAt: Long
+)
+@Entity(tableName = "ai_knowledge_documents", indices = [
+    Index(value = ["sourceId", "contentHash"], unique = true),
+    Index(value = ["domain", "publishedAt"]),
+    Index(value = ["verificationState", "fetchedAt"])
+])
+data class AiKnowledgeDocumentEntity(
+    @PrimaryKey val id: String, val sourceId: String, val url: String, val title: String,
+    val domain: String, val language: String, val publishedAt: Long?, val fetchedAt: Long,
+    val contentHash: String, val plainText: String, val verificationState: String = "UNVERIFIED",
+    val sourceLabel: String, val etag: String? = null
+)
+@Dao
+interface AiKnowledgeDao {
+    @Query("SELECT * FROM ai_research_sources WHERE enabled = 1 AND nextFetchAt <= :now ORDER BY nextFetchAt LIMIT :limit")
+    suspend fun dueSources(now: Long, limit: Int = 10): List<AiResearchSourceEntity>
+    @Query("SELECT * FROM ai_research_sources WHERE enabled = 1 ORDER BY label")
+    suspend fun enabledSources(): List<AiResearchSourceEntity>
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addSource(source: AiResearchSourceEntity)
+    @Query("UPDATE ai_research_sources SET lastFetchedAt = :fetchedAt, nextFetchAt = :nextFetchAt, etag = :etag, lastModified = :lastModified, lastError = :error, updatedAt = :fetchedAt WHERE id = :sourceId")
+    suspend fun updateSourceFetch(sourceId: String, fetchedAt: Long, nextFetchAt: Long, etag: String?, lastModified: String?, error: String?)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertKnowledge(document: AiKnowledgeDocumentEntity): Long
+    @Query("SELECT * FROM ai_knowledge_documents WHERE domain = :domain AND verificationState = 'VERIFIED' ORDER BY COALESCE(publishedAt, fetchedAt) DESC LIMIT :limit")
+    suspend fun verifiedKnowledge(domain: String, limit: Int = 50): List<AiKnowledgeDocumentEntity>
+    @Query("SELECT * FROM ai_knowledge_documents WHERE verificationState = 'UNVERIFIED' ORDER BY fetchedAt DESC LIMIT :limit")
+    suspend fun pendingVerification(limit: Int = 100): List<AiKnowledgeDocumentEntity>
+    @Query("UPDATE ai_knowledge_documents SET verificationState = :state WHERE id = :documentId AND verificationState = 'UNVERIFIED'")
+    suspend fun verifyKnowledge(documentId: String, state: String): Int
+    @Query("SELECT COUNT(*) FROM ai_knowledge_documents")
+    suspend fun knowledgeCount(): Int
+}
+
 @Database(
-    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class],
-    version = 13,
+    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class, AiResearchSourceEntity::class, AiKnowledgeDocumentEntity::class],
+    version = 14,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -353,6 +395,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
     abstract fun projectCheques(): ProjectChequeDao
     abstract fun scannedDocumentDrafts(): ScannedDocumentDraftDao
     abstract fun globalSearch(): ProjectGlobalSearchDao
+    abstract fun aiKnowledge(): AiKnowledgeDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -528,6 +571,18 @@ abstract class SazehbanDatabase : RoomDatabase() {
         }
 
 
+
+        val MIGRATION_13_14 = object : androidx.room.migration.Migration(13, 14) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS ai_research_sources (id TEXT NOT NULL, url TEXT NOT NULL, label TEXT NOT NULL, domain TEXT NOT NULL, enabled INTEGER NOT NULL, trustLevel TEXT NOT NULL, lastFetchedAt INTEGER NOT NULL, nextFetchAt INTEGER NOT NULL, etag TEXT, lastModified TEXT, lastError TEXT, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ai_research_sources_enabled_nextFetchAt ON ai_research_sources(enabled, nextFetchAt)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS ai_knowledge_documents (id TEXT NOT NULL, sourceId TEXT NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL, domain TEXT NOT NULL, language TEXT NOT NULL, publishedAt INTEGER, fetchedAt INTEGER NOT NULL, contentHash TEXT NOT NULL, plainText TEXT NOT NULL, verificationState TEXT NOT NULL, sourceLabel TEXT NOT NULL, etag TEXT, PRIMARY KEY(id))")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_ai_knowledge_documents_sourceId_contentHash ON ai_knowledge_documents(sourceId, contentHash)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ai_knowledge_documents_domain_publishedAt ON ai_knowledge_documents(domain, publishedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ai_knowledge_documents_verificationState_fetchedAt ON ai_knowledge_documents(verificationState, fetchedAt)")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -536,7 +591,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).build().also { INSTANCE = it }
             }
     }
 }
