@@ -107,6 +107,11 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var narration by remember { mutableStateOf("") }
     var scenario by remember { mutableStateOf("") }
+    var storyBible by remember(projectId) { mutableStateOf<CreativeStoryBible?>(null) }
+    var storyBibleTitle by remember(projectId) {
+        mutableStateOf(projectName.ifBlank { "دفتر داستان سازه‌بان" })
+    }
+    var storyBibleRulesText by remember(projectId) { mutableStateOf("") }
     var plannedScenes by remember { mutableStateOf<List<CreativePlannedScene>>(emptyList()) }
     var plannerWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
     var secondsPerImage by remember { mutableIntStateOf(5) }
@@ -127,6 +132,9 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
             if (draft != null) {
                 scenario = draft.scenario
                 narration = draft.narration
+                storyBible = draft.storyBible
+                storyBibleTitle = draft.storyBible?.title ?: projectName.ifBlank { "دفتر داستان سازه‌بان" }
+                storyBibleRulesText = draft.storyBible?.worldRules?.joinToString("\n").orEmpty()
                 val restoredImages = draft.imageUris.map(Uri::parse)
                     .filter { hasPersistedReadAccess(context, it) }
                 images = restoredImages
@@ -170,7 +178,10 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
         }
     }
 
-    LaunchedEffect(projectId, draftLoaded, scenario, narration, images, audioUri, secondsPerImage, loopAudio) {
+    LaunchedEffect(
+        projectId, draftLoaded, scenario, narration, images, audioUri,
+        secondsPerImage, loopAudio, storyBible, storyBibleTitle, storyBibleRulesText
+    ) {
         if (!draftLoaded) return@LaunchedEffect
         delay(650)
         draftStatus = "وضعیت پیش‌نویس: در حال ذخیره…"
@@ -185,7 +196,16 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                     audioUri = audioUri?.takeIf { it.scheme == "content" }?.toString(),
                     secondsPerImage = secondsPerImage,
                     loopAudio = loopAudio,
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = System.currentTimeMillis(),
+                    storyBible = CreativeStoryBible(
+                        storyId = projectId,
+                        version = storyBible?.version ?: 1,
+                        title = storyBibleTitle.trim(),
+                        worldRules = storyBibleRulesText.lines().map(String::trim).filter(String::isNotBlank),
+                        characters = storyBible?.characters.orEmpty(),
+                        locations = storyBible?.locations.orEmpty(),
+                        props = storyBible?.props.orEmpty()
+                    )
                 )
             )
             draftStatus = "وضعیت پیش‌نویس: ذخیره شد"
@@ -515,6 +535,31 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                 }
                 Text(
                     "برنامه صحنه، ساختار کارگردانی است؛ برای رندر تصویری هر نما هنوز باید تصویر/ویدئوی مرجع انتخاب یا موتور مولد نصب و فعال شود.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("دفتر داستان و پیوستگی پروژه", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = storyBibleTitle,
+                    onValueChange = { storyBibleTitle = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("عنوان دفتر داستان") }
+                )
+                OutlinedTextField(
+                    value = storyBibleRulesText,
+                    onValueChange = { storyBibleRulesText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    label = { Text("قوانین ثابت جهان داستان") },
+                    placeholder = { Text("هر قانون را در یک خط بنویسید؛ مانند ثبات لباس، ویژگی شخصیت و قواعد تاریخی.") }
+                )
+                Text(
+                    "قوانین و ساختار شخصیت‌ها، مکان‌ها و اشیای دفتر داستان همراه پیش‌نویس ذخیره می‌شوند. مدیریت تصویری کامل موجودیت‌ها و اتصال کنترل پیوستگی به هر نما هنوز در مرحله بعد توسعه قرار دارد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
