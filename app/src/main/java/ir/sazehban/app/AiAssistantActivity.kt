@@ -267,8 +267,9 @@ private fun AiAssistantScreen(projectName: String) {
         scope.launch {
             var activeSessionId: String? = null
             try {
-                activeSessionId = ensureChatSession(normalizedText)
-                persistChatMessage(activeSessionId, "USER", normalizedText)
+                val sessionId = ensureChatSession(normalizedText)
+                activeSessionId = sessionId
+                persistChatMessage(sessionId, "USER", normalizedText)
                 val result = withContext(Dispatchers.IO) {
                     localEngine.execute(
                         instruction = normalizedText,
@@ -282,7 +283,7 @@ private fun AiAssistantScreen(projectName: String) {
                     try {
                         val previousHistory = withContext(Dispatchers.IO) {
                             historyRepository.loadMessages(
-                                activeSessionId,
+                                sessionId,
                                 AiChatHistoryScope.LOCAL_ORGANIZATION_ID,
                                 historyProjectKey,
                                 500
@@ -320,7 +321,7 @@ private fun AiAssistantScreen(projectName: String) {
                     }
                 } else result.answer
                 answer = finalAnswer
-                persistChatMessage(activeSessionId, "ASSISTANT", finalAnswer)
+                persistChatMessage(sessionId, "ASSISTANT", finalAnswer)
                 if (!status.startsWith("مدل مولد در دسترس نبود")) {
                     status = if (model != null) {
                         "مدل زبانی محلی و موتور تحلیل سازه‌بان اجرا شدند؛ داده پروژه از دستگاه خارج نشد."
