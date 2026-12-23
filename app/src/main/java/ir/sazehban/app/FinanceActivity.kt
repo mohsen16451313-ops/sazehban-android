@@ -377,7 +377,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             "command" -> {
                 voiceCommandInput = spoken
                 val amount = parseVoiceAmountRial(spoken)
-                val vendor = Regex("(?:از|به)\\s+(?:(?:آقای|اقای|خانم)\\s*)?([^،,.]+)").find(spoken)?.groupValues?.get(1)?.trim()
+                val vendor = Regex("(?:از|به)\\s+(?:(?:آقای|اقای|خانم)\\s*)?([^،,.]+?)(?:\\s+به\\s+مبلغ|\\s+مبلغ|$)").find(spoken)?.groupValues?.get(1)?.trim()
                 if (spoken.contains("پرداخت")) {
                     tab = 0
                     showPaymentForm = true
