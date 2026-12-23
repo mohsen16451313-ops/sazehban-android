@@ -706,7 +706,7 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                                     createdAt=now, updatedAt=now
                                 ))
                             }.onSuccess {
-                                expenses.add(FinExpense(id,title,amount,employee,expenseNote.trim(),"در انتظار حسابدار","","",financeDate(),expensePaymentMethod,expensePaymentTerms.trim(),paid,if(paid==amount) "PAID" else if(paid>0L) "PARTIALLY_PAID" else "UNPAID",due,expenseChequeNumber.trim().ifBlank { null },chequeDue))
+                                expenses.add(FinExpense(id,title,amount,employee,listOf(expenseVendorName.trim(), expenseNote.trim()).filter { it.isNotBlank() }.joinToString(" | "),"در انتظار حسابدار","","",financeDate(),expensePaymentMethod,expensePaymentTerms.trim(),paid,if(paid==amount) "PAID" else if(paid>0L) "PARTIALLY_PAID" else "UNPAID",due,expenseChequeNumber.trim().ifBlank { null },chequeDue))
                                 expenseTitle="";expenseVendorName="";expenseAmount="";expenseNote="";expensePaymentTerms="";expenseDueDate="";expenseChequeNumber="";expenseChequeDueDate="";expensePaidAmount="";expensePaymentMethod="CASH";showExpenseDetails=false
                                 notice="هزینه و شرایط پرداخت در پرونده مالی همین پروژه ثبت شد؛ هنوز به حسابدار سرور ارسال یا تأیید نشده است."
                                 }.onFailure { notice="ثبت هزینه ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
