@@ -116,6 +116,13 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             ?: prefs.getString("project_name", "پروژه نمونه")?.takeIf { it.isNotBlank() }
             ?: "پروژه نمونه"
     }
+    // Assistant hand-off is a prefill only. The user must review and explicitly save.
+    val assistantIntent = remember { (context as? android.app.Activity)?.intent }
+    val assistantAction = remember(project) { assistantIntent?.getStringExtra("assistant_action").orEmpty() }
+    val assistantAmount = remember(project) { assistantIntent?.getStringExtra("assistant_amount").orEmpty() }
+    val assistantCounterparty = remember(project) { assistantIntent?.getStringExtra("assistant_counterparty").orEmpty() }
+    val assistantDescription = remember(project) { assistantIntent?.getStringExtra("assistant_description").orEmpty() }
+    val assistantNote = remember(project) { assistantIntent?.getStringExtra("assistant_note").orEmpty() }
     val roomProjectId = remember(project) { financeProjectId(project) }
     val oldRoomProjectId = remember(project) { legacyFinanceProjectId(project) }
     val appLanguage = remember { SazehbanLanguage.load(context) }
@@ -334,24 +341,24 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
         })
     }
 
-    var tab by remember(project) { mutableIntStateOf(0) }
+    var tab by remember(project) { mutableIntStateOf(if (assistantAction == "expense") 1 else 0) }
     var showContractForm by remember(project) { mutableStateOf(false) }
     var showPaymentForm by remember(project) { mutableStateOf(false) }
-    var showExpenseForm by remember(project) { mutableStateOf(false) }
+    var showExpenseForm by remember(project) { mutableStateOf(assistantAction == "expense") }
     var showFinanceSafetyDetails by remember(project) { mutableStateOf(false) }
     var contractorName by remember(project) { mutableStateOf("") }; var trade by remember(project) { mutableStateOf("") }; var contractTotal by remember(project) { mutableStateOf("") }
-    var selectedContract by remember(project) { mutableStateOf<Long?>(null) }; var payAmount by remember(project) { mutableStateOf("") }; var payNote by remember(project) { mutableStateOf("") }
+    var selectedContract by remember(project) { mutableStateOf<Long?>(null) }; var payAmount by remember(project) { mutableStateOf(if (assistantAction == "payment") assistantAmount else "") }; var payNote by remember(project) { mutableStateOf(if (assistantAction == "payment") assistantNote else "") }
     var paymentRecorder by remember(project) { mutableStateOf("") }
     var search by remember(project) { mutableStateOf("") }
-    var expenseVendorName by remember(project) { mutableStateOf("") }
+    var expenseVendorName by remember(project) { mutableStateOf(if (assistantAction == "expense") assistantCounterparty else "") }
     var voiceCommandInput by remember(project) { mutableStateOf("") }
-    var expenseTitle by remember(project) { mutableStateOf("") }; var expenseAmount by remember(project) { mutableStateOf("") }; var employeeName by remember(project) { mutableStateOf("") }; var expenseNote by remember(project) { mutableStateOf("") }
-    var expensePaymentMethod by remember(project) { mutableStateOf("CASH") }
+    var expenseTitle by remember(project) { mutableStateOf(if (assistantAction == "expense") assistantDescription else "") }; var expenseAmount by remember(project) { mutableStateOf(if (assistantAction == "expense") assistantAmount else "") }; var employeeName by remember(project) { mutableStateOf("") }; var expenseNote by remember(project) { mutableStateOf(if (assistantAction == "expense") assistantNote else "") }
+    var expensePaymentMethod by remember(project) { mutableStateOf(if (assistantAction == "expense") "UNSPECIFIED" else "CASH") }
     var expensePaymentTerms by remember(project) { mutableStateOf("") }
     var expenseDueDate by remember(project) { mutableStateOf("") }
     var expenseChequeNumber by remember(project) { mutableStateOf("") }
     var expenseChequeDueDate by remember(project) { mutableStateOf("") }
-    var expensePaidAmount by remember(project) { mutableStateOf("") }
+    var expensePaidAmount by remember(project) { mutableStateOf(if (assistantAction == "expense") "0" else "") }
     var showExpenseDetails by remember(project) { mutableStateOf(false) }
     var isSavingExpense by remember(project) { mutableStateOf(false) }
     var expenseSearch by remember(project) { mutableStateOf("") }
@@ -360,6 +367,29 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     var voicePreview by remember(project) { mutableStateOf("") }
     var isListening by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
+    LaunchedEffect(assistantAction, assistantCounterparty, contracts.size) {
+        if (assistantAction == "payment" && assistantCounterparty.isNotBlank() && contracts.isNotEmpty()) {
+            val matches = contracts.filter {
+                it.name.contains(assistantCounterparty, ignoreCase = true) ||
+                    assistantCounterparty.contains(it.name, ignoreCase = true)
+            }
+            if (matches.size == 1) {
+                selectedContract = matches.single().id
+                showPaymentForm = true
+                tab = 0
+                notice = "قرارداد طرف حساب از روی سوابق پروژه پیشنهاد شد؛ پیش از ذخیره، نام قرارداد و مبلغ را بررسی کنید."
+            } else if (matches.size > 1) {
+                notice = "چند قرارداد برای این طرف حساب پیدا شد؛ قرارداد درست را خودتان انتخاب کنید."
+            } else {
+                notice = "طرف حساب در قراردادهای این پروژه تطبیق قطعی نداشت؛ قرارداد صحیح را از فهرست انتخاب کنید."
+            }
+        } else if (assistantAction == "payment" && assistantCounterparty.isBlank()) {
+            notice = "برای پیش‌نویس پرداخت، انتخاب قرارداد و طرف حساب الزامی است."
+        }
+        if (assistantAction == "expense") {
+            notice = "فرمان دستیار به فرم هزینه منتقل شد؛ نام ثبت‌کننده و جزئیات را بازبینی و سپس ارسال کنید."
+        }
+    }
     val speechRecognizer = remember(context) {
         runCatching {
             if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
