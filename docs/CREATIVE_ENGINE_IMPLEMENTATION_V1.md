@@ -11,6 +11,7 @@
 - `CreativeJobContract`: قرارداد نسخه‌دار job، asset، capability و state machine؛ کنترل رضایت سرور و منع ارسال PRIVATE_ONLY.
 - `CreativeEngineRouter`: انتخاب local-first براساس وظیفه، مجوز مدل، زبان، وضوح، مدت، RAM، فضای ذخیره، دما و رضایت سرور.
 - `CreativeContinuityEngine`: Story Bible نسخه‌دار، fingerprint پایدار و کنترل ارجاع شخصیت/مکان/اشیا و هشدار تغییر لباس قفل‌شده.
+- `CreativeRenderApiClient`: کلاینت HTTPS احراز هویت‌شده با token provider تزریقی، درخواست‌های cancellable، idempotency key، capabilities، create/get/cancel job؛ URL دارای credential/query رد می‌شود.
 - `MediaStudioActivity`: ورودی سناریو و نمایش برنامه صحنه؛ مونتاژ محلی تصاویر با حرکت Ken Burns پویا از طریق Media3؛ TTS سیستم Android در صورت پشتیبانی زبان؛ افزودن صوت و خروجی MP4.
 - پس از export، فایل با MediaExtractor بررسی می‌شود: وجود ترک ویدئو، مدت معتبر و وجود ترک صوتی در صورت درخواست.
 
@@ -19,7 +20,8 @@
 - Planner و Story Bible فعلاً هسته دامنه‌اند؛ ذخیره‌سازی دائمی Story Bible و اتصال کامل آن به UI/پروژه هنوز باید پیاده‌سازی شود.
 - Router هسته انتخاب موتور است؛ تا زمان ثبت adapterهای واقعی و مدل‌های نصب‌شده، موتور مولد واقعی در دسترس محسوب نمی‌شود.
 - TTS فعلی به موتور و voice data نصب‌شده روی Android وابسته است؛ مدل عصبی فارسی مستقل و تضمین‌شده درون سازه‌بان نیست.
-- API و OpenAPI تعریف شده‌اند؛ سرور ایرانی provision نشده، backend عملیاتی، صف پایدار و GPU worker متصل نشده‌اند.
+- API و OpenAPI تعریف شده‌اند و کلاینت پایه اندروید اضافه شده؛ upload resumable، SSE client، persistence/outbox و retry policy هنوز در کلاینت کامل نشده‌اند.
+- سرور ایرانی provision نشده، backend عملیاتی، صف پایدار و GPU worker متصل نشده‌اند.
 - خروجی MP4 باید روی دستگاه‌های هدف decode و از نظر صدا/تصویر و گرما آزمایش شود؛ کنترل ساختاری فایل جای تست پخش واقعی را نمی‌گیرد.
 
 ## آزمون‌های افزوده‌شده
