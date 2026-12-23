@@ -139,8 +139,10 @@ object AiChatHistoryScope {
 }
 
 /** Repository encrypts all human-readable chat content before persistence. */
-class AiChatHistoryRepository(context: Context) {
-    private val dao = SazehbanDatabase.get(context.applicationContext).aiChatHistory()
+class AiChatHistoryRepository private constructor(private val dao: AiChatHistoryDao) {
+    constructor(context: Context) : this(SazehbanDatabase.get(context.applicationContext).aiChatHistory())
+
+    internal constructor(database: SazehbanDatabase) : this(database.aiChatHistory())
 
     suspend fun createSession(organizationId: String, projectKey: String, title: String): String {
         require(organizationId.isNotBlank() && projectKey.isNotBlank() && title.isNotBlank()) { "اطلاعات گفتگوی جدید ناقص است." }
