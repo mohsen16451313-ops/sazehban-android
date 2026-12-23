@@ -21,9 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import ir.sazehban.app.ai.core.PersianVoiceCommandParser
 import ir.sazehban.app.ai.core.SazehbanLocalAiEngine
-import ir.sazehban.app.ai.core.AiWorkforceOrchestrator
-import ir.sazehban.app.ai.core.AiWorkRequest
-import ir.sazehban.app.ai.core.AiDataClass
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -326,7 +323,7 @@ private fun AiAssistantScreen(projectName: String) {
             }
         }
         Text(status, color = if(status.contains("ناموفق") || status.contains("نیست") || status.contains("لازم") || status.contains("معتبر")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
-        Text("محدودیت رسانه: موتور محلی Gemini Nano در این نسخه متن و سناریو تولید می‌کند؛ تولید مستقیم تصویر، انیمیشن و MP4 هنوز موتور داخلی ندارد. صدای پاسخ با TextToSpeech نصب‌شده روی گوشی خوانده می‌شود و کیفیت/صدای فارسی به موتور گفتار دستگاه وابسته است.", style = MaterialTheme.typography.bodySmall)
+        Text("محدودیت رسانه: موتور استدلال داخلی فعلاً متن، تحلیل و طرح سناریو را پشتیبانی می‌کند؛ تولید مولد تصویر و انیمیشن ویدئویی هنوز به موتور داخلی جداگانه نیاز دارد. خواندن صوتی فعلاً از سرویس گفتار نصب‌شده روی Android استفاده می‌کند.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
