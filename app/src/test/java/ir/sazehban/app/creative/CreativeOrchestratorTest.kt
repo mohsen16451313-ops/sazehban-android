@@ -8,10 +8,13 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class CreativeOrchestratorTest {
     private class MemoryCheckpoint : CreativeOrchestrationCheckpoint {
+        private fun key(projectId: String, taskId: String, idempotencyKey: String) =
+            "$projectId::$taskId::$idempotencyKey"
         private val done = mutableMapOf<String, CreativeTaskOutput>()
-        override fun completed(projectId: String, taskId: String, idempotencyKey: String): CreativeTaskOutput? = synchronized(done) { done[taskId] }
+        override fun completed(projectId: String, taskId: String, idempotencyKey: String): CreativeTaskOutput? =
+            synchronized(done) { done[key(projectId, taskId, idempotencyKey)] }
         override fun markCompleted(projectId: String, taskId: String, idempotencyKey: String, output: CreativeTaskOutput) {
-            synchronized(done) { done[taskId] = output }
+            synchronized(done) { done[key(projectId, taskId, idempotencyKey)] = output }
         }
         override fun markFailed(projectId: String, taskId: String, reason: String, retryable: Boolean) = Unit
     }
