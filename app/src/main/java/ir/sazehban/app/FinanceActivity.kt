@@ -344,6 +344,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     var expenseChequeDueDate by remember(project) { mutableStateOf("") }
     var expensePaidAmount by remember(project) { mutableStateOf("") }
     var showExpenseDetails by remember(project) { mutableStateOf(false) }
+    var isSavingExpense by remember(project) { mutableStateOf(false) }
     var expenseSearch by remember(project) { mutableStateOf("") }
     var voiceTarget by remember(project) { mutableStateOf("title") }
     var pendingVoiceTarget by remember(project) { mutableStateOf("title") }
@@ -635,10 +636,14 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                     else if(paid<0L||paid>amount) notice="مبلغ پرداخت‌شده باید بین صفر و مبلغ کل هزینه باشد."
                     else if(expensePaymentMethod in setOf("CREDIT","INSTALLMENT") && due==null) notice="برای خرید نسیه یا اقساطی، تاریخ سررسید شمسی معتبر الزامی است."
                     else if(expensePaymentMethod=="CHEQUE" && (expenseChequeNumber.isBlank()||chequeDue==null)) notice="برای پرداخت چکی، شماره چک و تاریخ سررسید معتبر الزامی است."
-                    else {
+                    else if (isSavingExpense) {
+                        notice="ثبت همین هزینه در حال انجام است؛ از ثبت دوباره خودداری کنید."
+                    } else {
+                        isSavingExpense = true
                         val id=System.currentTimeMillis()
                         financeScope.launch {
-                            runCatching {
+                            try {
+                                runCatching {
                                 val now=System.currentTimeMillis()
                                 database.finance().insertExpense(FinanceExpenseEntity(
                                     id="screen-expense-$id", organizationId=organizationId, projectId=roomProjectId,
@@ -655,10 +660,13 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                                 expenses.add(FinExpense(id,title,amount,employee,expenseNote.trim(),"در انتظار حسابدار","","",financeDate(),expensePaymentMethod,expensePaymentTerms.trim(),paid,if(paid==amount) "PAID" else if(paid>0L) "PARTIALLY_PAID" else "UNPAID",due,expenseChequeNumber.trim().ifBlank { null },chequeDue))
                                 expenseTitle="";expenseAmount="";expenseNote="";expensePaymentTerms="";expenseDueDate="";expenseChequeNumber="";expenseChequeDueDate="";expensePaidAmount="";expensePaymentMethod="CASH";showExpenseDetails=false
                                 notice="هزینه و شرایط پرداخت در پرونده مالی همین پروژه ثبت شد؛ هنوز به حسابدار سرور ارسال یا تأیید نشده است."
-                            }.onFailure { notice="ثبت هزینه ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
+                                }.onFailure { notice="ثبت هزینه ناموفق بود: ${it.message ?: "خطای پایگاه داده"}" }
+                            } finally {
+                                isSavingExpense = false
+                            }
                         }
                     }
-                },modifier=Modifier.fillMaxWidth()){Text(tr("ارسال برای تأیید"))}
+                }, enabled=!isSavingExpense, modifier=Modifier.fillMaxWidth()){Text(if(isSavingExpense) "در حال ثبت…" else tr("ارسال برای تأیید"))}
                 }
             }
             else->{
