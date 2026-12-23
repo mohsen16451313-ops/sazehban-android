@@ -1110,6 +1110,49 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
             }){Text("انتخاب پرونده موجود")}}
         )
     }
+    receiptToMatch?.let { receipt ->
+        val candidates = linkedPayments.filter { payment ->
+            payment.currency == "IRR" && payment.amount == receipt.amountRial &&
+                payment.approvalState in setOf("APPROVED", "PAID")
+        }
+        AlertDialog(
+            onDismissRequest = { receiptToMatch = null; paymentToMatchId = "" },
+            title = { Text("تطبیق فیش با پرداخت ثبت‌شده") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("فقط پرداخت‌های تأییدشده با مبلغ دقیقاً برابر نمایش داده می‌شوند. تطبیق، پرداخت جدید ایجاد نمی‌کند.")
+                    candidates.forEach { payment ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            RadioButton(selected = paymentToMatchId == payment.id, onClick = { paymentToMatchId = payment.id })
+                            Column {
+                                Text(directoryMoneyText(payment.amount))
+                                Text(directoryJalaliDateTime(payment.paymentDate ?: payment.createdAt) + " • " + payment.approvalState, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = paymentToMatchId.isNotBlank(), onClick = {
+                    scope.launch {
+                        val result = runCatching {
+                            database.finance().linkReceiptToApprovedPayment(receipt.organizationId, receipt.projectId, receipt.contractorId, receipt.id, paymentToMatchId)
+                        }
+                        if (result.isSuccess && result.getOrDefault(0) == 1) {
+                            message = "فیش به پرداخت تأییدشده با مبلغ برابر متصل شد؛ مبلغ دوباره از مانده کسر نشد."
+                            refreshLinkedRecords(receipt.contractorId, receipt.projectId)
+                        } else {
+                            message = "تطبیق انجام نشد؛ وضعیت یا مبلغ پرداخت را دوباره بررسی کنید."
+                        }
+                        receiptToMatch = null
+                        paymentToMatchId = ""
+                    }
+                }) { Text("تأیید تطبیق") }
+            },
+            dismissButton = { TextButton(onClick = { receiptToMatch = null; paymentToMatchId = "" }) { Text("انصراف") } }
+        )
+    }
+
     if(pendingSelection!=null){
         AlertDialog(
             onDismissRequest={pendingSelection=null},
