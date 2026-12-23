@@ -283,8 +283,9 @@ components:
       type: string
       enum: [ECONOMY, BALANCED, CINEMATIC]
     PrivacyMode:
+      description: PRIVATE_ONLY is deliberately excluded; those jobs must remain on-device and never reach this server API.
       type: string
-      enum: [PRIVATE_ONLY, APPROVED_ASSETS_ONLY, FULL_PROJECT]
+      enum: [APPROVED_ASSETS_ONLY, FULL_PROJECT]
     CreateJobRequest:
       type: object
       additionalProperties: false
@@ -307,8 +308,8 @@ components:
             durationSeconds: { type: number, exclusiveMinimum: 0, maximum: 3600 }
             aspectRatio: { type: string, example: "16:9" }
         inputs:
+          description: May be empty for text-only workflows; workflow-specific validation determines required assets.
           type: array
-          minItems: 1
           items: { $ref: "#/components/schemas/AssetRef" }
         prompt:
           type: string
