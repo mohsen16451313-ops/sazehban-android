@@ -26,6 +26,7 @@ import ir.sazehban.app.ai.AiSecretStore
 import ir.sazehban.app.ai.core.PersianVoiceCommandParser
 import ir.sazehban.app.ai.core.AiCapability
 import ir.sazehban.app.ai.core.AiDataClass
+import ir.sazehban.app.ai.core.AiLocalDataTools
 import ir.sazehban.app.ai.core.AiProviderRuntime
 import ir.sazehban.app.ai.core.AiTaskRequest
 import ir.sazehban.app.ai.core.AiWorkRequest
@@ -277,7 +278,15 @@ private fun AiAssistantScreen(projectName: String) {
                     maxEstimatedCostMicros = 0L,
                     humanApproved = approveSensitiveContext
                 )
-                val workforceResult = AiWorkforceRuntime().execute(request, workforcePlan, enrichedPrompt, runtime)
+                val activeProjectForTools = projectName.ifBlank {
+                    context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
+                        .getString("project_name", "").orEmpty()
+                }
+                val connectedPrompt = if (includeProjectContext) {
+                    val databaseContext = AiLocalDataTools.readOnlyProjectContext(context, activeProjectForTools)
+                    enrichedPrompt + "\n\n" + databaseContext
+                } else enrichedPrompt
+                val workforceResult = AiWorkforceRuntime().execute(request, workforcePlan, connectedPrompt, runtime)
                 workforceExecutionText = workforceResult.reports.joinToString("\n\n") { report ->
                     "کارمند: ${report.employeeName} | حوزه: ${report.domain}\n" + (report.report ?: "اجرا نشد: ${report.failure}")
                 }
