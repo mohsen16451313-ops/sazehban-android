@@ -71,7 +71,7 @@ class ReceiptInvoiceExtractorTest {
     }
 
     @Test fun removesBidiControlsWithoutChangingPersianDigits() {
-        assertEquals("مبلغ 1200 ریال", ReceiptInvoiceExtractor.normalizeOcrText("مبلغ \\u200f۱۲۰۰ ریال"))
+        assertEquals("مبلغ 1200 ریال", ReceiptInvoiceExtractor.normalizeOcrText("مبلغ \u200f۱۲۰۰ ریال"))
     }
 
     @Test fun neverInventsCurrencyOrMissingFields() {
