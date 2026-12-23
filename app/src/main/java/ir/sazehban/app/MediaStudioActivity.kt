@@ -35,6 +35,7 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Effects
 import androidx.media3.effect.MatrixTransformation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -51,6 +52,18 @@ class MediaStudioActivity : ComponentActivity() {
             ?: "sazehban-default-media-project"
         setContent { SazehbanTheme { MediaStudioScreen(projectName, projectId) } }
     }
+}
+
+private fun hasPersistedReadAccess(context: android.content.Context, uri: Uri): Boolean {
+    if (uri.scheme != "content") return false
+    val granted = context.contentResolver.persistedUriPermissions.any {
+        it.uri == uri && it.isReadPermission
+    }
+    if (!granted) return false
+    return runCatching {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { } ?: return false
+        true
+    }.getOrDefault(false)
 }
 
 fun validateMp4Output(file: File, audioRequired: Boolean): Pair<Boolean, String> {
@@ -105,29 +118,63 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
     var ttsReady by remember { mutableStateOf(false) }
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     var draftLoaded by remember(projectId) { mutableStateOf(false) }
+    var draftStatus by remember(projectId) { mutableStateOf("در انتظار بازیابی پیش‌نویس…") }
     val draftStore = remember(context) { CreativeProjectDraftStore(context.applicationContext) }
 
     LaunchedEffect(projectId, draftStore) {
-        runCatching { draftStore.load(projectId) }
-            .onSuccess { draft ->
-                if (draft != null) {
-                    scenario = draft.scenario
-                    narration = draft.narration
-                    images = draft.imageUris.map(Uri::parse)
-                    audioUri = draft.audioUri?.let(Uri::parse)
-                    secondsPerImage = draft.secondsPerImage
-                    loopAudio = draft.loopAudio
-                    status = "پیش‌نویس ذخیره‌شده پروژه بازیابی شد."
+        try {
+            val draft = draftStore.load(projectId)
+            if (draft != null) {
+                scenario = draft.scenario
+                narration = draft.narration
+                val restoredImages = draft.imageUris.map(Uri::parse)
+                    .filter { hasPersistedReadAccess(context, it) }
+                images = restoredImages
+                val restoredAudio = draft.audioUri?.let(Uri::parse)
+                    ?.takeIf { hasPersistedReadAccess(context, it) }
+                audioUri = restoredAudio
+                secondsPerImage = draft.secondsPerImage
+                loopAudio = draft.loopAudio
+                if (scenario.isNotBlank()) {
+                    runCatching {
+                        CreativeScriptPlanner.compile(
+                            CreativeScriptBrief(
+                                title = projectName.ifBlank { "پروژه رسانه‌ای سازه‌بان" },
+                                script = scenario,
+                                targetDurationSeconds = 60,
+                                framesPerSecond = 30,
+                                width = 1280,
+                                height = 720
+                            )
+                        )
+                    }.onSuccess { plannedScenes = it.scenes; plannerWarnings = it.warnings }
                 }
+                status = when {
+                    restoredImages.size != draft.imageUris.size ->
+                        "پیش‌نویس بازیابی شد؛ برخی تصاویر دیگر در دسترس نیستند و باید دوباره انتخاب شوند."
+                    draft.audioUri != null && restoredAudio == null ->
+                        "پیش‌نویس بازیابی شد؛ فایل صوتی دیگر در دسترس نیست و باید دوباره انتخاب شود."
+                    else -> "پیش‌نویس ذخیره‌شده پروژه بازیابی شد."
+                }
+            } else {
+                status = "پروژه رسانه‌ای جدید است؛ پیش‌نویس قبلی پیدا نشد."
             }
-            .onFailure { status = "بازیابی پیش‌نویس انجام نشد: " + (it.message ?: "خطای ذخیره‌سازی") }
-        draftLoaded = true
+            draftStatus = "وضعیت پیش‌نویس: بازیابی انجام شد"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            status = "بازیابی پیش‌نویس انجام نشد: " + (error.message ?: "خطای ذخیره‌سازی")
+            draftStatus = "وضعیت پیش‌نویس: خطا در بازیابی"
+        } finally {
+            draftLoaded = true
+        }
     }
 
     LaunchedEffect(projectId, draftLoaded, scenario, narration, images, audioUri, secondsPerImage, loopAudio) {
         if (!draftLoaded) return@LaunchedEffect
         delay(650)
-        runCatching {
+        draftStatus = "وضعیت پیش‌نویس: در حال ذخیره…"
+        try {
             draftStore.save(
                 CreativeProjectDraft(
                     projectId = projectId,
@@ -135,13 +182,18 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                     scenario = scenario,
                     narration = narration,
                     imageUris = images.map(Uri::toString),
-                    audioUri = audioUri?.takeIf { it.scheme != "file" }?.toString(),
+                    audioUri = audioUri?.takeIf { it.scheme == "content" }?.toString(),
                     secondsPerImage = secondsPerImage,
                     loopAudio = loopAudio,
                     updatedAt = System.currentTimeMillis()
                 )
             )
-        }.onFailure { status = "ذخیره پیش‌نویس ناموفق بود: " + (it.message ?: "خطای ذخیره‌سازی") }
+            draftStatus = "وضعیت پیش‌نویس: ذخیره شد"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            draftStatus = "وضعیت پیش‌نویس: ذخیره ناموفق — " + (error.message ?: "خطای ذخیره‌سازی")
+        }
     }
 
     DisposableEffect(context) {
@@ -271,6 +323,15 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
         if (exporting) return
         if (images.isEmpty()) {
             status = "برای ساخت ویدئو دست‌کم یک تصویر انتخاب کنید."
+            return
+        }
+        val inaccessibleImages = images.filterNot { hasPersistedReadAccess(context, it) }
+        if (inaccessibleImages.isNotEmpty()) {
+            status = "${inaccessibleImages.size} تصویر دیگر قابل دسترسی نیست؛ آن‌ها را دوباره از حافظه انتخاب کنید."
+            return
+        }
+        if (audioUri != null && audioUri?.scheme == "content" && !hasPersistedReadAccess(context, audioUri!!)) {
+            status = "فایل صوتی دیگر قابل دسترسی نیست؛ آن را دوباره انتخاب کنید."
             return
         }
         exporting = true
@@ -549,6 +610,7 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("ذخیره دائمی در حافظه گوشی") }
                 Text(status, style = MaterialTheme.typography.bodySmall)
+                Text(draftStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Text(
