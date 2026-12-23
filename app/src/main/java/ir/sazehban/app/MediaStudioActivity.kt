@@ -33,7 +33,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.Effects
+import androidx.media3.transformer.Effects
 import androidx.media3.effect.MatrixTransformation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
