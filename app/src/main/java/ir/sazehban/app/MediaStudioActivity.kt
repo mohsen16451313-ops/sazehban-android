@@ -40,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
+import java.util.UUID
 import ir.sazehban.app.creative.*
 
 class MediaStudioActivity : ComponentActivity() {
@@ -120,6 +121,15 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
         mutableStateOf(projectName.ifBlank { "دفتر داستان سازه‌بان" })
     }
     var storyBibleRulesText by remember(projectId) { mutableStateOf("") }
+    var bibleCharacters by remember(projectId) { mutableStateOf<List<CreativeCharacterProfile>>(emptyList()) }
+    var bibleLocations by remember(projectId) { mutableStateOf<List<CreativeLocationProfile>>(emptyList()) }
+    var bibleProps by remember(projectId) { mutableStateOf<List<CreativePropProfile>>(emptyList()) }
+    var newCharacterName by remember(projectId) { mutableStateOf("") }
+    var newCharacterAppearance by remember(projectId) { mutableStateOf("") }
+    var newLocationName by remember(projectId) { mutableStateOf("") }
+    var newLocationDescription by remember(projectId) { mutableStateOf("") }
+    var newPropName by remember(projectId) { mutableStateOf("") }
+    var newPropDescription by remember(projectId) { mutableStateOf("") }
     var plannedScenes by remember { mutableStateOf<List<CreativePlannedScene>>(emptyList()) }
     var plannerWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
     var secondsPerImage by remember { mutableIntStateOf(5) }
@@ -141,6 +151,9 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                 scenario = draft.scenario
                 narration = draft.narration
                 storyBible = draft.storyBible
+                bibleCharacters = draft.storyBible?.characters.orEmpty()
+                bibleLocations = draft.storyBible?.locations.orEmpty()
+                bibleProps = draft.storyBible?.props.orEmpty()
                 storyBibleTitle = draft.storyBible?.title ?: projectName.ifBlank { "دفتر داستان سازه‌بان" }
                 storyBibleRulesText = draft.storyBible?.worldRules?.joinToString("\n").orEmpty()
                 val restoredImages = draft.imageUris.map(Uri::parse)
@@ -188,7 +201,8 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
 
     LaunchedEffect(
         projectId, draftLoaded, scenario, narration, images, audioUri,
-        secondsPerImage, loopAudio, storyBible, storyBibleTitle, storyBibleRulesText
+        secondsPerImage, loopAudio, storyBible, storyBibleTitle, storyBibleRulesText,
+        bibleCharacters, bibleLocations, bibleProps
     ) {
         if (!draftLoaded) return@LaunchedEffect
         delay(650)
@@ -212,9 +226,9 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                             projectName.ifBlank { "دفتر داستان سازه‌بان" }
                         },
                         worldRules = storyBibleRulesText.lines().map(String::trim).filter(String::isNotBlank),
-                        characters = storyBible?.characters.orEmpty(),
-                        locations = storyBible?.locations.orEmpty(),
-                        props = storyBible?.props.orEmpty()
+                        characters = bibleCharacters,
+                        locations = bibleLocations,
+                        props = bibleProps
                     )
                 )
             )
@@ -553,26 +567,93 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
         Card {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("دفتر داستان و پیوستگی پروژه", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    value = storyBibleTitle,
-                    onValueChange = { storyBibleTitle = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("عنوان دفتر داستان") }
-                )
-                OutlinedTextField(
-                    value = storyBibleRulesText,
-                    onValueChange = { storyBibleRulesText = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3,
-                    label = { Text("قوانین ثابت جهان داستان") },
-                    placeholder = { Text("هر قانون را در یک خط بنویسید؛ مانند ثبات لباس، ویژگی شخصیت و قواعد تاریخی.") }
-                )
-                Text(
-                    "قوانین و ساختار شخصیت‌ها، مکان‌ها و اشیای دفتر داستان همراه پیش‌نویس ذخیره می‌شوند. مدیریت تصویری کامل موجودیت‌ها و اتصال کنترل پیوستگی به هر نما هنوز در مرحله بعد توسعه قرار دارد.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                OutlinedTextField(value = storyBibleTitle, onValueChange = { storyBibleTitle = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("عنوان دفتر داستان") })
+                OutlinedTextField(value = storyBibleRulesText, onValueChange = { storyBibleRulesText = it },
+                    modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("قوانین ثابت جهان داستان") })
+                HorizontalDivider()
+                Text("افزودن شخصیت", style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(value = newCharacterName, onValueChange = { newCharacterName = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("نام شخصیت") }, singleLine = true)
+                OutlinedTextField(value = newCharacterAppearance, onValueChange = { newCharacterAppearance = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("چهره و ویژگی‌های ثابت") }, minLines = 2)
+                Button(onClick = {
+                    val name = newCharacterName.trim()
+                    val appearance = newCharacterAppearance.trim()
+                    if (name.isNotBlank() && appearance.isNotBlank() && bibleCharacters.size < 100) {
+                        bibleCharacters = bibleCharacters + CreativeCharacterProfile(UUID.randomUUID().toString(), name, appearance)
+                        newCharacterName = ""; newCharacterAppearance = ""
+                    } else status = "نام و ویژگی‌های شخصیت را وارد کنید؛ سقف ۱۰۰ شخصیت است."
+                }) { Text("ثبت شخصیت") }
+                bibleCharacters.forEachIndexed { index, item ->
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedTextField(value = item.displayName, onValueChange = { value ->
+                                bibleCharacters = bibleCharacters.toMutableList().also { it[index] = item.copy(displayName = value) }
+                            }, modifier = Modifier.fillMaxWidth(), label = { Text("نام") }, singleLine = true)
+                            OutlinedTextField(value = item.canonicalAppearance, onValueChange = { value ->
+                                bibleCharacters = bibleCharacters.toMutableList().also { it[index] = item.copy(canonicalAppearance = value) }
+                            }, modifier = Modifier.fillMaxWidth(), label = { Text("ویژگی‌های ثابت") }, minLines = 2)
+                            TextButton(onClick = { bibleCharacters = bibleCharacters.filterNot { it.id == item.id } }) { Text("حذف شخصیت") }
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Text("افزودن مکان", style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(value = newLocationName, onValueChange = { newLocationName = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("نام مکان") }, singleLine = true)
+                OutlinedTextField(value = newLocationDescription, onValueChange = { newLocationDescription = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("توصیف ثابت مکان") }, minLines = 2)
+                Button(onClick = {
+                    val name = newLocationName.trim()
+                    val description = newLocationDescription.trim()
+                    if (name.isNotBlank() && description.isNotBlank() && bibleLocations.size < 100) {
+                        bibleLocations = bibleLocations + CreativeLocationProfile(UUID.randomUUID().toString(), name, description)
+                        newLocationName = ""; newLocationDescription = ""
+                    } else status = "نام و توصیف مکان را وارد کنید؛ سقف ۱۰۰ مکان است."
+                }) { Text("ثبت مکان") }
+                bibleLocations.forEachIndexed { index, item ->
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedTextField(value = item.displayName, onValueChange = { value ->
+                                bibleLocations = bibleLocations.toMutableList().also { it[index] = item.copy(displayName = value) }
+                            }, modifier = Modifier.fillMaxWidth(), label = { Text("نام مکان") }, singleLine = true)
+                            OutlinedTextField(value = item.canonicalDescription, onValueChange = { value ->
+                                bibleLocations = bibleLocations.toMutableList().also { it[index] = item.copy(canonicalDescription = value) }
+                            }, modifier = Modifier.fillMaxWidth(), label = { Text("توصیف مکان") }, minLines = 2)
+                            TextButton(onClick = { bibleLocations = bibleLocations.filterNot { it.id == item.id } }) { Text("حذف مکان") }
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Text("افزودن شیء کلیدی", style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(value = newPropName, onValueChange = { newPropName = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("نام شیء") }, singleLine = true)
+                OutlinedTextField(value = newPropDescription, onValueChange = { newPropDescription = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("توصیف و مشخصات ثابت") }, minLines = 2)
+                Button(onClick = {
+                    val name = newPropName.trim()
+                    val description = newPropDescription.trim()
+                    if (name.isNotBlank() && description.isNotBlank() && bibleProps.size < 200) {
+                        bibleProps = bibleProps + CreativePropProfile(UUID.randomUUID().toString(), name, description)
+                        newPropName = ""; newPropDescription = ""
+                    } else status = "نام و توصیف شیء را وارد کنید؛ سقف ۲۰۰ شیء است."
+                }) { Text("ثبت شیء") }
+                bibleProps.forEachIndexed { index, item ->
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedTextField(value = item.displayName, onValueChange = { value ->
+                                bibleProps = bibleProps.toMutableList().also { it[index] = item.copy(displayName = value) }
+                            }, modifier = Modifier.fillMaxWidth(), label = { Text("نام شیء") }, singleLine = true)
+                            OutlinedTextField(value = item.canonicalDescription, onValueChange = { value ->
+                                bibleProps = bibleProps.toMutableList().also { it[index] = item.copy(canonicalDescription = value) }
+                            }, modifier = Modifier.fillMaxWidth(), label = { Text("توصیف شیء") }, minLines = 2)
+                            TextButton(onClick = { bibleProps = bibleProps.filterNot { it.id == item.id } }) { Text("حذف شیء") }
+                        }
+                    }
+                }
+                Text("تغییرات دفتر داستان به‌صورت خودکار ذخیره می‌شوند. سقف مجاز: ۱۰۰ شخصیت، ۱۰۰ مکان و ۲۰۰ شیء.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Card {
