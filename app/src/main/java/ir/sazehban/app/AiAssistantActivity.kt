@@ -22,8 +22,14 @@ import ir.sazehban.app.ai.core.PersianVoiceCommandParser
 import ir.sazehban.app.ai.core.AssistantClarificationPlanner
 import ir.sazehban.app.ai.core.SazehbanLocalAiEngine
 import ir.sazehban.app.data.AiResponseFeedbackEntity
+import ir.sazehban.app.data.AiChatHistoryRepository
+import ir.sazehban.app.data.AiChatHistoryScope
+import ir.sazehban.app.data.AiChatSession
+import ir.sazehban.app.data.AiChatMessage
 import ir.sazehban.app.data.SazehbanDatabase
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 class AiAssistantActivity : ComponentActivity() {
@@ -38,6 +44,14 @@ class AiAssistantActivity : ComponentActivity() {
 private fun AiAssistantScreen(projectName: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val localEngine = remember(context) { SazehbanLocalAiEngine(context.applicationContext) }
+    val historyRepository = remember(context) { AiChatHistoryRepository(context.applicationContext) }
+    val historyProjectName = remember(context, projectName) {
+        projectName.ifBlank {
+            context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
+                .getString("project_name", "").orEmpty()
+        }
+    }
+    val historyProjectKey = remember(historyProjectName) { AiChatHistoryScope.projectKey(historyProjectName) }
     var ttsReady by remember { mutableStateOf(false) }
     var speechStatus by remember { mutableStateOf("آماده‌سازی موتور گفتار دستگاه…") }
     val textToSpeech = remember(context) {
@@ -72,8 +86,72 @@ private fun AiAssistantScreen(projectName: String) {
     var status by remember { mutableStateOf("موتور داخلی سازه‌بان آماده است؛ پردازش بدون اینترنت انجام می‌شود.") }
     var busy by remember { mutableStateOf(false) }
     var includeProjectContext by remember { mutableStateOf(projectName.isNotBlank()) }
+    var currentSessionId by remember { mutableStateOf<String?>(null) }
+    var chatMessages by remember { mutableStateOf<List<AiChatMessage>>(emptyList()) }
+    var recentSessions by remember { mutableStateOf<List<AiChatSession>>(emptyList()) }
+    var showHistory by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
+
+    LaunchedEffect(historyProjectKey) {
+        try {
+            val organizationId = AiChatHistoryScope.LOCAL_ORGANIZATION_ID
+            val sessions = withContext(Dispatchers.IO) {
+                historyRepository.recentSessions(organizationId, historyProjectKey)
+            }
+            recentSessions = sessions
+            val latest = sessions.firstOrNull()
+            if (latest != null) {
+                currentSessionId = latest.id
+                val loaded = withContext(Dispatchers.IO) {
+                    historyRepository.loadMessages(latest.id, organizationId, historyProjectKey)
+                }
+                chatMessages = loaded
+                answer = loaded.lastOrNull { it.role == "ASSISTANT" }?.content.orEmpty()
+                lastAnsweredPrompt = loaded.lastOrNull { it.role == "USER" }?.content.orEmpty()
+                lastAnsweredProject = historyProjectName
+            }
+        } catch (error: Exception) {
+            status = error.message ?: "بارگذاری تاریخچه گفتگو ناموفق بود."
+        }
+    }
+
+    suspend fun ensureChatSession(seed: String): String {
+        currentSessionId?.let { existing ->
+            val found = withContext(Dispatchers.IO) {
+                historyRepository.recentSessions(AiChatHistoryScope.LOCAL_ORGANIZATION_ID, historyProjectKey, 100)
+                    .any { it.id == existing }
+            }
+            if (found) return existing
+        }
+        val created = withContext(Dispatchers.IO) {
+            historyRepository.createSession(
+                AiChatHistoryScope.LOCAL_ORGANIZATION_ID,
+                historyProjectKey,
+                seed.take(80).ifBlank { "گفتگوی جدید" }
+            )
+        }
+        currentSessionId = created
+        recentSessions = withContext(Dispatchers.IO) {
+            historyRepository.recentSessions(AiChatHistoryScope.LOCAL_ORGANIZATION_ID, historyProjectKey)
+        }
+        return created
+    }
+
+    suspend fun persistChatMessage(sessionId: String, role: String, content: String) {
+        if (content.isBlank()) return
+        withContext(Dispatchers.IO) {
+            historyRepository.appendMessage(
+                sessionId, AiChatHistoryScope.LOCAL_ORGANIZATION_ID, historyProjectKey, role, content
+            )
+        }
+        chatMessages = withContext(Dispatchers.IO) {
+            historyRepository.loadMessages(sessionId, AiChatHistoryScope.LOCAL_ORGANIZATION_ID, historyProjectKey)
+        }
+        recentSessions = withContext(Dispatchers.IO) {
+            historyRepository.recentSessions(AiChatHistoryScope.LOCAL_ORGANIZATION_ID, historyProjectKey)
+        }
+    }
     val speechInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
@@ -124,6 +202,16 @@ private fun AiAssistantScreen(projectName: String) {
             answer = "برای اینکه اطلاعات اشتباه ثبت نشود، لطفاً فقط این مورد را مشخص کنید:\n\n" + clarification.text
             status = "در انتظار پاسخ شما؛ هنوز هیچ اطلاعاتی ثبت نشده است."
             workforceExecutionText = ""
+            val clarificationAnswer = answer
+            scope.launch {
+                try {
+                    val sessionId = ensureChatSession(incomingText)
+                    persistChatMessage(sessionId, "USER", incomingText)
+                    persistChatMessage(sessionId, "ASSISTANT", clarificationAnswer)
+                } catch (error: Exception) {
+                    status = error.message ?: "ذخیره گفتگوی تکمیلی ناموفق بود."
+                }
+            }
             return
         }
         if (parsedRequest.intent in setOf(
@@ -151,21 +239,32 @@ private fun AiAssistantScreen(projectName: String) {
         workforceExecutionText = ""
         showSpecialistReports = false
         scope.launch {
+            var activeSessionId: String? = null
             try {
-                val result = localEngine.execute(
-                    instruction = normalizedText,
-                    projectName = activeProjectName,
-                    includeProjectData = includeProjectContext
-                )
+                activeSessionId = ensureChatSession(normalizedText)
+                persistChatMessage(activeSessionId, "USER", normalizedText)
+                val result = withContext(Dispatchers.IO) {
+                    localEngine.execute(
+                        instruction = normalizedText,
+                        projectName = activeProjectName,
+                        includeProjectData = includeProjectContext
+                    )
+                }
                 workforceExecutionText = result.specialistReports
                 answer = result.answer
+                persistChatMessage(activeSessionId, "ASSISTANT", result.answer)
                 status = if (result.usedProjectData) {
-                    "تحلیل کاملاً داخلی انجام شد؛ داده پروژه فقط روی همین دستگاه خوانده شد."
+                    "تحلیل داخلی انجام شد؛ داده پروژه فقط روی همین دستگاه خوانده شد."
                 } else {
-                    "تحلیل کاملاً داخلی انجام شد؛ هیچ داده‌ای به اینترنت ارسال نشد."
+                    "تحلیل داخلی انجام شد؛ هیچ داده‌ای به اینترنت ارسال نشد."
                 }
             } catch (error: Exception) {
-                status = error.message ?: "اجرای موتور داخلی ناموفق بود."
+                val failureMessage = error.message ?: "اجرای موتور داخلی ناموفق بود."
+                answer = failureMessage
+                activeSessionId?.let { sessionId ->
+                    runCatching { persistChatMessage(sessionId, "ASSISTANT", failureMessage) }
+                }
+                status = failureMessage
             } finally {
                 busy = false
             }
@@ -183,22 +282,77 @@ private fun AiAssistantScreen(projectName: String) {
                 Text("دستیار اجرایی پروژه", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("پروژه: " + projectName.ifBlank { "انتخاب نشده" }, style = MaterialTheme.typography.labelMedium)
             }
-            TextButton(onClick = { context.startActivity(Intent(context, AiKnowledgeActivity::class.java)) }) {
-                Text("مرکز دانش")
+            Row {
+                TextButton(onClick = { showHistory = !showHistory }) { Text("گفتگوها") }
+                TextButton(onClick = { context.startActivity(Intent(context, AiKnowledgeActivity::class.java)) }) {
+                    Text("مرکز دانش")
+                }
             }
         }
         Text(
-            "موتور محلی و آفلاین فعال است؛ مدل زبانی مولد در این نسخه نصب نیست.",
+            "موتور محلی و آفلاین فعال است؛ مدل زبانی مولد در این نسخه نصب نیست. تاریخچه گفتگو روی همین دستگاه و با کلید Android Keystore رمزگذاری می‌شود.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (lastAnsweredPrompt.isNotBlank()) {
-            SazehbanChatMessage("شما", lastAnsweredPrompt, isUser = true)
+        if (showHistory) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("گفتگوهای قبلی همین پروژه", style = MaterialTheme.typography.titleSmall)
+                    if (recentSessions.isEmpty()) {
+                        Text("هنوز گفتگویی ذخیره نشده است.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        recentSessions.forEach { session ->
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        try {
+                                            val loaded = withContext(Dispatchers.IO) {
+                                                historyRepository.loadMessages(
+                                                    session.id,
+                                                    AiChatHistoryScope.LOCAL_ORGANIZATION_ID,
+                                                    historyProjectKey
+                                                )
+                                            }
+                                            currentSessionId = session.id
+                                            chatMessages = loaded
+                                            answer = loaded.lastOrNull { it.role == "ASSISTANT" }?.content.orEmpty()
+                                            lastAnsweredPrompt = loaded.lastOrNull { it.role == "USER" }?.content.orEmpty()
+                                            lastAnsweredProject = historyProjectName
+                                            feedbackSaved = false
+                                            feedbackStatus = ""
+                                            workforceExecutionText = ""
+                                            showHistory = false
+                                            status = "گفتگوی ذخیره‌شده بارگذاری شد."
+                                        } catch (error: Exception) {
+                                            status = error.message ?: "بازکردن گفتگوی قبلی ناموفق بود."
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    session.title + " · " +
+                                        java.text.DateFormat.getDateTimeInstance(
+                                            java.text.DateFormat.SHORT,
+                                            java.text.DateFormat.SHORT,
+                                            Locale("fa", "IR")
+                                        ).format(java.util.Date(session.updatedAt))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        chatMessages.takeLast(30).forEach { message ->
+            SazehbanChatMessage(
+                if (message.role == "USER") "شما" else "دستیار سازه‌بان",
+                message.content,
+                isUser = message.role == "USER"
+            )
         }
         if (busy) {
             SazehbanChatMessage("دستیار سازه‌بان", "در حال تحلیل درخواست و بررسی اطلاعات مجاز پروژه…", isUser = false)
-        } else if (answer.isNotBlank()) {
-            SazehbanChatMessage("دستیار سازه‌بان", answer, isUser = false)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("درخواست شما", style = MaterialTheme.typography.titleMedium)
@@ -350,8 +504,22 @@ private fun AiAssistantScreen(projectName: String) {
                         modifier = Modifier.weight(1f)
                     ) { Text(if (busy) "در حال تحلیل محلی…" else if (pendingClarificationQuestion != null) "ارسال پاسخ" else "ارسال درخواست") }
                     OutlinedButton(
-                        enabled = !busy && (prompt.isNotBlank() || answer.isNotBlank()),
-                        onClick = { prompt = ""; answer = ""; status = "متن گفت‌وگو پاک شد." },
+                        enabled = !busy && (prompt.isNotBlank() || chatMessages.isNotEmpty() || answer.isNotBlank()),
+                        onClick = {
+                            prompt = ""
+                            answer = ""
+                            lastAnsweredPrompt = ""
+                            feedbackCorrection = ""
+                            feedbackStatus = ""
+                            feedbackSaved = false
+                            workforceExecutionText = ""
+                            pendingClarificationQuestion = null
+                            pendingClarificationRequest = ""
+                            currentSessionId = null
+                            chatMessages = emptyList()
+                            showHistory = false
+                            status = "گفتگوی تازه آماده است؛ گفتگوهای قبلی در تاریخچه باقی می‌مانند."
+                        },
                         modifier = Modifier.weight(1f)
                     ) { Text("گفت‌وگوی جدید") }
                 }

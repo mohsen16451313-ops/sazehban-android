@@ -411,8 +411,8 @@ interface AiKnowledgeDao {
 }
 
 @Database(
-    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class, AiResearchSourceEntity::class, AiKnowledgeDocumentEntity::class, AiResponseFeedbackEntity::class],
-    version = 15,
+    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class, AiResearchSourceEntity::class, AiKnowledgeDocumentEntity::class, AiResponseFeedbackEntity::class, AiChatSessionEntity::class, AiChatMessageEntity::class],
+    version = 16,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -427,6 +427,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
     abstract fun globalSearch(): ProjectGlobalSearchDao
     abstract fun aiKnowledge(): AiKnowledgeDao
     abstract fun aiResponseFeedback(): AiResponseFeedbackDao
+    abstract fun aiChatHistory(): AiChatHistoryDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -622,6 +623,17 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+
+        val MIGRATION_15_16 = object : androidx.room.migration.Migration(15, 16) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS ai_chat_sessions (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectKey TEXT NOT NULL, titleCiphertext TEXT NOT NULL, titleIv TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, archived INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ai_chat_sessions_organizationId_projectKey_updatedAt ON ai_chat_sessions(organizationId, projectKey, updatedAt)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS ai_chat_messages (id TEXT NOT NULL, sessionId TEXT NOT NULL, organizationId TEXT NOT NULL, projectKey TEXT NOT NULL, role TEXT NOT NULL, contentCiphertext TEXT NOT NULL, contentIv TEXT NOT NULL, sequence INTEGER NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_ai_chat_messages_sessionId_sequence ON ai_chat_messages(sessionId, sequence)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ai_chat_messages_organizationId_projectKey_createdAt ON ai_chat_messages(organizationId, projectKey, createdAt)")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -630,7 +642,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).build().also { INSTANCE = it }
             }
     }
 }

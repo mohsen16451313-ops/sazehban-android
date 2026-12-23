@@ -47,6 +47,8 @@ class DatabaseMigration14To15Test {
         )
         try {
             rawDatabase.execSQL("DROP TABLE IF EXISTS ai_response_feedback")
+            rawDatabase.execSQL("DROP TABLE IF EXISTS ai_chat_messages")
+            rawDatabase.execSQL("DROP TABLE IF EXISTS ai_chat_sessions")
             rawDatabase.version = 14
         } finally {
             rawDatabase.close()
@@ -56,7 +58,7 @@ class DatabaseMigration14To15Test {
             context,
             SazehbanDatabase::class.java,
             databaseName
-        ).addMigrations(SazehbanDatabase.MIGRATION_14_15).build()
+        ).addMigrations(SazehbanDatabase.MIGRATION_14_15, SazehbanDatabase.MIGRATION_15_16).build()
 
         try {
             val database = migratedDatabase.openHelper.writableDatabase
