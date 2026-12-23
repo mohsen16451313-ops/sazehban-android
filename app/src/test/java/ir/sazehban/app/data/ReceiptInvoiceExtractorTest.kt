@@ -112,4 +112,22 @@ class ReceiptInvoiceExtractorTest {
         assertNull(ReceiptInvoiceExtractor.classifyDocument("گزارش روزانه کارگاه"))
     }
 
+
+    @Test fun excludesMetadataNoiseAndUsesLastThreeNumbersForInvoiceItem() {
+        val draft = ReceiptInvoiceExtractor.extract(
+            """
+            شماره پیگیری: ۱۲۳۴۵ شماره کارت: ۶۰۳۷۹۹۱۲۳۴۵۶۷۸۹۰
+            تلفن فروشنده: ۰۹۱۲۱۲۳۴۵۶۷
+            تاریخ: ۱۴۰۳/۰۲/۱۵ شماره فاکتور: ۱۲۳
+            سیمان تیپ ۲ ۱۰ کیسه ۵۰۰۰۰۰ ۵۰۰۰۰۰۰
+            جمع کل: ۵۰۰۰۰۰۰
+            واحد پول: ریال
+            """.trimIndent()
+        )
+        assertEquals(1, draft.lines.size)
+        assertEquals("سیمان تیپ 2", draft.lines.single().description.value)
+        assertEquals("10 کیسه", draft.lines.single().quantity.value)
+        assertEquals(500000L, draft.lines.single().unitPriceMinor.value)
+        assertEquals(5000000L, draft.lines.single().lineTotalMinor.value)
+    }
 }

@@ -1,6 +1,7 @@
 package ir.sazehban.app.ai.core
 
 import android.content.Context
+import ir.sazehban.app.data.SazehbanDatabase
 import java.text.Normalizer
 import java.util.Locale
 
@@ -45,7 +46,45 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
             AiLocalDataTools.readOnlyProjectContext(appContext, projectName)
         } else ""
 
-        val evidence = if (contextText.isNotBlank()) retrieve(normalized, contextText) else emptyList()
+        val projectEvidence = if (contextText.isNotBlank()) retrieve(normalized, contextText) else emptyList()
+        val verifiedKnowledge = runCatching {
+            SazehbanDatabase.get(appContext).aiKnowledge().allVerifiedKnowledge(100)
+        }.getOrDefault(emptyList())
+        val queryTerms = tokens(normalized).filter { it.length > 1 }.toSet()
+        val knowledgeCandidates = verifiedKnowledge.mapNotNull { document ->
+            val searchable = tokens(document.title + " " + document.plainText).toSet()
+            val matchedTerms = queryTerms.intersect(searchable)
+            if (matchedTerms.isEmpty()) null else {
+                val corroboratingDomains = verifiedKnowledge.asSequence()
+                    .filter { it.id != document.id && it.sourceId != document.sourceId && it.domain != document.domain }
+                    .filter { other ->
+                        matchedTerms.intersect(tokens(other.title + " " + other.plainText).toSet()).size >= 2
+                    }
+                    .map { it.domain }
+                    .distinct()
+                    .count()
+                val referenceTime = document.publishedAt ?: document.fetchedAt
+                val ageDays = ((System.currentTimeMillis() - referenceTime).coerceAtLeast(0L) / 86_400_000L)
+                val freshness = when {
+                    ageDays <= 30 -> "تازه (تا ۳۰ روز)"
+                    ageDays <= 180 -> "نسبتاً تازه (تا ۶ ماه)"
+                    ageDays <= 365 -> "قدیمی‌تر از ۶ ماه"
+                    else -> "قدیمی؛ نیازمند بازبینی"
+                }
+                val score = matchedTerms.size * 10 + corroboratingDomains.coerceAtMost(3) * 2 -
+                    (ageDays / 90).toInt().coerceAtMost(8)
+                Triple(score, document, "هم‌پوشانی موضوعی: " + matchedTerms.size +
+                    " واژه؛ دامنه‌های دیگرِ هم‌موضوع: " + corroboratingDomains +
+                    "؛ تازگی: " + freshness)
+            }
+        }.sortedByDescending { it.first }
+        val knowledgeEvidence = knowledgeCandidates.take(8).map { (_, document, quality) ->
+            "دانش تأییدشده (بازبینی انسانی): ${document.title} | ناشر: ${document.sourceLabel} | " +
+                quality + " | تاریخ انتشار/دریافت: " + java.text.DateFormat.getDateInstance().format(
+                    java.util.Date(document.publishedAt ?: document.fetchedAt)
+                ) + " | نشانی: ${document.url} | " + document.plainText.take(420)
+        }
+        val evidence = (projectEvidence + knowledgeEvidence).distinct().take(18)
         val reports = plan.assignments.map { assignment ->
             val relevant = if (contextText.isBlank()) emptyList() else retrieveForDomain(assignment.domain, contextText)
             buildString {
@@ -86,8 +125,8 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
         }
         val evidenceReport = if (contextText.isNotBlank()) {
             buildString {
-                appendLine("### شواهد بازیابی‌شده از پایگاه داده همین پروژه")
-                if (evidence.isEmpty()) appendLine("رکوردی با ارتباط متنی کافی پیدا نشد؛ نتیجه‌گیری عددی انجام نمی‌شود.")
+                appendLine("### شواهد محلی پروژه و دانش تأییدشده")
+                if (evidence.isEmpty()) appendLine("رکورد یا دانش تأییدشده با ارتباط متنی کافی پیدا نشد؛ نتیجه‌گیری عددی انجام نمی‌شود.")
                 else evidence.forEach { appendLine("- " + it) }
             }
         } else "داده‌های پروژه در این درخواست بارگذاری نشدند."

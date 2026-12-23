@@ -13,6 +13,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // شناسه برنامه را برای سازگاری با نصب‌های قبلی تغییر ندهید.
         // نسخه نمایشی 1.30.0؛ کد نصب در CI از شماره یکتای اجرای workflow گرفته می‌شود.
         // این کار تضمین می‌کند هر APK بعدی versionCode بزرگ‌تری از APK قبلی داشته باشد.
@@ -47,12 +48,16 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+// Kotlin 2.4 uses the typed compilerOptions DSL; keep bytecode target aligned with Java 17.
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -66,9 +71,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    ksp("androidx.room:room-compiler:2.6.1")
+    // Room 2.8.5 supports modern Kotlin/KSP2 processing; keep runtime, KTX and compiler aligned.
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-ktx:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
@@ -76,7 +82,14 @@ dependencies {
     // Optional on-device Persian/Arabic OCR; language models are downloaded on demand.
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("androidx.media3:media3-transformer:1.9.0")
+    // On-device generative language model runtime; model weights are imported separately, never bundled in the APK.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    // OkHttp DNS pinning prevents DNS rebinding between address validation and connection.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:core-ktx:1.6.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
 

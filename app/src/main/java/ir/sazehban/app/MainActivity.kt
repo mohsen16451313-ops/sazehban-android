@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "sazehban_daily_backup", ExistingPeriodicWorkPolicy.KEEP, backupRequest
         )
+        ir.sazehban.app.ai.research.AiResearchScheduler.schedulePeriodic(this)
         setContent { SazehbanTheme { SazehbanApp() } }
     }
 }
@@ -294,7 +295,7 @@ private fun SazehbanApp() {
                             }
                         sql.execSQL(
                             "UPDATE local_projects SET name = ?, updatedAt = ? WHERE id = ? AND organizationId = ?",
-                            arrayOf(newName, System.currentTimeMillis(), oldProjectId, organizationId)
+                            arrayOf<Any?>(newName, System.currentTimeMillis(), oldProjectId, organizationId)
                         )
                     }
                 }

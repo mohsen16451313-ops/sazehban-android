@@ -26,7 +26,7 @@ data class InvoiceExtractionDraft(
 ) { val requiresHumanReview: Boolean = true }
 
 object ReceiptInvoiceExtractor {
-    private val amountRegex = Regex("""(?<![\p{L}\d])([0-9][0-9,٬٫. ]{0,18})""")
+    private val amountRegex = Regex("""(?<![\p{L}\d])([0-9][0-9,٬٫.]{0,18})""")
     private val dateRegex = Regex("""(?<!\d)(1[34]\d{2}|20\d{2})[/-](0?[1-9]|1[0-2])[/-](0?[1-9]|[12]\d|3[01])(?!\d)""")
     private val bidiControls = setOf('\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069')
 
@@ -58,6 +58,25 @@ object ReceiptInvoiceExtractor {
             receiptSignals.any { text.contains(it) } -> "رسید هزینه"
             else -> null
         }
+    }
+
+    private val nonItemLineSignals = listOf(
+        "تاریخ", "شماره", "فاکتور", "شناسه", "کد پیگیری", "رهگیری", "مرجع",
+        "تلفن", "موبایل", "تماس", "آدرس", "نشانی", "کد پستی", "شبا", "حساب",
+        "کارت", "ترمینال", "پوز", "مالیات", "تخفیف", "جمع", "مبلغ", "قابل پرداخت",
+        "پرداخت", "فروشنده", "خریدار", "صادرکننده", "ساعت", "سریال", "subtotal",
+        "total", "tax", "invoice", "receipt", "terminal", "tracking"
+    )
+
+    /** Accept only plausible product rows; identifiers and summary fields are not line items. */
+    private fun isLikelyInvoiceItemLine(line: String): Boolean {
+        val lower = line.lowercase(Locale.ROOT)
+        if (dateRegex.containsMatchIn(line) || nonItemLineSignals.any(lower::contains)) return false
+        val numbers = amountRegex.findAll(line).toList()
+        if (numbers.size !in 2..5 || line.length < 8) return false
+        val descriptionEnd = if (numbers.size >= 3) numbers[numbers.size - 3].range.first else numbers.first().range.first
+        val description = line.substring(0, descriptionEnd).trim()
+        return description.count { it.isLetter() } >= 3
     }
 
     fun extract(ocrText: String): InvoiceExtractionDraft {
@@ -101,21 +120,23 @@ object ReceiptInvoiceExtractor {
             else -> null
         }
 
-        val itemLines = lines.filter { line ->
-            val lower = line.lowercase(Locale.ROOT)
-            val looksLikeHeaderOrTotal = listOf("تاریخ", "شماره", "جمع", "مالیات", "تخفیف", "مبلغ کل", "قابل پرداخت", "subtotal", "total", "tax").any(lower::contains)
-            !looksLikeHeaderOrTotal && amountRegex.findAll(line).count() >= 2 && line.length > 8
-        }.take(100).map { line ->
+        val itemLines = lines.filter(::isLikelyInvoiceItemLine).take(50).map { line ->
             val nums = amountRegex.findAll(line).toList()
-            val first = nums.first()
-            val last = nums.last()
-            val description = line.substring(0, first.range.first).trim().takeIf(String::isNotBlank)
-            val quantity = line.substring(first.range.last + 1, last.range.first).trim().takeIf(String::isNotBlank)
+            val totalMatch = nums.last()
+            val unitPriceMatch = nums[nums.lastIndex - 1]
+            val quantityMatch = nums.getOrNull(nums.lastIndex - 2)
+            val descriptionEnd = quantityMatch?.range?.first ?: nums.first().range.first
+            val description = line.substring(0, descriptionEnd).trim().takeIf(String::isNotBlank)
+            val quantity = if (quantityMatch != null) {
+                line.substring(quantityMatch.range.first, unitPriceMatch.range.first).trim().takeIf(String::isNotBlank)
+            } else {
+                line.substring(nums.first().range.last + 1, unitPriceMatch.range.first).trim().takeIf(String::isNotBlank)
+            }
             ExtractedInvoiceLine(
-                ExtractedField(description, if (description != null) 0.65f else 0f, line),
-                ExtractedField(quantity, if (quantity != null) 0.55f else 0f, line),
-                ExtractedField(parseMinor(first.value), 0.55f, line),
-                ExtractedField(parseMinor(last.value), 0.65f, line)
+                ExtractedField(description, if (description != null) 0.78f else 0f, line),
+                ExtractedField(quantity, if (quantity != null) 0.68f else 0f, line),
+                ExtractedField(parseMinor(unitPriceMatch.value), 0.62f, line),
+                ExtractedField(parseMinor(totalMatch.value), 0.72f, line)
             )
         }
 

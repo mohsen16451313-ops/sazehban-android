@@ -12,6 +12,7 @@ on:
       - feature/ux-simplification-workflows-v1
       - feature/receipt-invoice-extraction-v1
       - feature/executive-ai-voice-ocr-v2
+      - feature/ai-self-learning-research-v1
   push:
     branches:
       - main
@@ -31,6 +32,7 @@ on:
       - feature/receipt-invoice-extraction-v1
       - feature/scan-to-ledger-automation-v1
       - feature/executive-ai-voice-ocr-v2
+      - feature/ai-self-learning-research-v1
 # Every capability commit on this branch is built before release review.
 # UX simplification changes are validated on their exact head commit.
 permissions:
@@ -42,6 +44,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -55,7 +58,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
       - name: Verify project files
         run: |
           test -f settings.gradle.kts
@@ -63,6 +66,26 @@ jobs:
           test -f app/src/main/AndroidManifest.xml
       - name: Run governance and unit tests
         run: gradle testDebugUnitTest --stacktrace
+      - name: Enable KVM access for Android Emulator
+        run: |
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::GitHub runner does not expose /dev/kvm; hardware-accelerated emulator tests cannot run."
+            exit 1
+          fi
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          echo "KVM device is available to the emulator runner."
+      - name: Run Room migration instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          # Keep hardware acceleration enabled; the preceding step grants this ephemeral runner access to /dev/kvm.
+          emulator-boot-timeout: 600
+          script: gradle connectedDebugAndroidTest --stacktrace
       - name: Build debug APK (test only)
         run: gradle assembleDebug --stacktrace
       - name: Upload debug APK
