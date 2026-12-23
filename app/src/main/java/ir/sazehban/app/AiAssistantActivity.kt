@@ -66,10 +66,8 @@ private fun AiAssistantScreen(projectName: String) {
     var lastAnsweredProject by remember { mutableStateOf(projectName) }
     var feedbackStatus by remember { mutableStateOf("") }
     var feedbackSaved by remember { mutableStateOf(false) }
-    var workforcePlanText by remember { mutableStateOf("مدیر مرکزی پس از دریافت درخواست، کارمندان تخصصی مرتبط را تعیین می‌کند.") }
     var workforceExecutionText by remember { mutableStateOf("") }
     var showSpecialistReports by remember { mutableStateOf(false) }
-    var showTeamDetails by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("موتور داخلی سازه‌بان آماده است؛ پردازش بدون اینترنت انجام می‌شود.") }
     var busy by remember { mutableStateOf(false) }
     var includeProjectContext by remember { mutableStateOf(projectName.isNotBlank()) }
@@ -158,9 +156,6 @@ private fun AiAssistantScreen(projectName: String) {
                     projectName = activeProjectName,
                     includeProjectData = includeProjectContext
                 )
-                workforcePlanText = result.plan.assignments.joinToString("\n") { assignment ->
-                    assignment.sequence.toString() + ". " + assignment.employee.displayName + ": " + assignment.objective
-                } + "\nسطح ریسک: " + result.plan.risk + " | شواهد محلی: " + result.evidenceCount
                 workforceExecutionText = result.specialistReports
                 answer = result.answer
                 status = if (result.usedProjectData) {
@@ -188,31 +183,17 @@ private fun AiAssistantScreen(projectName: String) {
                 Text("درخواستت را بنویس یا با صدا بیان کن. مدیر مرکزی کار را بین کارمندان تخصصی تقسیم و خروجی را کنترل می‌کند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
-        OutlinedButton(
-            onClick = { context.startActivity(Intent(context, AiKnowledgeActivity::class.java)) },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("مرکز دانش، دریافت اینترنتی و یادگیری مستمر") }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("مدیر مرکزی + ۱۱ کارمند تخصصی", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { showTeamDetails = !showTeamDetails }) {
-                        Text(if (showTeamDetails) "بستن جزئیات" else "جزئیات تیم")
-                    }
-                }
-                if (showTeamDetails) {
-                    Text("اسناد، حسابداری، مالی، خرید، انبار، مهندسی پروژه، قراردادها، منابع انسانی، ایمنی و کیفیت، گزارش‌گیری و ارتباطات.", style = MaterialTheme.typography.bodySmall)
-                    Text(workforcePlanText, style = MaterialTheme.typography.bodySmall)
-                    Text("اجرای عملیات حساس همچنان تابع مجوزها و تأیید انسانی است.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("موتور محلی فعال", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text("مدل زبانی مولد در این نسخه نصب نیست؛ محدودیت‌ها شفاف اعلام می‌شوند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("موتور داخلی سازه‌بان", style = MaterialTheme.typography.titleMedium)
-                Text("وضعیت: فعال روی همین گوشی", color = MaterialTheme.colorScheme.tertiary)
-                Text("این موتور کاملاً درون برنامه اجرا می‌شود؛ به اینترنت، حساب کاربری یا سرویس هوش مصنوعی خارجی وابسته نیست. فرمان‌های فارسی، تقسیم وظایف، قواعد تخصصی و جست‌وجوی شواهد از پایگاه داده محلی انجام می‌شوند.", style = MaterialTheme.typography.bodySmall)
-                Text("مدل زبانی مولد بزرگ هنوز در این نسخه تعبیه نشده است؛ موتور به‌جای ساختن پاسخ بی‌پایه، کمبود داده یا قابلیت را اعلام می‌کند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { context.startActivity(Intent(context, AiKnowledgeActivity::class.java)) }) {
+                Text("مرکز دانش")
             }
         }
         Card(Modifier.fillMaxWidth()) {
