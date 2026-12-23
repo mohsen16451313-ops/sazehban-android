@@ -807,7 +807,9 @@ if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
                                     invoiceCurrency = detectedCurrency
                                     fun amountForEdit(key: String): String {
                                         val raw = value(key)
-                                        if (raw.isBlank() || detectedCurrency != "USD") return raw
+                                        if (raw.isBlank()) return raw
+                                        if (detectedCurrency !in setOf("IRR", "USD")) return ""
+                                        if (detectedCurrency == "IRR") return raw
                                         return runCatching {
                                             java.math.BigDecimal(raw).movePointLeft(2).stripTrailingZeros().toPlainString()
                                         }.getOrDefault("")
