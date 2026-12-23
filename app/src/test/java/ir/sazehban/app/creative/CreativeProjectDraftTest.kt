@@ -47,6 +47,13 @@ class CreativeProjectDraftTest {
     }
 
     @Test
+    fun rejectsAudioUriWithoutPersistableContentScheme() {
+        assertThrows(IllegalArgumentException::class.java) {
+            draft().copy(audioUri = "file:///tmp/audio.wav").validate()
+        }
+    }
+
+    @Test
     fun rejectsOutOfRangeImageDuration() {
         assertThrows(IllegalArgumentException::class.java) {
             draft(secondsPerImage = 1).validate()
