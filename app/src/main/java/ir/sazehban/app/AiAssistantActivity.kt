@@ -363,8 +363,8 @@ private fun AiAssistantScreen(projectName: String) {
                                             SazehbanDatabase.get(context).aiResponseFeedback().insert(
                                                 AiResponseFeedbackEntity(
                                                     id = java.util.UUID.randomUUID().toString(),
-                                                    projectId = projectName.ifBlank { "general" },
-                                                    requestText = prompt.take(4000),
+                                                    projectId = lastAnsweredProject.ifBlank { "general" },
+                                                    requestText = lastAnsweredPrompt.take(4000),
                                                     responseDigest = digest,
                                                     rating = "NEEDS_IMPROVEMENT",
                                                     correction = feedbackCorrection.trim(),
