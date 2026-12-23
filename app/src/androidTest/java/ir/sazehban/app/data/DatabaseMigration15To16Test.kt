@@ -97,7 +97,7 @@ class DatabaseMigration15To16Test {
                 assertEquals(2, count)
             }
 
-            val repository = AiChatHistoryRepository(context)
+            val repository = AiChatHistoryRepository(migratedDatabase)
             val organizationId = AiChatHistoryScope.LOCAL_ORGANIZATION_ID
             val projectKey = AiChatHistoryScope.projectKey("پروژه حفظ‌شده")
             val sessionId = repository.createSession(organizationId, projectKey, "تحلیل هزینه‌های پروژه")
