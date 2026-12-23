@@ -23,16 +23,6 @@ object AssistantClarificationPlanner {
             ) && parsed.counterpartyHint.isNullOrBlank()) {
             return Question("counterparty", "این پرداخت یا رسید مربوط به کدام شخص یا شرکت است؟ نام طرف حساب را بگویید.")
         }
-        if (parsed.intent in setOf(
-                PersianVoiceCommandParser.Intent.CREATE_EXPENSE_DRAFT,
-                PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT
-            ) && activeProject.isBlank()) {
-            return Question("project", "برای جلوگیری از ثبت در پرونده اشتباه، ابتدا پروژه فعال را در صفحه اصلی انتخاب کنید.")
-        }
-        if (!parsed.projectHint.isNullOrBlank() &&
-            !parsed.projectHint.equals(activeProject, ignoreCase = true)) {
-            return Question("project", "درخواست مربوط به پروژه «${parsed.projectHint}» است اما پروژه فعال «$activeProject» است. ابتدا پروژه درست را فعال کنید.")
-        }
         return null
     }
 
