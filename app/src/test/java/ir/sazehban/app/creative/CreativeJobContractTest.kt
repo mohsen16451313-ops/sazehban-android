@@ -47,6 +47,22 @@ class CreativeJobContractTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    fun rejectsAspectRatioThatDoesNotMatchDimensions() {
+        request().copy(target = CreativeRenderTarget(1280, 720, 24, 12.0, "4:3"))
+            .validateForSubmission()
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsTextToVideoWithoutRenderTarget() {
+        request().copy(target = null).validateForSubmission()
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsUnsafeIdempotencyKeyCharacters() {
+        request().copy(idempotencyKey = "invalid key with spaces").validateForSubmission()
+    }
+
+    @Test(expected = IllegalArgumentException::class)
     fun rejectsDuplicateInputAssetIds() {
         val asset = CreativeAssetReference(
             "same", CreativeAssetRole.REFERENCE, "image/png", 100, "a".repeat(64)
