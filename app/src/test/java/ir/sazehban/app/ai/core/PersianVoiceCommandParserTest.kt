@@ -11,6 +11,8 @@ class PersianVoiceCommandParserTest {
         assertEquals(3_000_000L, result.amount)
         assertEquals(PersianVoiceCommandParser.Currency.TOMAN, result.currency)
         assertEquals("خرید سیمان", result.descriptionHint)
+        assertEquals("هتل", result.projectHint)
+        assertEquals("عسگری", result.counterpartyHint)
     }
 
     @Test fun doesNotGuessMissingCurrency() {
@@ -26,6 +28,12 @@ class PersianVoiceCommandParserTest {
         assertEquals(PersianVoiceCommandParser.Intent.REGISTER_BANK_RECEIPT_DRAFT, result.intent)
         assertEquals(125000L, result.amount)
         assertEquals(PersianVoiceCommandParser.Currency.IRR, result.currency)
+    }
+
+    @Test fun removesBidiControlsAndNormalizesArabicLetters() {
+        val result = PersianVoiceCommandParser.parse("ثبت هزینه كاشی ١٢٣٬٤٥٦\u200f ریال")
+        assertEquals(123456L, result.amount)
+        assertEquals("ثبت هزینه کاشی 123,456 ریال", result.normalizedText)
     }
 
     @Test fun normalizesArabicAndPersianDigits() {
