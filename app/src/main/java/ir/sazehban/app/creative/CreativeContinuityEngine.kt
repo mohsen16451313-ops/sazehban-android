@@ -144,13 +144,13 @@ object CreativeContinuityEngine {
                     "WARDROBE_WITHOUT_CHARACTER", "لباس برای شخصیت تعریف‌نشده $characterId ثبت شده است.")
             } else if (wardrobe.isBlank()) {
                 issues += CreativeContinuityIssue(CreativeContinuitySeverity.BLOCKING,
-                    "EMPTY_WARDROBE", "لباس شخصیت \${character.displayName} خالی است.")
+                    "EMPTY_WARDROBE", "لباس شخصیت ${character.displayName} خالی است.")
             } else if ("wardrobe" in character.lockedTraits &&
                 !character.defaultWardrobe.isNullOrBlank() &&
                 wardrobe != character.defaultWardrobe
             ) {
                 issues += CreativeContinuityIssue(CreativeContinuitySeverity.WARNING,
-                    "LOCKED_WARDROBE_CHANGED", "لباس قفل‌شده شخصیت \${character.displayName} تغییر کرده؛ تأیید کارگردان لازم است.")
+                    "LOCKED_WARDROBE_CHANGED", "لباس قفل‌شده شخصیت ${character.displayName} تغییر کرده؛ تأیید کارگردان لازم است.")
             }
         }
         return issues
