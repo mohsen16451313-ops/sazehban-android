@@ -28,10 +28,10 @@ object PersianVoiceCommandParser {
         val intent = when {
             listOf("فیش بانکی", "رسید بانکی", "فیش واریز").any(lower::contains) -> Intent.REGISTER_BANK_RECEIPT_DRAFT
             listOf("فاکتور خرید", "ثبت فاکتور", "فاکتور").any(lower::contains) -> Intent.REGISTER_PURCHASE_INVOICE_DRAFT
-            listOf("گزارش", "خروجی pdf", "خروجی اکسل", "پی دی اف").any(lower::contains) -> Intent.CREATE_REPORT
+            listOf("گزارش", "تحلیل", "بررسی وضعیت", "مقایسه", "خروجی pdf", "خروجی اکسل", "پی دی اف").any(lower::contains) -> Intent.CREATE_REPORT
             listOf("پیدا کن", "جستجو", "جست‌وجو", "بگرد", "در بیار", "درآور").any(lower::contains) -> Intent.FIND_RECORDS
-            listOf("ثبت هزینه", "هزینه", "خرید").any(lower::contains) -> Intent.CREATE_EXPENSE_DRAFT
-            listOf("ثبت پرداخت", "پرداخت", "واریز به").any(lower::contains) -> Intent.CREATE_PAYMENT_DRAFT
+            listOf("ثبت هزینه", "هزینه ثبت کن", "ثبت خرید", "خرید ثبت کن").any(lower::contains) -> Intent.CREATE_EXPENSE_DRAFT
+            listOf("ثبت پرداخت", "پرداخت به", "پرداخت کن", "واریز به", "واریز کن").any(lower::contains) -> Intent.CREATE_PAYMENT_DRAFT
             else -> Intent.UNKNOWN
         }
 
