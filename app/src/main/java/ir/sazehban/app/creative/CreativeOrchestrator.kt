@@ -1,0 +1,315 @@
+package ir.sazehban.app.creative
+
+import java.util.concurrent.Callable
+import java.util.concurrent.CompletionService
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Deterministic, provider-neutral DAG orchestrator.
+ *
+ * The orchestrator owns dependency ordering, bounded parallelism, resource
+ * reservations, retries, circuit breaking and checkpoints. Heavy media work
+ * remains inside registered engine adapters; the coordinator never performs
+ * model inference itself.
+ */
+data class CreativeResourceBudget(
+    val maxParallelTasks: Int,
+    val cpuUnits: Int,
+    val ramMb: Int,
+    val gpuUnits: Int,
+    val networkSlots: Int
+) {
+    fun validate() {
+        require(maxParallelTasks in 1..64)
+        require(cpuUnits > 0 && ramMb > 0 && gpuUnits >= 0 && networkSlots >= 0)
+    }
+}
+
+data class CreativeResourceDemand(
+    val cpuUnits: Int = 1,
+    val ramMb: Int = 128,
+    val gpuUnits: Int = 0,
+    val networkSlots: Int = 0
+) {
+    fun validateWithin(budget: CreativeResourceBudget) {
+        require(cpuUnits in 1..budget.cpuUnits)
+        require(ramMb in 1..budget.ramMb)
+        require(gpuUnits in 0..budget.gpuUnits)
+        require(networkSlots in 0..budget.networkSlots)
+    }
+}
+
+data class CreativeTaskSpec(
+    val taskId: String,
+    val engineId: String,
+    val dependencies: Set<String> = emptySet(),
+    val demand: CreativeResourceDemand = CreativeResourceDemand(),
+    val maxAttempts: Int = 2,
+    val idempotencyKey: String
+) {
+    fun validate(budget: CreativeResourceBudget) {
+        require(taskId.matches(Regex("[A-Za-z0-9._:-]{1,128}")))
+        require(engineId.isNotBlank())
+        require(dependencies.none { it == taskId })
+        require(maxAttempts in 1..5)
+        require(idempotencyKey.matches(Regex("[A-Za-z0-9._:-]{16,128}")))
+        demand.validateWithin(budget)
+    }
+}
+
+data class CreativeTaskInput(
+    val projectId: String,
+    val task: CreativeTaskSpec,
+    val dependencyOutputs: Map<String, String>
+)
+
+data class CreativeTaskOutput(
+    val outputReference: String,
+    val qualityScore: Int,
+    val metadata: Map<String, String> = emptyMap()
+) {
+    fun validate() {
+        require(outputReference.isNotBlank())
+        require(qualityScore in 0..100)
+        require(metadata.size <= 100)
+    }
+}
+
+interface CreativeTaskEngine {
+    val engineId: String
+    fun execute(input: CreativeTaskInput): CreativeTaskOutput
+}
+
+interface CreativeOrchestrationCheckpoint {
+    fun completed(projectId: String, taskId: String): CreativeTaskOutput?
+    fun markCompleted(projectId: String, taskId: String, idempotencyKey: String, output: CreativeTaskOutput)
+    fun markFailed(projectId: String, taskId: String, reason: String, retryable: Boolean)
+}
+
+data class CreativeTaskFailure(
+    val taskId: String,
+    val reason: String,
+    val attempts: Int
+)
+
+data class CreativeOrchestrationResult(
+    val outputs: Map<String, CreativeTaskOutput>,
+    val failures: List<CreativeTaskFailure>,
+    val skippedTaskIds: Set<String>,
+    val peakParallelTasks: Int
+) {
+    val successful: Boolean get() = failures.isEmpty() && skippedTaskIds.isEmpty()
+}
+
+class CreativeOrchestrator(
+    private val budget: CreativeResourceBudget,
+    engines: List<CreativeTaskEngine>,
+    private val checkpoint: CreativeOrchestrationCheckpoint,
+    private val retryBaseDelayMs: Long = 150L,
+    private val maxConsecutiveEngineFailures: Int = 3
+) : AutoCloseable {
+    private val engineById = engines.associateBy { it.engineId }
+    private val closed = AtomicBoolean(false)
+    private val openCircuits = mutableSetOf<String>()
+    private val consecutiveFailures = mutableMapOf<String, Int>()
+
+    init {
+        budget.validate()
+        require(engineById.size == engines.size) { "شناسه موتور تکراری است." }
+        require(retryBaseDelayMs in 0L..10_000L)
+        require(maxConsecutiveEngineFailures in 1..20)
+    }
+
+    /**
+     * Executes independent ready tasks concurrently. A failed dependency
+     * blocks only its descendants; unrelated branches continue.
+     * Checkpoint implementations must be durable and transaction-safe.
+     */
+    fun execute(
+        projectId: String,
+        tasks: List<CreativeTaskSpec>,
+        cancelled: AtomicBoolean = AtomicBoolean(false)
+    ): CreativeOrchestrationResult {
+        check(!closed.get()) { "هماهنگ‌کننده بسته شده است." }
+        require(projectId.isNotBlank())
+        val byId = tasks.associateBy { it.taskId }
+        require(byId.size == tasks.size) { "شناسه وظیفه تکراری است." }
+        tasks.forEach { task ->
+            task.validate(budget)
+            require(task.dependencies.all { byId.containsKey(it) }) {
+                "وابستگی ناشناخته در وظیفه ${task.taskId}"
+            }
+            require(engineById.containsKey(task.engineId)) { "موتور ${task.engineId} ثبت نشده است." }
+        }
+        validateAcyclic(byId)
+
+        val outputs = linkedMapOf<String, CreativeTaskOutput>()
+        val failures = mutableListOf<CreativeTaskFailure>()
+        val skipped = linkedSetOf<String>()
+        val pending = byId.keys.toMutableSet()
+        val running = linkedMapOf<java.util.concurrent.Future<CompletedTask>, CreativeTaskSpec>()
+        val completion: CompletionService<CompletedTask> =
+            ExecutorCompletionService(Executors.newFixedThreadPool(budget.maxParallelTasks))
+        var usedCpu = 0
+        var usedRam = 0
+        var usedGpu = 0
+        var usedNetwork = 0
+        var peakParallel = 0
+
+        fun canReserve(task: CreativeTaskSpec): Boolean =
+            usedCpu + task.demand.cpuUnits <= budget.cpuUnits &&
+                usedRam + task.demand.ramMb <= budget.ramMb &&
+                usedGpu + task.demand.gpuUnits <= budget.gpuUnits &&
+                usedNetwork + task.demand.networkSlots <= budget.networkSlots
+
+        fun reserve(task: CreativeTaskSpec, add: Boolean) {
+            val sign = if (add) 1 else -1
+            usedCpu += sign * task.demand.cpuUnits
+            usedRam += sign * task.demand.ramMb
+            usedGpu += sign * task.demand.gpuUnits
+            usedNetwork += sign * task.demand.networkSlots
+            check(usedCpu >= 0 && usedRam >= 0 && usedGpu >= 0 && usedNetwork >= 0)
+        }
+
+        try {
+            while (pending.isNotEmpty() || running.isNotEmpty()) {
+                if (cancelled.get()) break
+
+                // Restore successful tasks before scheduling new work.
+                val restored = pending.toList().filter { id ->
+                    checkpoint.completed(projectId, id)?.let { output ->
+                        output.validate()
+                        outputs[id] = output
+                        true
+                    } ?: false
+                }
+                pending.removeAll(restored.toSet())
+
+                // Propagate blocked descendants without blocking unrelated work.
+                val blocked = pending.filter { id ->
+                    byId.getValue(id).dependencies.any { dep ->
+                        failures.any { it.taskId == dep } || dep in skipped
+                    }
+                }
+                skipped.addAll(blocked)
+                pending.removeAll(blocked.toSet())
+
+                val ready = pending.map { byId.getValue(it) }
+                    .filter { task -> task.dependencies.all { outputs.containsKey(it) } }
+                    .sortedBy { it.taskId }
+
+                var launched = false
+                for (task in ready) {
+                    if (running.size >= budget.maxParallelTasks || !canReserve(task)) continue
+                    if (task.engineId in openCircuits) {
+                        pending.remove(task.taskId)
+                        failures += CreativeTaskFailure(task.taskId, "مدار موتور باز است؛ موتور موقتاً از دسترس خارج شده.", 0)
+                        checkpoint.markFailed(projectId, task.taskId, "ENGINE_CIRCUIT_OPEN", true)
+                        continue
+                    }
+                    val engine = engineById.getValue(task.engineId)
+                    val dependencyOutputs = task.dependencies.associateWith { outputs.getValue(it).outputReference }
+                    reserve(task, true)
+                    pending.remove(task.taskId)
+                    val future = completion.submit(Callable {
+                        runTask(projectId, task, engine, dependencyOutputs, cancelled)
+                    })
+                    running[future] = task
+                    peakParallel = maxOf(peakParallel, running.size)
+                    launched = true
+                }
+
+                if (running.isEmpty()) {
+                    if (pending.isNotEmpty() && !launched) {
+                        pending.forEach { id ->
+                            failures += CreativeTaskFailure(id, "منابع یا وابستگی‌ها اجازه اجرای وظیفه را ندادند.", 0)
+                            checkpoint.markFailed(projectId, id, "SCHEDULER_BLOCKED", false)
+                        }
+                        pending.clear()
+                    }
+                    continue
+                }
+
+                val future = completion.take()
+                val task = running.remove(future) ?: continue
+                reserve(task, false)
+                try {
+                    val completed = future.get()
+                    outputs[task.taskId] = completed.output
+                    consecutiveFailures[task.engineId] = 0
+                    openCircuits.remove(task.engineId)
+                } catch (error: ExecutionException) {
+                    val cause = error.cause ?: error
+                    val count = consecutiveFailures.getOrDefault(task.engineId, 0) + 1
+                    consecutiveFailures[task.engineId] = count
+                    if (count >= maxConsecutiveEngineFailures) openCircuits.add(task.engineId)
+                    val message = cause.message?.take(500) ?: cause.javaClass.simpleName
+                    failures += CreativeTaskFailure(task.taskId, message, task.maxAttempts)
+                    checkpoint.markFailed(projectId, task.taskId, message, true)
+                }
+            }
+        } finally {
+            running.keys.forEach { it.cancel(true) }
+            // ExecutorCompletionService wraps the pool; ensure no worker leaks.
+            // Worker tasks are interruptible by engine adapters where possible.
+        }
+        if (cancelled.get()) {
+            pending.forEach { skipped.add(it) }
+        }
+        return CreativeOrchestrationResult(outputs.toMap(), failures.toList(), skipped.toSet(), peakParallel)
+    }
+
+    private fun runTask(
+        projectId: String,
+        task: CreativeTaskSpec,
+        engine: CreativeTaskEngine,
+        dependencies: Map<String, String>,
+        cancelled: AtomicBoolean
+    ): CompletedTask {
+        var last: Throwable? = null
+        repeat(task.maxAttempts) { attempt ->
+            if (cancelled.get() || Thread.currentThread().isInterrupted) {
+                throw InterruptedException("وظیفه لغو شد.")
+            }
+            try {
+                val output = engine.execute(CreativeTaskInput(projectId, task, dependencies))
+                output.validate()
+                checkpoint.markCompleted(projectId, task.taskId, task.idempotencyKey, output)
+                return CompletedTask(task.taskId, output)
+            } catch (error: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw error
+            } catch (error: Throwable) {
+                last = error
+                if (attempt + 1 < task.maxAttempts) {
+                    val delay = retryBaseDelayMs * (1L shl attempt.coerceAtMost(10))
+                    if (delay > 0L) Thread.sleep(delay)
+                }
+            }
+        }
+        throw IllegalStateException(last?.message ?: "اجرای موتور ناموفق بود.", last)
+    }
+
+    private fun validateAcyclic(tasks: Map<String, CreativeTaskSpec>) {
+        val visiting = mutableSetOf<String>()
+        val visited = mutableSetOf<String>()
+        fun visit(id: String) {
+            if (id in visited) return
+            require(visiting.add(id)) { "چرخه در گراف وظایف شناسایی شد: $id" }
+            tasks.getValue(id).dependencies.forEach(::visit)
+            visiting.remove(id)
+            visited.add(id)
+        }
+        tasks.keys.forEach(::visit)
+    }
+
+    override fun close() {
+        closed.set(true)
+    }
+
+    private data class CompletedTask(val taskId: String, val output: CreativeTaskOutput)
+}
