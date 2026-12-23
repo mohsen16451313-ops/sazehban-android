@@ -7,7 +7,7 @@ import java.util.Locale
  * It extracts only explicit values; it never creates or posts a financial record.
  */
 object PersianVoiceCommandParser {
-    enum class Intent { CREATE_EXPENSE_DRAFT, REGISTER_BANK_RECEIPT_DRAFT, FIND_RECORDS, CREATE_REPORT, UNKNOWN }
+    enum class Intent { CREATE_EXPENSE_DRAFT, CREATE_PAYMENT_DRAFT, REGISTER_BANK_RECEIPT_DRAFT, FIND_RECORDS, CREATE_REPORT, UNKNOWN }
     enum class Currency { IRR, TOMAN, USD, AED }
 
     data class ParsedCommand(
@@ -29,7 +29,8 @@ object PersianVoiceCommandParser {
             listOf("فیش بانکی", "رسید بانکی", "فیش واریز").any(lower::contains) -> Intent.REGISTER_BANK_RECEIPT_DRAFT
             listOf("گزارش", "خروجی pdf", "خروجی اکسل", "پی دی اف").any(lower::contains) -> Intent.CREATE_REPORT
             listOf("پیدا کن", "جستجو", "جست‌وجو", "بگرد", "در بیار", "درآور").any(lower::contains) -> Intent.FIND_RECORDS
-            listOf("ثبت هزینه", "هزینه", "خرید", "پرداخت", "ثبت کن", "ثبت").any(lower::contains) -> Intent.CREATE_EXPENSE_DRAFT
+            listOf("ثبت هزینه", "هزینه", "خرید").any(lower::contains) -> Intent.CREATE_EXPENSE_DRAFT
+            listOf("ثبت پرداخت", "پرداخت", "واریز به").any(lower::contains) -> Intent.CREATE_PAYMENT_DRAFT
             else -> Intent.UNKNOWN
         }
 
@@ -67,8 +68,8 @@ object PersianVoiceCommandParser {
             else -> null
         }
         val missing = mutableListOf<String>()
-        if (intent == Intent.CREATE_EXPENSE_DRAFT && amount == null) missing += "مبلغ دقیق"
-        if (intent == Intent.CREATE_EXPENSE_DRAFT && currency == null) missing += "واحد پول (ریال/تومان/ارز)"
+        if (intent in setOf(Intent.CREATE_EXPENSE_DRAFT, Intent.CREATE_PAYMENT_DRAFT) && amount == null) missing += "مبلغ دقیق"
+        if (intent in setOf(Intent.CREATE_EXPENSE_DRAFT, Intent.CREATE_PAYMENT_DRAFT) && currency == null) missing += "واحد پول (ریال/تومان/ارز)"
         if (intent == Intent.REGISTER_BANK_RECEIPT_DRAFT && amount == null) missing += "مبلغ فیش"
         if (intent == Intent.REGISTER_BANK_RECEIPT_DRAFT && counterparty == null) missing += "نام طرف حساب"
         val warnings = mutableListOf<String>()
