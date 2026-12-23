@@ -13,6 +13,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // شناسه برنامه را برای سازگاری با نصب‌های قبلی تغییر ندهید.
         // نسخه نمایشی 1.30.0؛ کد نصب در CI از شماره یکتای اجرای workflow گرفته می‌شود.
         // این کار تضمین می‌کند هر APK بعدی versionCode بزرگ‌تری از APK قبلی داشته باشد.
@@ -77,6 +78,9 @@ dependencies {
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("androidx.media3:media3-transformer:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:core-ktx:1.6.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
 
