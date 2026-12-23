@@ -28,6 +28,7 @@ import ir.sazehban.app.ai.core.AiProviderRuntime
 import ir.sazehban.app.ai.core.AiTaskRequest
 import ir.sazehban.app.ai.core.AiWorkRequest
 import ir.sazehban.app.ai.core.AiWorkforceOrchestrator
+import ir.sazehban.app.ai.core.AiWorkforceRuntime
 import ir.sazehban.app.ai.core.OpenAiCompatibleChatAdapter
 import ir.sazehban.app.ai.local.OnDeviceAiProfile
 import ir.sazehban.app.ai.local.LocalGeminiNanoEngine
@@ -96,6 +97,9 @@ private fun AiAssistantScreen(projectName: String) {
     var prompt by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("") }
     var workforcePlanText by remember { mutableStateOf("مدیر مرکزی پس از دریافت درخواست، کارمندان تخصصی مرتبط را تعیین می‌کند.") }
+    var workforceExecutionText by remember { mutableStateOf("") }
+    var workforceRequiresApproval by remember { mutableStateOf(false) }
+    var showSpecialistReports by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(if (AiSecretStore.load(context) == null) "برای اتصال واقعی، آدرس سرویس، مدل و کلید API خود را وارد کنید." else "کلید رمزگذاری‌شده ذخیره شده است؛ آزمون اتصال را اجرا کنید.") }
     var busy by remember { mutableStateOf(false) }
     var includeProjectContext by remember { mutableStateOf(false) }
@@ -196,6 +200,9 @@ private fun AiAssistantScreen(projectName: String) {
                 dataClass = if (includeProjectContext) AiDataClass.FINANCIAL else AiDataClass.PROJECT_INTERNAL
             )
         )
+        workforceRequiresApproval = workforcePlan.requiresHumanApproval
+        workforceExecutionText = ""
+        showSpecialistReports = false
         workforcePlanText = workforcePlan.assignments.joinToString("\n") { assignment ->
             "${assignment.sequence}. ${assignment.employee.displayName}: ${assignment.objective}"
         } + "\\nسطح ریسک: ${workforcePlan.risk} | تأیید انسانی: ${if (workforcePlan.requiresHumanApproval) "لازم است" else "برای تحلیل اولیه لازم نیست"}"
@@ -266,12 +273,20 @@ private fun AiAssistantScreen(projectName: String) {
                 val request = AiTaskRequest(
                     taskId = java.util.UUID.randomUUID().toString(),
                     capability = AiCapability.CHAT,
-                    dataClass = if (includeProjectContext) AiDataClass.FINANCIAL else AiDataClass.PUBLIC,
+                    dataClass = if (workforcePlan.requiresHumanApproval || includeProjectContext) AiDataClass.FINANCIAL else AiDataClass.PROJECT_INTERNAL,
                     remoteDataConsent = remoteAiConsent,
                     maxEstimatedCostMicros = 0L,
                     humanApproved = approveSensitiveContext
                 )
-                answer = runtime.execute(request, enrichedPrompt)
+                val workforceResult = AiWorkforceRuntime().execute(request, workforcePlan, enrichedPrompt, runtime)
+                workforceExecutionText = workforceResult.reports.joinToString("\n\n") { report ->
+                    "کارمند: ${report.employeeName} | حوزه: ${report.domain}\n" + (report.report ?: "اجرا نشد: ${report.failure}")
+                }
+                answer = workforceResult.managerSummary ?: workforceResult.reports.mapNotNull { it.report }.joinToString("\n\n")
+                if (answer.isBlank()) {
+                    status = workforceResult.failures.joinToString("\n").ifBlank { "هیچ کارمند تخصصی نتوانست وظیفه را اجرا کند." }
+                    return@launch
+                }
                 status = if (localStatus == FeatureStatus.AVAILABLE) {
                     "پاسخ از موتور ترکیبی دریافت شد؛ موتور محلی اولویت داشت و در صورت خطا مسیر رایگان بیرونی بررسی شد."
                 } else {
@@ -381,10 +396,10 @@ private fun AiAssistantScreen(projectName: String) {
                     Text("ارسال خلاصه اطلاعات پروژه به هوش مصنوعی")
                 }
                 Text("با فعال‌سازی، خلاصه مالی و متن OCR اسناد همین پروژه به موتور انتخاب‌شده فرستاده می‌شود. ارسال فقط با رضایت بیرونی و تأیید جداگانه زیر مجاز است.", style = MaterialTheme.typography.bodySmall)
-                if (includeProjectContext) {
+                if (includeProjectContext || workforceRequiresApproval) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Checkbox(checked = approveSensitiveContext, onCheckedChange = { approveSensitiveContext = it })
-                        Text("تأیید جداگانه ارسال خلاصه مالی و داخلی این پروژه")
+                        Text(if (includeProjectContext) "تأیید جداگانه ارسال خلاصه مالی و داخلی این پروژه" else "تأیید جداگانه پردازش درخواست حساس توسط موتور بیرونی")
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -401,7 +416,13 @@ private fun AiAssistantScreen(projectName: String) {
                 }
                 Text("در صورت آماده‌بودن Gemini Nano، پاسخ و سناریو به‌صورت محلی تولید می‌شود. در غیر این صورت فقط مسیر آنلاینِ تأییدشده قابل استفاده است؛ هیچ پاسخ ساختگی جای موتور واقعی قرار نمی‌گیرد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (answer.isNotBlank()) {
-                    Text("پاسخ مدل", style = MaterialTheme.typography.titleSmall)
+                    if (workforceExecutionText.isNotBlank()) {
+                        OutlinedButton(onClick = { showSpecialistReports = !showSpecialistReports }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (showSpecialistReports) "پنهان‌کردن گزارش کارمندان تخصصی" else "نمایش گزارش تفصیلی کارمندان تخصصی")
+                        }
+                        if (showSpecialistReports) Text(workforceExecutionText, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("گزارش نهایی مدیر مرکزی", style = MaterialTheme.typography.titleSmall)
                     Text(answer, style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = ttsReady, onClick = {
