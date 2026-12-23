@@ -103,20 +103,17 @@ internal object AiResearchNetworkPolicy {
     }
 
     private fun isPublicIpv6(b: List<Int>): Boolean {
-        // Accept only global-unicast space, then explicitly deny special-purpose
-        // allocations that are not suitable as public research destinations.
+        // Only global-unicast space is considered, with special-purpose blocks denied.
         if ((b[0] and 0xe0) != 0x20) return false
         if ((b[0] and 0xfe) == 0xfc) return false // Unique-local
         if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8) return false // Documentation
         if (b[0] == 0x20 && b[1] == 0x02) return false // 6to4
-        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00) return false // Teredo
-        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x02) return false
-        // IETF protocol-assignment and benchmarking ranges.
-        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x02) return false
-        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x10) return false
-        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x20) return false
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00) return false // Teredo 2001::/32
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x02 &&
+            b[4] == 0x00 && b[5] == 0x00) return false // Benchmarking 2001:2::/48
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 &&
+            (b[3] == 0x10 || b[3] == 0x20) && (b[4] and 0xf0) == 0x00) return false // ORCHID
         if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b &&
             b.subList(4, 12).all { it == 0 }) return false // Well-known NAT64 prefix
         return true
-    }
-}
+    }}
