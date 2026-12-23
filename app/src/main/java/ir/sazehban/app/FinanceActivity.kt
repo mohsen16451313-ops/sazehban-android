@@ -641,11 +641,11 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                         }
                     }
                 },modifier=Modifier.fillMaxWidth()){Text(tr("ارسال برای تأیید"))}
+                }
             }
             else->{
                 Text(tr("گردش تأیید هزینه‌ها"),style=MaterialTheme.typography.titleMedium)
                 Text(tr("حسابدار ابتدا بررسی می‌کند؛ سپس مدیر تأیید نهایی می‌دهد."))
-                }
                 OutlinedTextField(expenseSearch,{expenseSearch=it},label={Text(tr("جست‌وجوی هزینه با شرح، نام، مبلغ یا تاریخ"))},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={if(expenseSearch.isNotBlank()) TextButton(onClick={expenseSearch=""}){Text("پاک")}})
 filteredExpenses.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text(e.title+" — "+financeMoney(e.amount)+" ریال",style=MaterialTheme.typography.titleSmall)
