@@ -395,7 +395,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                     val item = Regex("خرید\\s+(.+?)\\s+(?:از|به)\\s+").find(spoken)?.groupValues?.get(1)
                     expenseTitle = item?.let { "خرید $it" } ?: spoken.take(100)
                     expenseNote = "فرمان صوتی: $spoken"
-                    if (amount != null) { expenseAmount = amount.toString(); expensePaidAmount = "0"; showExpenseDetails = true; expensePaymentMethod = "CREDIT" }
+                    if (amount != null) { expenseAmount = amount.toString(); expensePaidAmount = "0"; showExpenseDetails = true; expensePaymentMethod = "UNSPECIFIED" }
                     notice = "پیش‌نویس هزینه از گفتار آماده شد؛ فروشنده، مبلغ و شرایط را بازبینی و تکمیل کنید."
                 } else notice = "نوع عملیات مشخص نیست؛ از عبارت خرید، هزینه یا پرداخت استفاده کنید."
             }
@@ -650,7 +650,7 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                 OutlinedTextField(expenseNote,{expenseNote=it},label={Text(tr("فروشنده، فاکتور یا توضیح"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("note")}){Text(tr("🎙"))}})
                 Text(tr("روش پرداخت هزینه"))
                 Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    listOf("CASH" to "نقدی","CARD_TO_CARD" to "کارت‌به‌کارت","BANK_TRANSFER" to "واریز بانکی","CHEQUE" to "چکی","CREDIT" to "نسیه","INSTALLMENT" to "اقساطی")
+                    listOf("UNSPECIFIED" to "نامشخص","CASH" to "نقدی","CARD_TO_CARD" to "کارت‌به‌کارت","BANK_TRANSFER" to "واریز بانکی","CHEQUE" to "چکی","CREDIT" to "نسیه","INSTALLMENT" to "اقساطی")
                         .chunked(3).forEach { rowOptions ->
                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()) {
                                 rowOptions.forEach { (key,label) ->
