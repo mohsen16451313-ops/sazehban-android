@@ -1,6 +1,8 @@
 package ir.sazehban.app
 
 import android.content.Intent
+import android.graphics.Matrix
+import android.media.MediaExtractor
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -31,6 +33,8 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Effects
+import androidx.media3.effect.MatrixTransformation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -52,6 +56,9 @@ private fun MediaStudioScreen(projectName: String) {
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var narration by remember { mutableStateOf("") }
+    var scenario by remember { mutableStateOf("") }
+    var plannedScenes by remember { mutableStateOf<List<CreativePlannedScene>>(emptyList()) }
+    var plannerWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
     var secondsPerImage by remember { mutableIntStateOf(5) }
     var loopAudio by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("استودیو آماده است. تصاویر و در صورت نیاز فایل صوتی را انتخاب کنید.") }
@@ -187,11 +194,24 @@ private fun MediaStudioScreen(projectName: String) {
         outputFile = null
         status = "در حال آماده‌سازی تایم‌لاین و خروجی MP4 روی دستگاه…"
         val imageItems = images.map { uri ->
+            val imageDurationMs = secondsPerImage * 1000L
             val image = MediaItem.Builder()
                 .setUri(uri)
-                .setImageDurationMs(secondsPerImage * 1000L)
+                .setImageDurationMs(imageDurationMs)
                 .build()
-            EditedMediaItem.Builder(image).setFrameRate(30).build()
+            // Ken Burns motion turns each still into a moving shot.
+            val zoom = MatrixTransformation { presentationTimeUs ->
+                val matrix = Matrix()
+                val progress = (presentationTimeUs / (imageDurationMs * 1000f)).coerceIn(0f, 1f)
+                val eased = progress * progress * (3f - 2f * progress)
+                val scale = 1f + 0.12f * eased
+                matrix.postScale(scale, scale)
+                matrix
+            }
+            EditedMediaItem.Builder(image)
+                .setFrameRate(30)
+                .setEffects(Effects(emptyList(), listOf(zoom)))
+                .build()
         }
         val videoSequence = EditedMediaItemSequence.withVideoFrom(imageItems)
         val sequences = mutableListOf(videoSequence)
@@ -214,11 +234,13 @@ private fun MediaStudioScreen(projectName: String) {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                     exporting = false
                     progress = 100
-                    outputFile = target.takeIf { it.exists() && it.length() > 4096L }
-                    status = if (outputFile != null) {
-                        "خروجی MP4 با موفقیت ساخته شد؛ حجم فایل: ${target.length() / 1024L} کیلوبایت."
+                    val validation = validateMp4Output(target, audioUri != null)
+                    outputFile = target.takeIf { validation.first }
+                    status = if (validation.first) {
+                        "خروجی MP4 ساخته و بررسی شد؛ ${validation.second}؛ حجم فایل: ${target.length() / 1024L} کیلوبایت."
                     } else {
-                        "فرایند پایان یافت اما فایل خروجی معتبر پیدا نشد."
+                        target.delete()
+                        "خروجی از کنترل کیفیت عبور نکرد: ${validation.second}"
                     }
                 }
                 override fun onError(
@@ -248,6 +270,65 @@ private fun MediaStudioScreen(projectName: String) {
             exporting = false
             target.delete()
             status = "شروع تدوین ناموفق بود: ${error.message ?: "خطای نامشخص"}"
+        }
+    }
+
+
+    fun validateMp4Output(file: File, audioRequired: Boolean): Pair<Boolean, String> {
+        if (!file.exists() || file.length() <= 4096L) return false to "فایل وجود ندارد یا اندازه آن غیرعادی است"
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            var videoFound = false
+            var audioFound = false
+            var videoDurationUs = 0L
+            for (index in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(index)
+                val mime = format.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("video/")) {
+                    videoFound = true
+                    if (format.containsKey(android.media.MediaFormat.KEY_DURATION)) {
+                        videoDurationUs = maxOf(videoDurationUs, format.getLong(android.media.MediaFormat.KEY_DURATION))
+                    }
+                }
+                if (mime.startsWith("audio/")) audioFound = true
+            }
+            when {
+                !videoFound -> false to "ترک ویدئو در فایل MP4 پیدا نشد"
+                videoDurationUs <= 0L -> false to "مدت ترک ویدئو قابل تشخیص نیست"
+                audioRequired && !audioFound -> false to "صدای درخواستی در فایل نهایی وجود ندارد"
+                else -> true to "ترک ویدئو${if (audioFound) " و صوت" else ""} و مدت فایل تأیید شد"
+            }
+        } catch (error: Exception) {
+            false to "خواندن ساختار MP4 ناموفق بود: ${error.message ?: "خطای رسانه"}"
+        } finally {
+            extractor.release()
+        }
+    }
+
+    fun compileScenario() {
+        val text = scenario.trim()
+        if (text.isBlank()) {
+            status = "سناریو را وارد کنید تا به صحنه‌های قابل ویرایش تبدیل شود."
+            return
+        }
+        runCatching {
+            CreativeScriptPlanner.compile(
+                CreativeScriptBrief(
+                    title = projectName.ifBlank { "پروژه رسانه‌ای سازه‌بان" },
+                    script = text,
+                    targetDurationSeconds = 60,
+                    framesPerSecond = 30,
+                    width = 1280,
+                    height = 720
+                )
+            )
+        }.onSuccess { plan ->
+            plannedScenes = plan.scenes
+            plannerWarnings = plan.warnings
+            status = "${plan.scenes.size} صحنه از سناریو استخراج شد؛ این خروجی برنامه کارگردانی است و هنوز تصویر مولد تولید نمی‌کند."
+        }.onFailure {
+            status = "ساخت برنامه صحنه ناموفق بود: ${it.message ?: "ورودی نامعتبر"}"
         }
     }
 
@@ -287,6 +368,42 @@ private fun MediaStudioScreen(projectName: String) {
                     "با چند تصویر، یک فایل صوتی و متن گویندگی، ویدئوی MP4 بسازید؛ تدوین روی همین گوشی انجام می‌شود.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("کارگردانی سناریو · ساخت برنامه صحنه", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = scenario,
+                    onValueChange = { scenario = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 4,
+                    label = { Text("سناریوی فیلم یا توضیح صحنه‌ها") },
+                    placeholder = { Text("داستان را بنویسید؛ هر بخش را می‌توانید با «صحنه ۱: ...» جدا کنید.") }
+                )
+                Button(onClick = { compileScenario() }, enabled = !exporting && scenario.isNotBlank()) {
+                    Text("تبدیل سناریو به برنامه صحنه")
+                }
+                if (plannedScenes.isNotEmpty()) {
+                    Text("${plannedScenes.size} صحنه برنامه‌ریزی‌شده", style = MaterialTheme.typography.titleSmall)
+                    plannedScenes.forEach { scene ->
+                        ListItem(
+                            headlineContent = { Text("${scene.index}. ${scene.heading}") },
+                            supportingContent = {
+                                Text("${scene.durationMs / 1000}s · ${scene.visualDirection}\n${scene.narration.take(220)}")
+                            }
+                        )
+                    }
+                    plannerWarnings.forEach { warning ->
+                        Text("نکته: $warning", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Text(
+                    "برنامه صحنه، ساختار کارگردانی است؛ برای رندر تصویری هر نما هنوز باید تصویر/ویدئوی مرجع انتخاب یا موتور مولد نصب و فعال شود.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
