@@ -96,7 +96,7 @@ class CreativeRenderApiClient(
     }
 
     suspend fun cancelJob(jobId: String): JSONObject {
-        require(jobId.isNotBlank())
+        require(jobId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "شناسه job معتبر نیست." }
         val request = authorizedBuilder("v1/jobs/$jobId/cancel")
             .post(ByteArray(0).toRequestBody(null))
             .build()
