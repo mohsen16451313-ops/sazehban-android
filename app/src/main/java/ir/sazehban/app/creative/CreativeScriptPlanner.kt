@@ -49,13 +49,15 @@ object CreativeScriptPlanner {
         val normalized = brief.script.replace("\r\n", "\n").trim()
         val explicit = headingPattern.findAll(normalized).toList()
         val chunks = if (explicit.isNotEmpty()) {
-            explicit.mapIndexed { i, match ->
+            val intro = normalized.substring(0, explicit.first().range.first).trim()
+            val explicitScenes = explicit.mapIndexed { i, match ->
                 val bodyStart = match.range.last + 1
                 val bodyEnd = explicit.getOrNull(i + 1)?.range?.first ?: normalized.length
                 val body = normalized.substring(bodyStart, bodyEnd).trim()
                 val heading = match.groupValues[1].trim()
                 heading to body
             }.filter { it.second.isNotBlank() }
+            (if (intro.isNotBlank()) listOf("مقدمه" to intro) else emptyList()) + explicitScenes
         } else {
             normalized.split(Regex("\\n\\s*\\n+"))
                 .map { it.trim() }
