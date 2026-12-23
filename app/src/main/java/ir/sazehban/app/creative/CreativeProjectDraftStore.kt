@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import ir.sazehban.app.data.CreativeProjectDraftEntity
 import ir.sazehban.app.data.SazehbanDatabase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -131,6 +132,9 @@ class CreativeProjectDraftStore(
 
     suspend fun load(projectId: String): CreativeProjectDraft? {
         require(projectId.isNotBlank() && projectId.length <= 256) { "شناسه پروژه نامعتبر است." }
+        require(database.creativeProjectDrafts().activeProjectCount(organizationId, projectId) == 1) {
+            "پروژه فعال در سازمان جاری پیدا نشد؛ دسترسی به پیش‌نویس متوقف شد."
+        }
         val stored = database.creativeProjectDrafts().findForProject(organizationId, projectId)
         if (stored != null) {
             require(stored.organizationId == organizationId && stored.projectId == projectId) {
@@ -155,6 +159,8 @@ class CreativeProjectDraftStore(
         try {
             persistRoom(legacyDraft, legacyEncoded)
             context.creativeDraftDataStore.edit { it.remove(key) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             // Keep the legacy record intact; a later load can retry the migration.
         }
