@@ -164,9 +164,11 @@ class AiWorkflowRepository(private val database: SazehbanDatabase) : ir.sazehban
             val refs = parseStringArrayList(entity.evidenceRefsJson)
             val status = runCatching { AiWorkflowTaskStatus.valueOf(entity.status) }
                 .getOrElse { AiWorkflowTaskStatus.FAILED }
-            val result = entity.resultSummary?.takeIf { it.isNotBlank() }?.let {
-                AiWorkflowTaskResult(it, refs, entity.confidence ?: 0.0)
-            }
+            val result = if (status == AiWorkflowTaskStatus.SUCCEEDED) {
+                entity.resultSummary?.takeIf { it.isNotBlank() }?.let {
+                    AiWorkflowTaskResult(it, refs, entity.confidence ?: 0.0)
+                }
+            } else null
             AiWorkflowTaskSnapshot(
                 definition = AiWorkflowTaskDefinition(
                     id = entity.taskId,
@@ -300,9 +302,9 @@ class AiWorkflowRepository(private val database: SazehbanDatabase) : ir.sazehban
                 AiWorkflowTaskStatus.FAILED, AiWorkflowTaskStatus.BLOCKED)
         } -> "CANCELLED"
         snapshot.tasks.all { it.status == AiWorkflowTaskStatus.SUCCEEDED } -> "SUCCEEDED"
-        snapshot.tasks.any { it.status == AiWorkflowTaskStatus.FAILED } -> "FAILED"
         snapshot.tasks.any { it.status == AiWorkflowTaskStatus.RUNNING } -> "RUNNING"
         snapshot.tasks.any { it.status == AiWorkflowTaskStatus.PENDING } -> "PENDING"
+        snapshot.tasks.any { it.status == AiWorkflowTaskStatus.FAILED } -> "FAILED"
         snapshot.tasks.any { it.status == AiWorkflowTaskStatus.BLOCKED } -> "BLOCKED"
         else -> "CANCELLED"
     }
