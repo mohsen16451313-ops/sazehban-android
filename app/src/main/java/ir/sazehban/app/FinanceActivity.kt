@@ -379,8 +379,12 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 tab = 0
                 notice = "قرارداد طرف حساب از روی سوابق پروژه پیشنهاد شد؛ پیش از ذخیره، نام قرارداد و مبلغ را بررسی کنید."
             } else if (matches.size > 1) {
+                selectedContract = null
+                showPaymentForm = false
                 notice = "چند قرارداد برای این طرف حساب پیدا شد؛ قرارداد درست را خودتان انتخاب کنید."
             } else {
+                selectedContract = null
+                showPaymentForm = false
                 notice = "طرف حساب در قراردادهای این پروژه تطبیق قطعی نداشت؛ قرارداد صحیح را از فهرست انتخاب کنید."
             }
         } else if (assistantAction == "payment" && assistantCounterparty.isBlank()) {
