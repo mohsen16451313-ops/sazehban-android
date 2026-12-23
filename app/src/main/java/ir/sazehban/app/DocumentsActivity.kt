@@ -400,8 +400,11 @@ private fun saveProjectDocuments(context: Context, project: String, documents: L
             .put("mimeType", doc.mimeType).put("category", doc.category)
             .put("addedAt", doc.addedAt).put("storedPath", doc.storedPath).put("extractedText", doc.extractedText))
     }
-    context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE).edit()
-        .putString(documentStoreKey(project), array.toString()).apply()
+    // Persist synchronously: an OCR worker or process death must not lose the document index.
+    check(
+        context.getSharedPreferences("sazehban_data", Context.MODE_PRIVATE).edit()
+            .putString(documentStoreKey(project), array.toString()).commit()
+    ) { "فهرست اسناد در حافظه پایدار ذخیره نشد." }
 }
 private fun safeFileName(name: String): String =
     name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").replace(Regex("\\s+"), "_")
@@ -506,42 +509,56 @@ private fun ProjectDocumentsScreen(project: String) {
                     ocrBusyId = null
                     val raw = result.getOrNull().orEmpty()
                     val index = documents.indexOfFirst { it.id == document.id }
-                    if (result.isSuccess && raw.isNotBlank() && index >= 0) {
-                        val detected = ReceiptInvoiceExtractor.classifyDocument(raw)
+                    val detected = raw.takeIf { it.isNotBlank() }?.let(ReceiptInvoiceExtractor::classifyDocument)
+                    if (index >= 0 && raw.isNotBlank()) {
                         documents[index] = documents[index].copy(
                             category = detected ?: documents[index].category,
                             extractedText = raw
                         )
                         saveProjectDocuments(context, project, documents)
-                        val documentType = detected ?: "UNKNOWN"
-                        val accountingDraft = ScannedDocumentDraftEntity(
-                            id = document.id,
-                            organizationId = "local-default-organization",
-                            projectId = accountingProjectKeyForDocuments(project),
-                            documentId = document.id,
-                            documentName = displayName,
-                            documentType = documentType,
-                            fileSha256 = sha256(file),
-                            mimeType = mime,
-                            attachmentPath = relative,
-                            ocrText = raw,
-                            extractionJson = scanExtractionPayload(raw, documentType),
-                            status = "REVIEW_REQUIRED",
-                            createdAt = document.addedAt,
-                            updatedAt = System.currentTimeMillis()
-                        )
-                        val draftDao = SazehbanDatabase.get(context).scannedDocumentDrafts()
-                        val inserted = draftDao.insert(accountingDraft)
-                        pendingScannedDrafts = draftDao.pendingReview(accountingDraft.organizationId, accountingDraft.projectId)
-                        notice = if (inserted == -1L) {
-                            "این فایل قبلاً برای همین پروژه ثبت شده است؛ از ثبت تکراری جلوگیری شد."
-                        } else {
-                            "سند «" + displayName + "» ذخیره شد؛ همه صفحات خوانده و پیش‌نویس بازبینی در دفتر اسناد مالی ثبت شد."
-                        }
-                    } else if (result.isFailure) {
-                        notice = "سند ذخیره شد، اما خواندن خودکار کامل نشد. فایل اصلی محفوظ است؛ " + result.exceptionOrNull()?.message.orEmpty()
+                    }
+
+                    // Keep a durable review record even when OCR fails or returns no text.
+                    // The original file is never discarded and the failure is visible/retryable.
+                    val documentType = detected ?: "UNKNOWN"
+                    val warning = when {
+                        result.isFailure -> "OCR_FAILED: ${result.exceptionOrNull()?.message ?: "خطای نامشخص"}"
+                        raw.isBlank() -> "OCR_EMPTY: متن قابل خواندن از سند استخراج نشد."
+                        else -> null
+                    }
+                    val extractionJson = if (raw.isNotBlank()) {
+                        scanExtractionPayload(raw, documentType)
                     } else {
-                        notice = "سند ذخیره شد؛ متن قابل خواندن پیدا نشد. فایل اصلی محفوظ است."
+                        JSONObject()
+                            .put("documentType", documentType)
+                            .put("requiresHumanReview", true)
+                            .put("warnings", JSONArray().put(warning ?: "OCR نیازمند بازبینی است."))
+                            .put("ocrStatus", if (result.isFailure) "FAILED" else "EMPTY")
+                            .toString()
+                    }
+                    val accountingDraft = ScannedDocumentDraftEntity(
+                        id = document.id,
+                        organizationId = "local-default-organization",
+                        projectId = accountingProjectKeyForDocuments(project),
+                        documentId = document.id,
+                        documentName = displayName,
+                        documentType = documentType,
+                        fileSha256 = sha256(file),
+                        mimeType = mime,
+                        attachmentPath = relative,
+                        ocrText = raw,
+                        extractionJson = extractionJson,
+                        status = "REVIEW_REQUIRED",
+                        createdAt = document.addedAt,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    val draftDao = SazehbanDatabase.get(context).scannedDocumentDrafts()
+                    val inserted = draftDao.insert(accountingDraft)
+                    pendingScannedDrafts = draftDao.pendingReview(accountingDraft.organizationId, accountingDraft.projectId)
+                    notice = when {
+                        inserted == -1L -> "این فایل قبلاً برای همین پروژه ثبت شده است؛ از ثبت تکراری جلوگیری شد."
+                        warning != null -> "فایل اصلی و پرونده بازبینی ذخیره شدند، اما OCR کامل نشد. امکان بازبینی متن و تلاش مجدد لازم است. $warning"
+                        else -> "سند «$displayName» ذخیره شد؛ متن OCR و پیش‌نویس بازبینی در دفتر اسناد ثبت شد."
                     }
                 }
             }

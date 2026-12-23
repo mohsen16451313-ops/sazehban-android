@@ -27,6 +27,19 @@ class UnifiedAiStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val project = intent.getStringExtra("project_name").orEmpty()
+        val suppliedProjectId = intent.getStringExtra("project_id")?.takeIf { it.isNotBlank() }
+        val projectId = suppliedProjectId ?: run {
+            // Stable fallback for legacy callers. New project entry points should pass the
+            // database project UUID through the project_id extra to avoid same-name collisions.
+            val identity = project.trim().ifBlank { "unassigned-project" }
+            val key = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(identity.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            val preferences = getSharedPreferences("media_project_identity_v1", MODE_PRIVATE)
+            preferences.getString(key, null) ?: java.util.UUID.randomUUID().toString().also {
+                preferences.edit().putString(key, it).apply()
+            }
+        }
         setContent {
             SazehbanTheme {
                 UnifiedAiStudioScreen(
@@ -35,7 +48,11 @@ class UnifiedAiStudioActivity : ComponentActivity() {
                         startActivity(Intent(this, AiAssistantActivity::class.java).putExtra("project_name", project))
                     },
                     onOpenMedia = {
-                        startActivity(Intent(this, MediaStudioActivity::class.java).putExtra("project_name", project))
+                        startActivity(
+                            Intent(this, MediaStudioActivity::class.java)
+                                .putExtra("project_name", project)
+                                .putExtra("project_id", projectId)
+                        )
                     }
                 )
             }

@@ -83,7 +83,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
         try {
             data = withContext(Dispatchers.IO) {
                 val projectId = MessageDigest.getInstance("SHA-256")
-                    .digest(projectName.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                    .digest(projectName.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
                     .take(16).joinToString("") { "%02x".format(it) }
                 val db = SazehbanDatabase.get(context)
                 val org = "local-default-organization"
@@ -192,7 +192,14 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                                 context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", projectName))
                             }
                             WorkspaceButton("دستیار هوشمند پروژه", "AI") {
-                                context.startActivity(Intent(context, UnifiedAiStudioActivity::class.java).putExtra("project_name", projectName))
+                                val mediaProjectId = MessageDigest.getInstance("SHA-256")
+                                    .digest(projectName.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                                    .take(16).joinToString("") { "%02x".format(it) }
+                                context.startActivity(
+                                    Intent(context, UnifiedAiStudioActivity::class.java)
+                                        .putExtra("project_name", projectName)
+                                        .putExtra("project_id", mediaProjectId)
+                                )
                             }
                         }
                     }
