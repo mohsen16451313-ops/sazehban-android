@@ -30,9 +30,14 @@ class CreativeJobContractTest {
         request(approved = false).validateForSubmission()
     }
 
-    @Test
-    fun privateOnlyDoesNotRequireOrAllowServerConsent() {
+    @Test(expected = IllegalArgumentException::class)
+    fun privateOnlyCannotBeSubmittedToServerEvenWithoutConsent() {
         request(privacy = CreativePrivacyMode.PRIVATE_ONLY, approved = false).validateForSubmission()
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun privateOnlyCannotBeSubmittedToServerEvenIfConsentFlagIsSet() {
+        request(privacy = CreativePrivacyMode.PRIVATE_ONLY, approved = true).validateForSubmission()
     }
 
     @Test(expected = IllegalArgumentException::class)
