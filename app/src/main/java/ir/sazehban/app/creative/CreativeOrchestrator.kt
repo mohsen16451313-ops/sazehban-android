@@ -235,7 +235,7 @@ class CreativeOrchestrator(
                     continue
                 }
 
-                val future = completion.take()
+                val future = completion.poll(200L, TimeUnit.MILLISECONDS) ?: continue
                 val task = running.remove(future) ?: continue
                 reserve(task, false)
                 try {
