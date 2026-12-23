@@ -20,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import ir.sazehban.app.ai.core.PersianVoiceCommandParser
 import ir.sazehban.app.ai.core.SazehbanLocalAiEngine
+import ir.sazehban.app.data.AiResponseFeedbackEntity
+import ir.sazehban.app.data.SazehbanDatabase
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -56,6 +58,9 @@ private fun AiAssistantScreen(projectName: String) {
     var prompt by remember { mutableStateOf("") }
     val parsedVoiceCommand = remember(prompt) { PersianVoiceCommandParser.parse(prompt) }
     var answer by remember { mutableStateOf("") }
+    var feedbackCorrection by remember { mutableStateOf("") }
+    var feedbackStatus by remember { mutableStateOf("") }
+    var feedbackSaved by remember { mutableStateOf(false) }
     var workforcePlanText by remember { mutableStateOf("مدیر مرکزی پس از دریافت درخواست، کارمندان تخصصی مرتبط را تعیین می‌کند.") }
     var workforceExecutionText by remember { mutableStateOf("") }
     var showSpecialistReports by remember { mutableStateOf(false) }
@@ -98,6 +103,9 @@ private fun AiAssistantScreen(projectName: String) {
         busy = true
         status = "موتور داخلی در حال تحلیل درخواست و بررسی داده‌های محلی است…"
         answer = ""
+        feedbackCorrection = ""
+        feedbackStatus = ""
+        feedbackSaved = false
         workforceExecutionText = ""
         showSpecialistReports = false
         scope.launch {
@@ -306,6 +314,70 @@ private fun AiAssistantScreen(projectName: String) {
                     }
                     Text("گزارش نهایی مدیر مرکزی", style = MaterialTheme.typography.titleSmall)
                     Text(answer, style = MaterialTheme.typography.bodyMedium)
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("بازخورد برای بهبود کیفیت تحلیل", style = MaterialTheme.typography.titleSmall)
+                            Text("بازخورد فقط به‌صورت محلی ذخیره می‌شود و برای ارزیابی کیفیت و اصلاح قواعد آینده به کار می‌رود؛ مدل یا وزن‌های هوش مصنوعی خودکار بازآموزی نمی‌شوند.", style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(
+                                value = feedbackCorrection,
+                                onValueChange = { feedbackCorrection = it.take(2000) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("اصلاح یا توضیح شما (اختیاری)") },
+                                minLines = 2
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(enabled = !feedbackSaved, onClick = {
+                                    scope.launch {
+                                        try {
+                                            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                                                .digest(answer.toByteArray(Charsets.UTF_8))
+                                                .joinToString("") { "%02x".format(it) }
+                                            SazehbanDatabase.get(context).aiResponseFeedback().insert(
+                                                AiResponseFeedbackEntity(
+                                                    id = java.util.UUID.randomUUID().toString(),
+                                                    projectId = projectName.ifBlank { "general" },
+                                                    requestText = prompt.take(4000),
+                                                    responseDigest = digest,
+                                                    rating = "USEFUL",
+                                                    correction = feedbackCorrection.trim(),
+                                                    createdAt = System.currentTimeMillis()
+                                                )
+                                            )
+                                            feedbackSaved = true
+                                            feedbackStatus = "بازخورد مثبت در حافظه محلی ثبت شد."
+                                        } catch (error: Exception) {
+                                            feedbackStatus = error.message ?: "ذخیره بازخورد ناموفق بود."
+                                        }
+                                    }
+                                }, modifier = Modifier.weight(1f)) { Text("مفید بود") }
+                                OutlinedButton(enabled = !feedbackSaved, onClick = {
+                                    scope.launch {
+                                        try {
+                                            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                                                .digest(answer.toByteArray(Charsets.UTF_8))
+                                                .joinToString("") { "%02x".format(it) }
+                                            SazehbanDatabase.get(context).aiResponseFeedback().insert(
+                                                AiResponseFeedbackEntity(
+                                                    id = java.util.UUID.randomUUID().toString(),
+                                                    projectId = projectName.ifBlank { "general" },
+                                                    requestText = prompt.take(4000),
+                                                    responseDigest = digest,
+                                                    rating = "NEEDS_IMPROVEMENT",
+                                                    correction = feedbackCorrection.trim(),
+                                                    createdAt = System.currentTimeMillis()
+                                                )
+                                            )
+                                            feedbackSaved = true
+                                            feedbackStatus = "بازخورد اصلاحی در حافظه محلی ثبت شد."
+                                        } catch (error: Exception) {
+                                            feedbackStatus = error.message ?: "ذخیره بازخورد ناموفق بود."
+                                        }
+                                    }
+                                }, modifier = Modifier.weight(1f)) { Text("نیاز به اصلاح دارد") }
+                            }
+                            if (feedbackStatus.isNotBlank()) Text(feedbackStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = ttsReady, onClick = {
                             val languageResult = textToSpeech.setLanguage(Locale("fa", "IR"))
