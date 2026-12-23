@@ -200,7 +200,9 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                     storyBible = CreativeStoryBible(
                         storyId = projectId,
                         version = storyBible?.version ?: 1,
-                        title = storyBibleTitle.trim(),
+                        title = storyBibleTitle.trim().ifBlank {
+                            projectName.ifBlank { "دفتر داستان سازه‌بان" }
+                        },
                         worldRules = storyBibleRulesText.lines().map(String::trim).filter(String::isNotBlank),
                         characters = storyBible?.characters.orEmpty(),
                         locations = storyBible?.locations.orEmpty(),
