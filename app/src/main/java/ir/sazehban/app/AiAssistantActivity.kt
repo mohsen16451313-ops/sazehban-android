@@ -309,7 +309,7 @@ private fun AiAssistantScreen(projectName: String) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("تیم هوش مصنوعی سازه‌بان", style = MaterialTheme.typography.titleMedium)
-                Text("۱۲ نقش تخصصی زیر نظر مدیر مرکزی: اسناد، حسابداری، مالی، خرید، انبار، مهندسی پروژه، قراردادها، منابع انسانی، ایمنی و کیفیت، گزارش‌گیری و ارتباطات.", style = MaterialTheme.typography.bodySmall)
+                Text("مدیر مرکزی به‌همراه ۱۱ کارمند تخصصی: اسناد، حسابداری، مالی، خرید، انبار، مهندسی پروژه، قراردادها، منابع انسانی، ایمنی و کیفیت، گزارش‌گیری و ارتباطات.", style = MaterialTheme.typography.bodySmall)
                 Text(workforcePlanText, style = MaterialTheme.typography.bodySmall)
                 Text("این نسخه وظایف را هوشمندانه تقسیم و به موتور AI واقعی ارسال می‌کند؛ اجرای عملیات حساس همچنان تابع مجوزها و تأیید انسانی است.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
