@@ -66,7 +66,11 @@ data class CreativeProjectDraft(
         storyBible?.let { bible ->
             bible.validate()
             sceneContinuity.forEach { scene ->
-                CreativeContinuityEngine.validateScene(bible, scene)
+                val blockingIssues = CreativeContinuityEngine.validateScene(bible, scene)
+                    .filter { it.severity == CreativeContinuitySeverity.BLOCKING }
+                require(blockingIssues.isEmpty()) {
+                    "پیوستگی صحنه ${scene.sceneId} دارای ارجاع نامعتبر است: ${blockingIssues.joinToString { it.code }}"
+                }
             }
         } ?: require(sceneContinuity.isEmpty()) { "برای ثبت پیوستگی صحنه ابتدا دفتر داستان را تعریف کنید." }
         storyBible?.let { bible ->
