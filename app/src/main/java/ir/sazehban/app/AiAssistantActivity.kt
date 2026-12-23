@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -99,6 +100,7 @@ private fun AiAssistantScreen(projectName: String) {
     var workforcePlanText by remember { mutableStateOf("مدیر مرکزی پس از دریافت درخواست، کارمندان تخصصی مرتبط را تعیین می‌کند.") }
     var workforceExecutionText by remember { mutableStateOf("") }
     var showSpecialistReports by remember { mutableStateOf(false) }
+    var showTeamDetails by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(if (AiSecretStore.load(context) == null) "برای اتصال واقعی، آدرس سرویس، مدل و کلید API خود را وارد کنید." else "کلید رمزگذاری‌شده ذخیره شده است؛ آزمون اتصال را اجرا کنید.") }
     var busy by remember { mutableStateOf(false) }
     var includeProjectContext by remember { mutableStateOf(false) }
@@ -307,11 +309,18 @@ private fun AiAssistantScreen(projectName: String) {
             }
         }
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("تیم هوش مصنوعی سازه‌بان", style = MaterialTheme.typography.titleMedium)
-                Text("مدیر مرکزی به‌همراه ۱۱ کارمند تخصصی: اسناد، حسابداری، مالی، خرید، انبار، مهندسی پروژه، قراردادها، منابع انسانی، ایمنی و کیفیت، گزارش‌گیری و ارتباطات.", style = MaterialTheme.typography.bodySmall)
-                Text(workforcePlanText, style = MaterialTheme.typography.bodySmall)
-                Text("این نسخه وظایف را هوشمندانه تقسیم و به موتور AI واقعی ارسال می‌کند؛ اجرای عملیات حساس همچنان تابع مجوزها و تأیید انسانی است.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("مدیر مرکزی + ۱۱ کارمند تخصصی", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { showTeamDetails = !showTeamDetails }) {
+                        Text(if (showTeamDetails) "بستن جزئیات" else "جزئیات تیم")
+                    }
+                }
+                if (showTeamDetails) {
+                    Text("اسناد، حسابداری، مالی، خرید، انبار، مهندسی پروژه، قراردادها، منابع انسانی، ایمنی و کیفیت، گزارش‌گیری و ارتباطات.", style = MaterialTheme.typography.bodySmall)
+                    Text(workforcePlanText, style = MaterialTheme.typography.bodySmall)
+                    Text("اجرای عملیات حساس همچنان تابع مجوزها و تأیید انسانی است.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         OutlinedButton(onClick = { advancedSettingsExpanded = !advancedSettingsExpanded }, modifier = Modifier.fillMaxWidth()) {

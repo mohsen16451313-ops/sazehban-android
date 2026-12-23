@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -326,6 +327,10 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     }
 
     var tab by remember(project) { mutableIntStateOf(0) }
+    var showContractForm by remember(project) { mutableStateOf(false) }
+    var showPaymentForm by remember(project) { mutableStateOf(false) }
+    var showExpenseForm by remember(project) { mutableStateOf(false) }
+    var showFinanceSafetyDetails by remember(project) { mutableStateOf(false) }
     var contractorName by remember(project) { mutableStateOf("") }; var trade by remember(project) { mutableStateOf("") }; var contractTotal by remember(project) { mutableStateOf("") }
     var selectedContract by remember(project) { mutableStateOf<Long?>(null) }; var payAmount by remember(project) { mutableStateOf("") }; var payNote by remember(project) { mutableStateOf("") }
     var paymentRecorder by remember(project) { mutableStateOf("") }
@@ -456,15 +461,16 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     val filteredExpenses=expenses.filter{SazehbanSearch.matchesAny(expenseSearch,it.title,it.employee,it.note,it.status,it.amount.toString(),it.date)}
     val totalPaid=payments.filter { it.settled }.fold(BigInteger.ZERO){sum,item->sum.add(BigInteger.valueOf(item.amount))}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Text(tr("حسابداری و پرداخت‌های پروژه"),style=MaterialTheme.typography.headlineSmall)
-        Text(tr("پروژه فعال: $project"))
-        Button(onClick = {
-            context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", project))
-        }, modifier = Modifier.fillMaxWidth()) { Text(tr("دفتر خرید، فروشگاه‌ها و فاکتورها")) }
-        Button(onClick = {
-            context.startActivity(Intent(context, ContractorDirectoryActivity::class.java).putExtra("project_name", project))
-        }, modifier = Modifier.fillMaxWidth()) { Text(tr("دفتر استادکاران، جست‌وجوی بانکی و فیش‌ها")) }
-        Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
+        Text(tr("حسابداری پروژه"),style=MaterialTheme.typography.titleLarge)
+        Text(tr("پروژه: $project"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", project)) },modifier=Modifier.weight(1f)) { Text("دفتر خرید و فاکتورها") }
+            TextButton(onClick = { context.startActivity(Intent(context, ContractorDirectoryActivity::class.java).putExtra("project_name", project)) },modifier=Modifier.weight(1f)) { Text("استادکاران و فیش‌ها") }
+        }
+        TextButton(onClick={showFinanceSafetyDetails=!showFinanceSafetyDetails},modifier=Modifier.fillMaxWidth()) {
+            Text(if(showFinanceSafetyDetails) "بستن توضیحات وضعیت دسترسی" else "وضعیت ثبت و تأیید مالی")
+        }
+        if(showFinanceSafetyDetails) Card { Column(Modifier.fillMaxWidth().padding(10.dp)) {
             Text(tr("حالت امن: احراز هویت سازمانی به سرور متصل نیست."), style=MaterialTheme.typography.titleSmall)
             Text(tr("این نسخه فقط ثبت پیش‌نویس و مشاهده اطلاعات محلی را انجام می‌دهد. پرداخت، تأیید مالی، امضای قرارداد و حذف سوابق تا اتصال هویت معتبر، تأیید سروری و ثبت ممیزی غیرفعال است."), style=MaterialTheme.typography.bodySmall)
         } }
@@ -481,8 +487,12 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
         }
         when(tab){
             0->{
-                Text(tr("تعریف استادکار / پیمانکار"),style=MaterialTheme.typography.titleMedium)
-                OutlinedTextField(contractorName,{contractorName=it},label={Text(tr("نام استادکار"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={ stopOrSpeak("contractor") }){Text(if (isListening && voiceTarget == "contractor") "■" else tr("🎙"))}})
+                TextButton(onClick = { showContractForm = !showContractForm }) {
+                    Text(if (showContractForm) "بستن فرم تعریف استادکار" else "＋ تعریف استادکار / پیمانکار")
+                }
+                if (showContractForm) {
+                    Text(tr("تعریف استادکار / پیمانکار"),style=MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(contractorName,{contractorName=it},label={Text(tr("نام استادکار"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={ stopOrSpeak("contractor") }){Text(if (isListening && voiceTarget == "contractor") "■" else tr("🎙"))}})
                 OutlinedTextField(trade,{trade=it},label={Text(tr("تخصص / شرح کار"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(contractTotal,{contractTotal=financeFormatInput(it)},label={Text(tr("مبلغ کل قرارداد (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
                 Button(onClick={
@@ -517,13 +527,15 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                         }
                     }
                 },modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پیش‌نویس استادکار"))}
-                Divider()
+                }
+                                Divider()
                 Text(tr("ثبت هر مرحله پرداخت"),style=MaterialTheme.typography.titleMedium)
                 filteredContracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);val contractPaid = payments.filter { it.contractorId == c.id && it.settled }.fold(BigInteger.ZERO) { sum, item -> sum.add(BigInteger.valueOf(item.amount)) }; val contractBalance = BigInteger.valueOf(c.total).subtract(contractPaid); Text(tr("قرارداد: ")+financeMoney(c.total)+" ریال | پرداخت‌شده: "+financeMoney(contractPaid)+" | "+(if(contractBalance.signum()>=0) tr("مانده: ") + financeMoney(contractBalance) + " ریال" else tr("اضافه‌پرداخت: ") + financeMoney(contractBalance.negate()) + " ریال"))
-                    Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)tr("انتخاب شد") else tr("ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
+                    Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={selectedContract=c.id;showPaymentForm=true}){Text(if(selectedContract==c.id && showPaymentForm)tr("فرم پرداخت باز است") else tr("＋ ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
                 }}
                 }
-                if(selectedContract!=null){
+                if(selectedContract!=null && showPaymentForm){
+                    TextButton(onClick={showPaymentForm=false}) { Text("بستن فرم پرداخت") }
                     OutlinedTextField(paymentRecorder,{paymentRecorder=it.trimStart()},label={Text(tr("نام ثبت‌کننده پرداخت (اجباری)"))},modifier=Modifier.fillMaxWidth())
                     OutlinedTextField(payAmount,{payAmount=financeFormatInput(it)},label={Text(tr("مبلغ این مرحله (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("pay")}){Text(if (isListening && voiceTarget == "pay") "■" else tr("🎙"))}})
                     OutlinedTextField(payNote,{payNote=it},label={Text(tr("شرح / شماره رسید"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("paynote")}){Text(tr("🎙"))}})
@@ -563,6 +575,10 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                 Text(tr("جمع پرداخت‌های این پروژه: ")+financeMoney(totalPaid)+" ریال")
             }
             1->{
+                TextButton(onClick = { showExpenseForm = !showExpenseForm }) {
+                    Text(if (showExpenseForm) "بستن فرم ثبت هزینه" else "＋ ثبت هزینه جدید")
+                }
+                if (showExpenseForm) {
                 Text(tr("ثبت هزینه توسط کارمند"),style=MaterialTheme.typography.titleMedium)
                 Text(tr("پروژه فعال: $project"))
                 OutlinedTextField(employeeName,{employeeName=it},label={Text(tr("نام ثبت‌کننده"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("employee")}){Text(tr("🎙"))}})
@@ -630,6 +646,7 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                         }
                     }
                 },modifier=Modifier.fillMaxWidth()){Text(tr("ارسال برای تأیید"))}
+                }
             }
             else->{
                 Text(tr("گردش تأیید هزینه‌ها"),style=MaterialTheme.typography.titleMedium)
