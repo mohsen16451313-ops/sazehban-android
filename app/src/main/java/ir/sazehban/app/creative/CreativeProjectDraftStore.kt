@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import ir.sazehban.app.data.CreativeProjectDraftEntity
+import ir.sazehban.app.data.SazehbanDatabase
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -97,7 +99,27 @@ data class CreativeProjectDraft(
 
 private val Context.creativeDraftDataStore by preferencesDataStore(name = "creative_project_drafts_v1")
 
-class CreativeProjectDraftStore(private val context: Context) {
+class CreativeProjectDraftStore(
+    private val context: Context,
+    private val organizationId: String = DEFAULT_ORGANIZATION_ID
+) {
+    private val database by lazy { SazehbanDatabase.get(context.applicationContext) }
+
+    private suspend fun persistRoom(draft: CreativeProjectDraft, encoded: String) {
+        val stableId = keyFor(organizationId + ":" + draft.projectId)
+        database.creativeProjectDrafts().saveForProject(
+            CreativeProjectDraftEntity(
+                id = stableId,
+                organizationId = organizationId,
+                projectId = draft.projectId,
+                projectName = draft.projectName,
+                payloadJson = encoded,
+                schemaVersion = SCHEMA_VERSION,
+                updatedAt = draft.updatedAt
+            )
+        )
+    }
+
     suspend fun save(draft: CreativeProjectDraft) {
         draft.validate(File(context.filesDir, "media_exports"))
         val key = stringPreferencesKey(keyFor(draft.projectId))
@@ -105,23 +127,38 @@ class CreativeProjectDraftStore(private val context: Context) {
         require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_DRAFT_BYTES) {
             "حجم پیش‌نویس از سقف ۵۱۲ کیلوبایت بیشتر است؛ تصاویر یا متن را کاهش دهید."
         }
-        context.creativeDraftDataStore.edit { preferences ->
-            preferences[key] = encoded
-        }
+        persistRoom(draft, encoded)
     }
 
     suspend fun load(projectId: String): CreativeProjectDraft? {
         require(projectId.isNotBlank() && projectId.length <= 256) { "شناسه پروژه نامعتبر است." }
+        val stored = database.creativeProjectDrafts().findForProject(organizationId, projectId)
+        if (stored != null) {
+            require(stored.organizationId == organizationId && stored.projectId == projectId) {
+                "مالکیت پیش‌نویس با سازمان و پروژه جاری مطابقت ندارد."
+            }
+            return decode(stored.payloadJson).also {
+                require(it.projectId == projectId) { "شناسه پروژه ذخیره‌شده با درخواست مطابقت ندارد." }
+                it.validate(File(context.filesDir, "media_exports"))
+            }
+        }
+
+        // One-time compatibility bridge: retain the legacy DataStore record until Room commit succeeds.
         val key = stringPreferencesKey(keyFor(projectId))
-        val encoded = context.creativeDraftDataStore.data.first()[key] ?: return null
-        return decode(encoded).also {
+        val legacyEncoded = context.creativeDraftDataStore.data.first()[key] ?: return null
+        val legacyDraft = decode(legacyEncoded).also {
             require(it.projectId == projectId) { "شناسه پروژه ذخیره‌شده با درخواست مطابقت ندارد." }
             it.validate(File(context.filesDir, "media_exports"))
         }
+        runCatching { persistRoom(legacyDraft, legacyEncoded) }.onSuccess {
+            context.creativeDraftDataStore.edit { it.remove(key) }
+        }
+        return legacyDraft
     }
 
     suspend fun delete(projectId: String) {
         require(projectId.isNotBlank() && projectId.length <= 256) { "شناسه پروژه نامعتبر است." }
+        database.creativeProjectDrafts().deleteForProject(organizationId, projectId)
         val key = stringPreferencesKey(keyFor(projectId))
         context.creativeDraftDataStore.edit { it.remove(key) }
     }
@@ -310,5 +347,6 @@ class CreativeProjectDraftStore(private val context: Context) {
     private companion object {
         const val SCHEMA_VERSION = 3
         const val MAX_DRAFT_BYTES = 512_000
+        const val DEFAULT_ORGANIZATION_ID = "local-default-organization"
     }
 }
