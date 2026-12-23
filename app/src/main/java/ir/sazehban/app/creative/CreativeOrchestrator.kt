@@ -85,7 +85,7 @@ interface CreativeTaskEngine {
 }
 
 interface CreativeOrchestrationCheckpoint {
-    fun completed(projectId: String, taskId: String): CreativeTaskOutput?
+    fun completed(projectId: String, taskId: String, idempotencyKey: String): CreativeTaskOutput?
     fun markCompleted(projectId: String, taskId: String, idempotencyKey: String, output: CreativeTaskOutput)
     fun markFailed(projectId: String, taskId: String, reason: String, retryable: Boolean)
 }
@@ -114,7 +114,7 @@ class CreativeOrchestrator(
 ) : AutoCloseable {
     private val engineById = engines.associateBy { it.engineId }
     private val closed = AtomicBoolean(false)
-    private val openCircuits = mutableSetOf<String>()
+    private val openCircuitsUntil = mutableMapOf<String, Long>()
     private val consecutiveFailures = mutableMapOf<String, Int>()
 
     init {
@@ -181,7 +181,7 @@ class CreativeOrchestrator(
 
                 // Restore successful tasks before scheduling new work.
                 val restored = pending.toList().filter { id ->
-                    checkpoint.completed(projectId, id)?.let { output ->
+                    checkpoint.completed(projectId, id, byId.getValue(id).idempotencyKey)?.let { output ->
                         output.validate()
                         outputs[id] = output
                         true
@@ -205,7 +205,7 @@ class CreativeOrchestrator(
                 var launched = false
                 for (task in ready) {
                     if (running.size >= budget.maxParallelTasks || !canReserve(task)) continue
-                    if (task.engineId in openCircuits) {
+                    val openUntil = openCircuitsUntil[task.engineId]\n                    if (openUntil != null && System.currentTimeMillis() < openUntil) {
                         pending.remove(task.taskId)
                         failures += CreativeTaskFailure(task.taskId, "مدار موتور باز است؛ موتور موقتاً از دسترس خارج شده.", 0)
                         checkpoint.markFailed(projectId, task.taskId, "ENGINE_CIRCUIT_OPEN", true)
@@ -241,12 +241,12 @@ class CreativeOrchestrator(
                     val completed = future.get()
                     outputs[task.taskId] = completed.output
                     consecutiveFailures[task.engineId] = 0
-                    openCircuits.remove(task.engineId)
+                    openCircuitsUntil.remove(task.engineId)
                 } catch (error: ExecutionException) {
                     val cause = error.cause ?: error
                     val count = consecutiveFailures.getOrDefault(task.engineId, 0) + 1
                     consecutiveFailures[task.engineId] = count
-                    if (count >= maxConsecutiveEngineFailures) openCircuits.add(task.engineId)
+                    if (count >= maxConsecutiveEngineFailures) openCircuitsUntil[task.engineId] =\n                        System.currentTimeMillis() + circuitCooldownMs
                     val message = cause.message?.take(500) ?: cause.javaClass.simpleName
                     failures += CreativeTaskFailure(task.taskId, message, task.maxAttempts)
                     checkpoint.markFailed(projectId, task.taskId, message, true)
