@@ -63,6 +63,13 @@ data class CreativeRenderTarget(
         require(aspectRatio.matches(Regex("[0-9]{1,2}:[0-9]{1,2}"))) {
             "نسبت تصویر باید مانند 16:9 ثبت شود."
         }
+        val ratioParts = aspectRatio.split(":").map(String::toInt)
+        require(ratioParts.all { it > 0 }) { "اجزای نسبت تصویر باید مثبت باشند." }
+        val declaredRatio = ratioParts[0].toDouble() / ratioParts[1].toDouble()
+        val actualRatio = width.toDouble() / height.toDouble()
+        require(kotlin.math.abs(declaredRatio - actualRatio) < 0.015) {
+            "نسبت تصویر اعلام‌شده با ابعاد خروجی سازگار نیست."
+        }
     }
 }
 
