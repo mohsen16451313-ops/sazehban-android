@@ -1,6 +1,8 @@
 package ir.sazehban.app.ai.core
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,9 +32,9 @@ class AiAgentRuntimeTest {
         )
 
     private class TestAgent(
+        override val id: String = "document-agent",
         private val action: suspend (AiAgentExecutionRequest) -> AiWorkflowTaskResult
     ) : AiAgentAdapter {
-        override val id = "document-agent"
         override val capabilities = setOf(AiAgentCapability.DOCUMENT_READ)
         override suspend fun execute(request: AiAgentExecutionRequest) = action(request)
     }
@@ -85,6 +87,43 @@ class AiAgentRuntimeTest {
         assertTrue(result is AiWorkflowDispatchResult.RetryScheduled)
         assertEquals(AiWorkflowTaskStatus.PENDING, store.snapshot!!.tasks.single().status)
         assertEquals(1, store.snapshot!!.tasks.single().attempts)
+    }
+
+    @Test
+    fun readyAgentsRunInParallelWithinWorkflowBudget() = runBlocking {
+        val definition = AiWorkflowDefinition(
+            id = "parallel-workflow",
+            maxParallelism = 2,
+            tasks = listOf(
+                AiWorkflowTaskDefinition("inspect-a", "agent-a", "بررسی بخش الف"),
+                AiWorkflowTaskDefinition("inspect-b", "agent-b", "بررسی بخش ب")
+            )
+        )
+        val store = MemoryStore(AiWorkflowEngine.create(definition))
+        val active = AtomicInteger(0)
+        val maxActive = AtomicInteger(0)
+        fun adapter(id: String) = TestAgent(id) {
+            val now = active.incrementAndGet()
+            maxActive.updateAndGet { previous -> maxOf(previous, now) }
+            try {
+                delay(80)
+                AiWorkflowTaskResult("بررسی کامل شد", listOf("local-evidence:$id"), 0.9)
+            } finally {
+                active.decrementAndGet()
+            }
+        }
+        val dispatcher = AiWorkflowDispatcher(
+            store,
+            AiAgentRegistry(listOf(adapter("agent-a"), adapter("agent-b"))),
+            AiAgentExecutionPolicy { _, _, _, _ -> true }
+        )
+
+        val results = dispatcher.dispatchReady("org-1", "project-1", "parallel-workflow")
+        assertEquals(2, results.size)
+        assertTrue(results.all { it is AiWorkflowDispatchResult.Completed })
+        assertTrue("دو عامل باید هم‌زمان اجرا شوند.", maxActive.get() >= 2)
+        assertTrue(store.snapshot!!.tasks.all { it.status == AiWorkflowTaskStatus.SUCCEEDED })
+        assertEquals(4, store.snapshot!!.revision)
     }
 
     @Test(expected = IllegalArgumentException::class)
