@@ -32,10 +32,17 @@ data class CreativeProjectDraft(
         require(projectId.isNotBlank() && projectId.length <= 256) { "شناسه پروژه نامعتبر است." }
         require(projectName.length <= 300) { "نام پروژه بیش از حد طولانی است." }
         require(scenario.length <= 100_000 && narration.length <= 100_000) { "متن پروژه بیش از حد طولانی است." }
-        require(imageUris.size <= 40 && imageUris.all { it.isNotBlank() && it.length <= 2_048 }) {
-            "فهرست تصاویر پروژه نامعتبر است."
+        require(imageUris.size <= 40 && imageUris.all { raw ->
+            raw.isNotBlank() && raw.length <= 2_048 &&
+                runCatching { Uri.parse(raw).scheme == "content" }.getOrDefault(false)
+        }) {
+            "فهرست تصاویر پروژه نامعتبر است؛ نشانی هر تصویر باید یک مجوز محتوایی معتبر باشد."
         }
-        require(audioUri == null || audioUri.length <= 2_048) { "نشانی فایل صوتی نامعتبر است." }
+        require(audioUri == null || (
+            audioUri.length <= 2_048 &&
+                runCatching { Uri.parse(audioUri).scheme == "content" }.getOrDefault(false)
+            )
+        ) { "نشانی فایل صوتی نامعتبر است." }
         require(secondsPerImage in 2..15) { "مدت نمایش تصویر باید بین ۲ تا ۱۵ ثانیه باشد." }
         require(updatedAt >= 0L) { "زمان ذخیره پروژه نامعتبر است." }
     }
@@ -47,8 +54,12 @@ class CreativeProjectDraftStore(private val context: Context) {
     suspend fun save(draft: CreativeProjectDraft) {
         draft.validate()
         val key = stringPreferencesKey(keyFor(draft.projectId))
+        val encoded = encode(draft)
+        require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_DRAFT_BYTES) {
+            "حجم پیش‌نویس از سقف ۵۱۲ کیلوبایت بیشتر است؛ تصاویر یا متن را کاهش دهید."
+        }
         context.creativeDraftDataStore.edit { preferences ->
-            preferences[key] = encode(draft)
+            preferences[key] = encoded
         }
     }
 
