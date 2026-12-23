@@ -53,6 +53,15 @@ class CreativeContinuityEngineTest {
         assertEquals(CreativeContinuitySeverity.WARNING, issues.single().severity)
     }
 
+    @Test fun wardrobeForAbsentCharacterBlocksScene() {
+        val issues = CreativeContinuityEngine.validateScene(
+            bible, CreativeSceneContinuity("scene-4", emptyList(), "palace", emptyList(),
+                wardrobeByCharacterId = mapOf("hero" to "لباس آبی"))
+        )
+        assertEquals("WARDROBE_CHARACTER_NOT_IN_SCENE", issues.single().code)
+        assertEquals(CreativeContinuitySeverity.BLOCKING, issues.single().severity)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun duplicateCharacterIdsAreRejected() {
         bible.copy(characters = bible.characters + bible.characters.first()).validate()
