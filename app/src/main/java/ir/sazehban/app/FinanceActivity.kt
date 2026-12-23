@@ -327,6 +327,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
 
     var tab by remember(project) { mutableIntStateOf(0) }
     var showContractForm by remember(project) { mutableStateOf(false) }
+    var showPaymentForm by remember(project) { mutableStateOf(false) }
     var showExpenseForm by remember(project) { mutableStateOf(false) }
     var contractorName by remember(project) { mutableStateOf("") }; var trade by remember(project) { mutableStateOf("") }; var contractTotal by remember(project) { mutableStateOf("") }
     var selectedContract by remember(project) { mutableStateOf<Long?>(null) }; var payAmount by remember(project) { mutableStateOf("") }; var payNote by remember(project) { mutableStateOf("") }
@@ -527,10 +528,11 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                                 Divider()
                 Text(tr("ثبت هر مرحله پرداخت"),style=MaterialTheme.typography.titleMedium)
                 filteredContracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);val contractPaid = payments.filter { it.contractorId == c.id && it.settled }.fold(BigInteger.ZERO) { sum, item -> sum.add(BigInteger.valueOf(item.amount)) }; val contractBalance = BigInteger.valueOf(c.total).subtract(contractPaid); Text(tr("قرارداد: ")+financeMoney(c.total)+" ریال | پرداخت‌شده: "+financeMoney(contractPaid)+" | "+(if(contractBalance.signum()>=0) tr("مانده: ") + financeMoney(contractBalance) + " ریال" else tr("اضافه‌پرداخت: ") + financeMoney(contractBalance.negate()) + " ریال"))
-                    Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)tr("انتخاب شد") else tr("ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
+                    Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={selectedContract=c.id;showPaymentForm=true}){Text(if(selectedContract==c.id && showPaymentForm)tr("فرم پرداخت باز است") else tr("＋ ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
                 }}
                 }
-                if(selectedContract!=null){
+                if(selectedContract!=null && showPaymentForm){
+                    TextButton(onClick={showPaymentForm=false}) { Text("بستن فرم پرداخت") }
                     OutlinedTextField(paymentRecorder,{paymentRecorder=it.trimStart()},label={Text(tr("نام ثبت‌کننده پرداخت (اجباری)"))},modifier=Modifier.fillMaxWidth())
                     OutlinedTextField(payAmount,{payAmount=financeFormatInput(it)},label={Text(tr("مبلغ این مرحله (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),trailingIcon={TextButton(onClick={stopOrSpeak("pay")}){Text(if (isListening && voiceTarget == "pay") "■" else tr("🎙"))}})
                     OutlinedTextField(payNote,{payNote=it},label={Text(tr("شرح / شماره رسید"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("paynote")}){Text(tr("🎙"))}})
