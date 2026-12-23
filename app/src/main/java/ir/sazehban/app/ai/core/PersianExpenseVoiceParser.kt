@@ -31,10 +31,14 @@ object PersianExpenseVoiceParser {
     fun parse(input: String): Draft {
         val normalized = normalize(input)
         val numeric = replaceNumberWords(normalized)
+        val quantityRegex = Regex("""($numberExpression)\s*(تن|کیلو(?:گرم)?|گرم|متر(?:مربع|مکعب)?|عدد|شاخه|کیسه|پاکت|بشکه|لیتر)""")
+        val quantityMatch = quantityRegex.find(numeric)
         val amountRegex = Regex("""($numberExpression)\s*(میلیارد|میلیون|هزار)?\s*(تومان|تومن|ریال)?""")
         val amountMatches = amountRegex.findAll(numeric).toList()
         val amountMatch = amountMatches.lastOrNull { it.groupValues[2].isNotBlank() || it.groupValues[3].isNotBlank() }
-            ?: amountMatches.lastOrNull()
+            ?: amountMatches.lastOrNull { candidate ->
+                quantityMatch == null || candidate.range.last < quantityMatch.range.first || candidate.range.first > quantityMatch.range.last
+            }
         val amount = amountMatch?.let { match ->
             val base = parseNumber(match.groupValues[1])
             val multiplier = when (match.groupValues[2]) {
@@ -50,8 +54,6 @@ object PersianExpenseVoiceParser {
             }
         }
 
-        val quantityRegex = Regex("""($numberExpression)\s*(تن|کیلو(?:گرم)?|گرم|متر(?:مربع|مکعب)?|عدد|شاخه|کیسه|پاکت|بشکه|لیتر)""")
-        val quantityMatch = quantityRegex.find(numeric)
         val quantityText = quantityMatch?.value
         var itemText = numeric
         amountMatch?.let { itemText = itemText.removeRange(it.range) }
