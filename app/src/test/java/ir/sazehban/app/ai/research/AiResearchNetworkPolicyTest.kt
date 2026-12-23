@@ -40,10 +40,12 @@ class AiResearchNetworkPolicyTest {
 
     @Test
     fun rejectsPrivateAndSpecialIpv6Ranges() {
-        listOf("::1", "fe80::1", "fc00::1", "ff02::1", "2001:db8::1", "2002::1")
-            .forEach { ip ->
-                assertFalse("$ip must not be public", AiResearchNetworkPolicy.isPublicAddress(InetAddress.getByName(ip)))
-            }
+        listOf(
+            "::1", "fe80::1", "fc00::1", "ff02::1", "2001:db8::1", "2002::1",
+            "2001::1", "2001:2::1", "2001:10::1", "2001:20::1", "64:ff9b::1"
+        ).forEach { ip ->
+            assertFalse("$ip must not be public", AiResearchNetworkPolicy.isPublicAddress(InetAddress.getByName(ip)))
+        }
     }
 
 
