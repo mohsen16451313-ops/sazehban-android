@@ -118,7 +118,9 @@ class AiResearchWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 tag(block, "content"), block).firstOrNull { stripMarkup(it).length > 100 }.orEmpty()
             val plainText = stripMarkup(rawText).take(MAX_DOCUMENT_CHARS)
             if (plainText.length < MIN_DOCUMENT_CHARS) return@mapNotNull null
-            val link = tag(block, "link").ifBlank { source.url }.let { candidate ->
+            val atomLink = Regex("""<link[^>]*href=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                .find(block)?.groupValues?.getOrNull(1).orEmpty()
+            val link = tag(block, "link").ifBlank { atomLink }.ifBlank { source.url }.let { candidate ->
                 if (candidate.startsWith("https://", true)) candidate else source.url
             }
             val published = parsePublished(tag(block, "pubDate").ifBlank { tag(block, "published") }.ifBlank { tag(block, "updated") })
@@ -163,8 +165,17 @@ class AiResearchWorker(context: Context, params: WorkerParameters) : CoroutineWo
 
     private fun parsePublished(value: String): Long? {
         if (value.isBlank()) return null
-        return runCatching { java.time.ZonedDateTime.parse(value).toInstant().toEpochMilli() }.getOrNull()
+        val iso = runCatching { java.time.ZonedDateTime.parse(value).toInstant().toEpochMilli() }.getOrNull()
             ?: runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrNull()
+        if (iso != null) return iso
+        return listOf("EEE, dd MMM yyyy HH:mm:ss z", "EEE, dd MMM yyyy HH:mm z").firstNotNullOfOrNull { pattern ->
+            runCatching {
+                java.text.SimpleDateFormat(pattern, Locale.US).apply {
+                    isLenient = false
+                    timeZone = java.util.TimeZone.getTimeZone("GMT")
+                }.parse(value)?.time
+            }.getOrNull()
+        }
     }
 
     private fun detectLanguage(value: String): String = when {
