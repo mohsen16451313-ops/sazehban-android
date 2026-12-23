@@ -123,6 +123,13 @@ private fun AiKnowledgeScreen() {
                             style = MaterialTheme.typography.bodySmall
                         )
                         source.lastError?.let { Text("خطا: " + it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                dao.disableSource(source.id, System.currentTimeMillis())
+                                status = "منبع غیرفعال شد و در دریافت‌های بعدی استفاده نمی‌شود."
+                                reload()
+                            }
+                        }) { Text("غیرفعال‌کردن منبع") }
                     }
                 }
             }
