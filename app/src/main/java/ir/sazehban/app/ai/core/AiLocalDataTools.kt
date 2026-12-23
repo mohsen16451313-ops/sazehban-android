@@ -35,6 +35,8 @@ object AiLocalDataTools {
         val expenses = finance.expenses(ORGANIZATION_ID, project)
         val vendors = purchasing.vendors(ORGANIZATION_ID, project)
         val invoices = purchasing.invoices(ORGANIZATION_ID, project)
+        val sales = database.projectSales().sales(ORGANIZATION_ID, project)
+        val cheques = database.projectCheques().cheques(ORGANIZATION_ID, project)
         val pendingDocuments = database.scannedDocumentDrafts().pendingReview(ORGANIZATION_ID, project)
         val contractorNames = contractors.associateBy { it.id }
 
@@ -94,6 +96,32 @@ object AiLocalDataTools {
                     " | مبلغ کل: " + invoice.totalMinor + " " + invoice.currency +
                     " | وضعیت: " + invoice.status)
             }
+            appendLine()
+            appendLine("### فروش واحدها و دریافت اقساط")
+            appendLine("تعداد قراردادهای فروش: " + sales.size + ".")
+            sales.take(MAX_ITEMS).forEach { sale ->
+                val installments = database.projectSales().installments(ORGANIZATION_ID, project, sale.id)
+                val receipts = database.projectSales().payments(ORGANIZATION_ID, project, sale.id)
+                val installmentTotal = installments.sumOf { it.amountMinor }
+                val installmentPaid = installments.sumOf { it.paidMinor }
+                appendLine("- قرارداد " + sale.contractNumber + " | خریدار: " + sale.buyerName +
+                    " | مبلغ قرارداد: " + sale.totalAmountMinor + " " + sale.currency +
+                    " | پیش‌پرداخت: " + sale.downPaymentMinor + " | وضعیت: " + sale.status +
+                    " | اقساط: " + installments.size + " | جمع اقساط: " + installmentTotal +
+                    " | پرداخت‌شده اقساط: " + installmentPaid +
+                    " | دریافت‌های ثبت‌شده: " + receipts.sumOf { it.amountMinor } + " " + sale.currency)
+            }
+            appendLine("توجه: دریافت خریدار، اقساط برنامه‌ریزی‌شده و وصول بانکی سه مفهوم جدا هستند و نباید با هم دوباره‌شماری شوند.")
+            appendLine()
+            appendLine("### چک‌های دریافتی و پرداختی")
+            appendLine("تعداد چک‌ها: " + cheques.size + ".")
+            cheques.take(MAX_ITEMS).forEach { cheque ->
+                appendLine("- " + cheque.direction + " | شماره: " + cheque.chequeNumber +
+                    " | طرف: " + cheque.drawerOrPayee + " | مبلغ: " + cheque.amountMinor +
+                    " " + cheque.currency + " | سررسید: " + cheque.dueDate +
+                    " | وضعیت: " + cheque.status)
+            }
+            appendLine("چک ثبت‌شده به‌تنهایی به معنی وصول یا تسویه قطعی نیست.")
             appendLine()
             appendLine("### اسناد منتظر بازبینی")
             appendLine("تعداد اسناد OCR نیازمند بازبینی: " + pendingDocuments.size + ".")
