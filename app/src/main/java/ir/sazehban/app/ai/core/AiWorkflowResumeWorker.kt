@@ -63,8 +63,8 @@ class AiWorkflowResumeWorker(
                     it is AiWorkflowDispatchResult.AgentUnavailable } -> Result.failure()
                 else -> Result.retry()
             }
-        } catch (_: kotlinx.coroutines.CancellationException) {
-            throw
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             Result.retry()
         }
