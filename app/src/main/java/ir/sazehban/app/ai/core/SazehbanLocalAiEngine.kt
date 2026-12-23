@@ -57,9 +57,12 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
             if (matchedTerms.isEmpty()) null else {
                 val corroboratingDomains = verifiedKnowledge.asSequence()
                     .filter { it.id != document.id && it.sourceId != document.sourceId && it.domain != document.domain }
-                    .count { other ->
+                    .filter { other ->
                         matchedTerms.intersect(tokens(other.title + " " + other.plainText).toSet()).size >= 2
                     }
+                    .map { it.domain }
+                    .distinct()
+                    .count()
                 val referenceTime = document.publishedAt ?: document.fetchedAt
                 val ageDays = ((System.currentTimeMillis() - referenceTime).coerceAtLeast(0L) / 86_400_000L)
                 val freshness = when {
