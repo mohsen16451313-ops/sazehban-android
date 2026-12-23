@@ -803,11 +803,19 @@ if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
                                     invoiceVendor = value("vendorName")
                                     invoiceNumber = value("invoiceNumber")
                                     invoiceDate = value("issueDateText")
-                                    invoiceSubtotal = value("subtotalMinor")
-                                    invoiceDiscount = value("discountMinor")
-                                    invoiceTax = value("taxMinor")
-                                    invoiceTotal = value("totalMinor")
-                                    invoiceCurrency = value("currency").takeIf { it in setOf("IRR", "USD") }.orEmpty()
+                                    val detectedCurrency = value("currency").takeIf { it in setOf("IRR", "USD") }.orEmpty()
+                                    invoiceCurrency = detectedCurrency
+                                    fun amountForEdit(key: String): String {
+                                        val raw = value(key)
+                                        if (raw.isBlank() || detectedCurrency != "USD") return raw
+                                        return runCatching {
+                                            java.math.BigDecimal(raw).movePointLeft(2).stripTrailingZeros().toPlainString()
+                                        }.getOrDefault("")
+                                    }
+                                    invoiceSubtotal = amountForEdit("subtotalMinor")
+                                    invoiceDiscount = amountForEdit("discountMinor")
+                                    invoiceTax = amountForEdit("taxMinor")
+                                    invoiceTotal = amountForEdit("totalMinor")
                                     invoiceReviewDraft = scanned
                                 }) { Text("بازبینی و ثبت پیش‌نویس") }
                             } else {
