@@ -12,7 +12,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -63,7 +62,7 @@ private fun AiAssistantScreen(projectName: String) {
     var showTeamDetails by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("موتور داخلی سازه‌بان آماده است؛ پردازش بدون اینترنت انجام می‌شود.") }
     var busy by remember { mutableStateOf(false) }
-    var includeProjectContext by remember { mutableStateOf(false) }
+    var includeProjectContext by remember { mutableStateOf(projectName.isNotBlank()) }
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
     val speechInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -157,7 +156,7 @@ private fun AiAssistantScreen(projectName: String) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("موتور داخلی سازه‌بان", style = MaterialTheme.typography.titleMedium)
                 Text("وضعیت: فعال روی همین گوشی", color = MaterialTheme.colorScheme.tertiary)
-                Text("این موتور به Gemini، AICore، اینترنت، کلید API یا حساب سرویس خارجی متصل نیست. فرمان‌های فارسی، تقسیم وظایف، قواعد دامنه‌ای و جست‌وجوی شواهد از پایگاه داده محلی اجرا می‌شوند.", style = MaterialTheme.typography.bodySmall)
+                Text("این موتور کاملاً درون برنامه اجرا می‌شود؛ به اینترنت، حساب کاربری یا سرویس هوش مصنوعی خارجی وابسته نیست. فرمان‌های فارسی، تقسیم وظایف، قواعد تخصصی و جست‌وجوی شواهد از پایگاه داده محلی انجام می‌شوند.", style = MaterialTheme.typography.bodySmall)
                 Text("مدل زبانی مولد بزرگ هنوز در این نسخه تعبیه نشده است؛ موتور به‌جای ساختن پاسخ بی‌پایه، کمبود داده یا قابلیت را اعلام می‌کند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -293,7 +292,7 @@ private fun AiAssistantScreen(projectName: String) {
                         modifier = Modifier.weight(1f)
                     ) { Text("گفت‌وگوی جدید") }
                 }
-                Text("تمام تحلیل‌های این بخش روی دستگاه انجام می‌شوند؛ برای اجرای آن اینترنت و کلید API لازم نیست.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("هسته تحلیل متن و داده روی دستگاه اجرا می‌شود. تشخیص گفتار و خواندن صوتی در این نسخه هنوز از سرویس گفتار Android استفاده می‌کنند و جایگزینی آن‌ها با مدل‌های آفلاینِ تعبیه‌شده مرحله بعدی است.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (answer.isNotBlank()) {
                     if (workforceExecutionText.isNotBlank()) {
                         OutlinedButton(onClick = { showSpecialistReports = !showSpecialistReports }, modifier = Modifier.fillMaxWidth()) {
