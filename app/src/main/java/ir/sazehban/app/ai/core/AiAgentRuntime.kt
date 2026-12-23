@@ -2,6 +2,11 @@ package ir.sazehban.app.ai.core
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 
 /** Capabilities are read-only by design; business mutations require separate approved tools. */
@@ -85,70 +90,162 @@ class AiWorkflowDispatcher(
         require(timeoutMs in 1_000L..120_000L) { "مهلت اجرای عامل باید بین ۱ تا ۱۲۰ ثانیه باشد." }
     }
 
+    private val persistenceMutex = Mutex()
+
+    /** Dispatches every currently-ready task up to the configured parallelism budget. */
+    suspend fun dispatchReady(
+        organizationId: String,
+        projectId: String?,
+        workflowId: String
+    ): List<AiWorkflowDispatchResult> {
+        require(organizationId.isNotBlank() && workflowId.isNotBlank()) {
+            "شناسه سازمان و گردش‌کار الزامی است."
+        }
+        val immediateResults = mutableListOf<AiWorkflowDispatchResult>()
+        val claims = persistenceMutex.withLock {
+            var current = store.load(organizationId, projectId, workflowId)
+                ?: return listOf(AiWorkflowDispatchResult.WorkflowMissing)
+            val claimed = mutableListOf<Pair<AiWorkflowTaskSnapshot, AiAgentAdapter>>()
+            for (taskId in AiWorkflowEngine.readyTaskIds(current)) {
+                val task = current.tasks.first { it.definition.id == taskId }
+                val adapter = registry.find(task.definition.agentId)
+                if (adapter == null) {
+                    immediateResults += AiWorkflowDispatchResult.AgentUnavailable(task.definition.agentId)
+                    continue
+                }
+                val allowed = policy.authorize(organizationId, projectId, adapter.id, adapter.capabilities)
+                if (!allowed) {
+                    immediateResults += AiWorkflowDispatchResult.PermissionDenied(adapter.id)
+                    continue
+                }
+                current = AiWorkflowEngine.start(current, taskId)
+                claimed += task to adapter
+            }
+            if (claimed.isNotEmpty()) {
+                // All claims are committed before any adapter starts; a crash is recoverable.
+                store.save(organizationId, projectId, current)
+            }
+            claimed.map { (task, adapter) ->
+                val latest = current.tasks.first { it.definition.id == task.definition.id }
+                val dependencies = current.tasks
+                    .filter { it.definition.id in task.definition.dependencies }
+                    .mapNotNull { item -> item.result?.let { item.definition.id to it } }
+                    .toMap()
+                Triple(latest, adapter, dependencies)
+            }
+        }
+
+        if (claims.isEmpty()) {
+            if (immediateResults.isNotEmpty()) return immediateResults
+            val snapshot = store.load(organizationId, projectId, workflowId)
+                ?: return listOf(AiWorkflowDispatchResult.WorkflowMissing)
+            return listOf(AiWorkflowDispatchResult.NoReadyTask)
+        }
+
+        val executed = coroutineScope {
+            claims.map { (task, adapter, dependencies) ->
+                async {
+                    executeClaimed(
+                        organizationId, projectId, workflowId, task, adapter, dependencies
+                    )
+                }
+            }.awaitAll()
+        }
+        return immediateResults + executed
+    }
+
+    /** Compatibility helper for callers that intentionally want a single task. */
     suspend fun dispatchNext(
         organizationId: String,
         projectId: String?,
         workflowId: String
+    ): AiWorkflowDispatchResult = dispatchReady(organizationId, projectId, workflowId).first()
+
+    private suspend fun executeClaimed(
+        organizationId: String,
+        projectId: String?,
+        workflowId: String,
+        task: AiWorkflowTaskSnapshot,
+        adapter: AiAgentAdapter,
+        dependencies: Map<String, AiWorkflowTaskResult>
     ): AiWorkflowDispatchResult {
-        require(organizationId.isNotBlank() && workflowId.isNotBlank()) {
-            "شناسه سازمان و گردش‌کار الزامی است."
-        }
-        val snapshot = store.load(organizationId, projectId, workflowId)
-            ?: return AiWorkflowDispatchResult.WorkflowMissing
-        val taskId = AiWorkflowEngine.readyTaskIds(snapshot).firstOrNull()
-            ?: return AiWorkflowDispatchResult.NoReadyTask
-        val task = snapshot.tasks.first { it.definition.id == taskId }
-        val adapter = registry.find(task.definition.agentId)
-            ?: return AiWorkflowDispatchResult.AgentUnavailable(task.definition.agentId)
-
-        if (!policy.authorize(organizationId, projectId, adapter.id, adapter.capabilities)) {
-            return AiWorkflowDispatchResult.PermissionDenied(adapter.id)
-        }
-
-        val started = AiWorkflowEngine.start(snapshot, taskId)
-        // Persist before model/tool execution so process death is recoverable.
-        store.save(organizationId, projectId, started)
-        val dependencyResults = started.tasks
-            .filter { it.definition.id in task.definition.dependencies }
-            .mapNotNull { item -> item.result?.let { item.definition.id to it } }
-            .toMap()
+        val taskId = task.definition.id
         val request = AiAgentExecutionRequest(
             workflowId = workflowId,
             taskId = taskId,
             organizationId = organizationId,
             projectId = projectId,
             objective = task.definition.objective,
-            dependencyResults = dependencyResults,
+            dependencyResults = dependencies,
             deadlineAt = System.currentTimeMillis() + timeoutMs
         )
-
         return try {
             val result = withTimeout(timeoutMs) { adapter.execute(request) }
-            val completed = AiWorkflowEngine.complete(started, taskId, result)
-            store.save(organizationId, projectId, completed)
-            AiWorkflowDispatchResult.Completed(completed, taskId)
+            persistCompletion(organizationId, projectId, workflowId, taskId, result)
         } catch (timeout: TimeoutCancellationException) {
-            val updated = AiWorkflowEngine.fail(
-                started, taskId, "مهلت اجرای عامل به پایان رسید.", retryable = true
+            persistFailure(
+                organizationId, projectId, workflowId, taskId,
+                "مهلت اجرای عامل به پایان رسید."
             )
-            store.save(organizationId, projectId, updated)
-            if (updated.tasks.first { it.definition.id == taskId }.status == AiWorkflowTaskStatus.PENDING) {
-                AiWorkflowDispatchResult.RetryScheduled(updated, taskId)
-            } else {
-                AiWorkflowDispatchResult.Failed(updated, taskId, "مهلت اجرای عامل به پایان رسید.")
-            }
         } catch (cancelled: CancellationException) {
             // Leave RUNNING persisted. Recovery reconciles it after process/work cancellation.
             throw cancelled
         } catch (error: Exception) {
-            val reason = (error.message ?: error.javaClass.simpleName).take(500)
-            val updated = AiWorkflowEngine.fail(started, taskId, reason, retryable = true)
-            store.save(organizationId, projectId, updated)
-            if (updated.tasks.first { it.definition.id == taskId }.status == AiWorkflowTaskStatus.PENDING) {
-                AiWorkflowDispatchResult.RetryScheduled(updated, taskId)
-            } else {
-                AiWorkflowDispatchResult.Failed(updated, taskId, reason)
+            persistFailure(
+                organizationId, projectId, workflowId, taskId,
+                (error.message ?: error.javaClass.simpleName).take(500)
+            )
+        }
+    }
+
+    private suspend fun persistCompletion(
+        organizationId: String,
+        projectId: String?,
+        workflowId: String,
+        taskId: String,
+        result: AiWorkflowTaskResult
+    ): AiWorkflowDispatchResult = persistenceMutex.withLock {
+        val latest = store.load(organizationId, projectId, workflowId)
+            ?: return@withLock AiWorkflowDispatchResult.WorkflowMissing
+        val active = latest.tasks.firstOrNull { it.definition.id == taskId }
+        if (active?.status != AiWorkflowTaskStatus.RUNNING) {
+            return@withLock AiWorkflowDispatchResult.Failed(latest, taskId, "نتیجه دیرهنگام بود و وضعیت وظیفه تغییر کرده است.")
+        }
+        val updated = runCatching { AiWorkflowEngine.complete(latest, taskId, result) }
+            .getOrElse { error ->
+                val failed = AiWorkflowEngine.fail(
+                    latest, taskId, (error.message ?: "خروجی عامل نامعتبر بود.").take(500), retryable = true
+                )
+                store.save(organizationId, projectId, failed)
+                return@withLock if (failed.tasks.first { it.definition.id == taskId }.status == AiWorkflowTaskStatus.PENDING) {
+                    AiWorkflowDispatchResult.RetryScheduled(failed, taskId)
+                } else {
+                    AiWorkflowDispatchResult.Failed(failed, taskId, "خروجی عامل نامعتبر بود.")
+                }
             }
+        store.save(organizationId, projectId, updated)
+        AiWorkflowDispatchResult.Completed(updated, taskId)
+    }
+
+    private suspend fun persistFailure(
+        organizationId: String,
+        projectId: String?,
+        workflowId: String,
+        taskId: String,
+        reason: String
+    ): AiWorkflowDispatchResult = persistenceMutex.withLock {
+        val latest = store.load(organizationId, projectId, workflowId)
+            ?: return@withLock AiWorkflowDispatchResult.WorkflowMissing
+        val active = latest.tasks.firstOrNull { it.definition.id == taskId }
+        if (active?.status != AiWorkflowTaskStatus.RUNNING) {
+            return@withLock AiWorkflowDispatchResult.Failed(latest, taskId, "وظیفه دیگر در وضعیت اجرا نیست؛ نتیجه دیرهنگام نادیده گرفته شد.")
+        }
+        val updated = AiWorkflowEngine.fail(latest, taskId, reason, retryable = true)
+        store.save(organizationId, projectId, updated)
+        if (updated.tasks.first { it.definition.id == taskId }.status == AiWorkflowTaskStatus.PENDING) {
+            AiWorkflowDispatchResult.RetryScheduled(updated, taskId)
+        } else {
+            AiWorkflowDispatchResult.Failed(updated, taskId, reason)
         }
     }
 }
