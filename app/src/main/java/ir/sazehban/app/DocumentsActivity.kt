@@ -867,7 +867,7 @@ if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
                                         receiptVendor = value("vendorName")
                                         receiptAmount = value("totalMinor")
                                         receiptDate = value("issueDateText")
-                                        receiptDescription = "فیش بانکی: \${scanned.documentName}"
+                                        receiptDescription = "فیش بانکی: " + scanned.documentName
                                         receiptReviewDraft = scanned
                                     }) { Text("تطبیق و ثبت پیش‌نویس فیش") }
                                     TextButton(onClick = {
