@@ -953,6 +953,13 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                 fun row(vararg v:String)=v.joinToString(","){csv(it)}
                                 val rows=mutableListOf<String>()
                                 rows+=row("نوع رکورد","نام همکار","نوع همکار","تخصص","تماس","نوع شناسه بانکی","چهار رقم آخر","عنوان قرارداد","مبلغ ریال","تاریخ","وضعیت","شرح / پیگیری")
+                                val reportContractTotal=linkedContracts.filter{it.currency=="IRR"}.fold(BigInteger.ZERO){sum,item->sum+BigInteger.valueOf(item.totalAmount)}
+                                val reportApprovedPayments=linkedPayments.filter{it.currency=="IRR"&&it.approvalState in setOf("APPROVED","PAID")}.fold(BigInteger.ZERO){sum,item->sum+BigInteger.valueOf(item.amount)}
+                                val reportDraftReceipts=linkedReceipts.filter{it.reviewState=="DRAFT_REVIEW"}.fold(BigInteger.ZERO){sum,item->sum+BigInteger.valueOf(item.amountRial)}
+                                rows+=row("خلاصه","","","","","","","مجموع قراردادها",reportContractTotal.toString(),"","محاسباتی","ریال")
+                                rows+=row("خلاصه","","","","","","","پرداخت تأییدشده",reportApprovedPayments.toString(),"","APPROVED/PAID","ریال")
+                                rows+=row("خلاصه","","","","","","","مانده قطعی محاسباتی",(reportContractTotal-reportApprovedPayments).toString(),"","بدون کسر فیش پیش‌نویس","ریال")
+                                rows+=row("خلاصه","","","","","","","فیش‌های پیش‌نویس (جداگانه)",reportDraftReceipts.toString(),"","DRAFT_REVIEW","ریال")
                                 rows+=row("مشخصات",chosen.name,when(chosen.personnelType){"WORKER"->"کارگر";"COMPANY"->"شرکت";"SUPPLIER"->"تأمین‌کننده";"OTHER"->"سایر";else->"استادکار"},chosen.trade,chosen.phone,"","","","","","","پروژه: "+project)
                                 linkedBankAccounts.forEach{bank->rows+=row("شناسه بانکی",chosen.name,chosen.trade,chosen.phone,bank.identifierType,bank.last4,"","","",if(bank.verifiedByUser)"تأیید کاربر" else "تأییدنشده",bank.bankName.orEmpty())}
                                 linkedContracts.forEach{contract->rows+=row("قرارداد",chosen.name,chosen.trade,chosen.phone,"","",contract.title,contract.totalAmount.toString(),"",contract.status,contract.currency)}
