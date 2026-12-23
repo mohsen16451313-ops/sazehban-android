@@ -1,0 +1,127 @@
+package ir.sazehban.app.creative
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+class CreativeOrchestratorTest {
+    private class MemoryCheckpoint : CreativeOrchestrationCheckpoint {
+        private val done = mutableMapOf<String, CreativeTaskOutput>()
+        override fun completed(projectId: String, taskId: String): CreativeTaskOutput? = synchronized(done) { done[taskId] }
+        override fun markCompleted(projectId: String, taskId: String, idempotencyKey: String, output: CreativeTaskOutput) {
+            synchronized(done) { done[taskId] = output }
+        }
+        override fun markFailed(projectId: String, taskId: String, reason: String, retryable: Boolean) = Unit
+    }
+
+    private val budget = CreativeResourceBudget(
+        maxParallelTasks = 2, cpuUnits = 4, ramMb = 2048, gpuUnits = 1, networkSlots = 2
+    )
+
+    private fun task(
+        id: String,
+        dependencies: Set<String> = emptySet(),
+        attempts: Int = 2
+    ) = CreativeTaskSpec(
+        taskId = id,
+        engineId = "engine",
+        dependencies = dependencies,
+        demand = CreativeResourceDemand(cpuUnits = 1, ramMb = 256),
+        maxAttempts = attempts,
+        idempotencyKey = "idempotency-$id-0001"
+    )
+
+    @Test fun independentTasksRunInParallelAndDependentWaits() {
+        val bothStarted = CountDownLatch(2)
+        val parallelEngine = object : CreativeTaskEngine {
+            override val engineId = "engine"
+            override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
+                if (input.task.taskId == "a" || input.task.taskId == "b") {
+                    bothStarted.countDown()
+                    check(bothStarted.await(2, TimeUnit.SECONDS)) { "parallel tasks did not overlap" }
+                }
+                if (input.task.taskId == "c") {
+                    assertTrue(input.dependencyOutputs.keys.containsAll(setOf("a", "b")))
+                }
+                return CreativeTaskOutput("asset-${input.task.taskId}", 95)
+            }
+        }
+        val orchestrator = CreativeOrchestrator(budget, listOf(parallelEngine), MemoryCheckpoint())
+        try {
+            val result = orchestrator.execute("project-1", listOf(
+                task("a"), task("b"), task("c", setOf("a", "b"))
+            ))
+            assertTrue(result.successful)
+            assertEquals(3, result.outputs.size)
+            assertEquals(2, result.peakParallelTasks)
+        } finally {
+            orchestrator.close()
+        }
+    }
+
+    @Test fun failedBranchDoesNotStopIndependentBranch() {
+        val engine = object : CreativeTaskEngine {
+            override val engineId = "engine"
+            override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
+                if (input.task.taskId == "broken") error("provider unavailable")
+                return CreativeTaskOutput("asset-${input.task.taskId}", 90)
+            }
+        }
+        val orchestrator = CreativeOrchestrator(budget, listOf(engine), MemoryCheckpoint(), retryBaseDelayMs = 0)
+        try {
+            val result = orchestrator.execute("project-2", listOf(
+                task("broken", attempts = 1),
+                task("dependent", setOf("broken")),
+                task("independent")
+            ))
+            assertFalse(result.successful)
+            assertTrue(result.outputs.containsKey("independent"))
+            assertTrue(result.skippedTaskIds.contains("dependent"))
+            assertTrue(result.failures.any { it.taskId == "broken" })
+        } finally {
+            orchestrator.close()
+        }
+    }
+
+    @Test fun retriesTransientEngineFailure() {
+        val calls = AtomicInteger()
+        val engine = object : CreativeTaskEngine {
+            override val engineId = "engine"
+            override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
+                if (calls.incrementAndGet() == 1) error("temporary failure")
+                return CreativeTaskOutput("recovered", 88)
+            }
+        }
+        val orchestrator = CreativeOrchestrator(budget, listOf(engine), MemoryCheckpoint(), retryBaseDelayMs = 0)
+        try {
+            val result = orchestrator.execute("project-3", listOf(task("retry-me", attempts = 2)))
+            assertTrue(result.successful)
+            assertEquals(2, calls.get())
+        } finally {
+            orchestrator.close()
+        }
+    }
+
+    @Test fun rejectsDependencyCyclesBeforeStartingEngines() {
+        val engine = object : CreativeTaskEngine {
+            override val engineId = "engine"
+            override fun execute(input: CreativeTaskInput): CreativeTaskOutput =
+                CreativeTaskOutput("unused", 100)
+        }
+        val orchestrator = CreativeOrchestrator(budget, listOf(engine), MemoryCheckpoint())
+        try {
+            try {
+                orchestrator.execute("project-4", listOf(
+                    task("a", setOf("b")), task("b", setOf("a"))
+                ))
+                fail("cycle should be rejected")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("چرخه"))
+            }
+        } finally {
+            orchestrator.close()
+        }
+    }
+}
