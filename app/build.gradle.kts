@@ -84,6 +84,8 @@ dependencies {
     implementation("androidx.media3:media3-transformer:1.9.0")
     // On-device generative language model runtime; model weights are imported separately, never bundled in the APK.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    // OkHttp DNS pinning prevents DNS rebinding between address validation and connection.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

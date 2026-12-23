@@ -10,8 +10,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import ir.sazehban.app.data.AiResearchSourceEntity
 import ir.sazehban.app.data.SazehbanDatabase
-import java.net.InetAddress
-import java.net.URI
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -42,14 +40,8 @@ object AiResearchScheduler {
     }
 
     suspend fun addSource(context: Context, rawUrl: String, label: String, domain: String): String {
-        val uri = URI(rawUrl.trim())
-        require(uri.scheme.equals("https", true)) { "فقط نشانی امن HTTPS پذیرفته می‌شود." }
-        require(uri.port == -1 || uri.port == 443) { "برای دریافت امن فقط پورت استاندارد HTTPS مجاز است." }
-        require(!uri.host.isNullOrBlank() && uri.userInfo == null) { "نشانی منبع معتبر نیست." }
-        require(uri.query.isNullOrBlank() && uri.fragment.isNullOrBlank()) {
-            "برای حفظ حریم خصوصی، نشانی دارای پارامتر یا fragment پذیرفته نمی‌شود."
-        }
-        require(!isPrivateHost(uri.host)) { "نشانی محلی یا شبکه خصوصی مجاز نیست." }
+        val uri = AiResearchNetworkPolicy.parseAndValidate(rawUrl)
+        AiResearchNetworkPolicy.resolvePublicAddresses(requireNotNull(uri.host))
         require(label.trim().length in 2..100) { "عنوان منبع باید بین ۲ تا ۱۰۰ نویسه باشد." }
         require(domain.trim().length in 2..60) { "حوزه منبع نامعتبر است." }
         val now = System.currentTimeMillis()
@@ -70,14 +62,4 @@ object AiResearchScheduler {
         return id
     }
 
-    private fun isPrivateHost(host: String): Boolean {
-        val value = host.lowercase().trimEnd('.')
-        if (value == "localhost" || !value.contains('.')) return true
-        return runCatching {
-            InetAddress.getAllByName(value).any {
-                it.isAnyLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress ||
-                    it.isSiteLocalAddress || it.isMulticastAddress
-            }
-        }.getOrDefault(true)
-    }
 }

@@ -6,12 +6,15 @@ import androidx.work.WorkerParameters
 import ir.sazehban.app.data.AiKnowledgeDocumentEntity
 import ir.sazehban.app.data.AiResearchSourceEntity
 import ir.sazehban.app.data.SazehbanDatabase
-import java.net.HttpURLConnection
-import java.net.InetAddress
-import java.net.URL
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.Proxy
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /**
  * Optional online ingestion for the offline-first knowledge base.
@@ -55,50 +58,74 @@ class AiResearchWorker(context: Context, params: WorkerParameters) : CoroutineWo
     )
 
     private fun fetch(source: AiResearchSourceEntity): FetchResponse {
-        val parsed = URL(source.url)
-        require(parsed.protocol.equals("https", ignoreCase = true)) { "فقط نشانی HTTPS مجاز است." }
-        require(parsed.port == -1 || parsed.port == 443) { "برای دریافت امن فقط پورت استاندارد HTTPS مجاز است." }
-        require(parsed.userInfo == null && parsed.host.isNotBlank()) { "نشانی منبع معتبر نیست." }
-        require(!isPrivateHost(parsed.host)) { "نشانی محلی یا شبکه خصوصی مجاز نیست." }
-
-        val connection = (parsed.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            instanceFollowRedirects = false
-            setRequestProperty("User-Agent", "Sazehban-LocalResearch/1.0")
-            setRequestProperty("Accept", "application/rss+xml, application/atom+xml, application/xml, text/html, text/plain;q=0.9")
-            source.etag?.let { setRequestProperty("If-None-Match", it) }
-            source.lastModified?.let { setRequestProperty("If-Modified-Since", it) }
-        }
-        try {
-            val status = connection.responseCode
-            if (status == HttpURLConnection.HTTP_NOT_MODIFIED) {
-                return FetchResponse(etag = connection.getHeaderField("ETag"), lastModified = connection.getHeaderField("Last-Modified"), notModified = true)
-            }
-            require(status in 200..299) { "پاسخ HTTP ناموفق: $status" }
-            val length = connection.getHeaderFieldLong("Content-Length", -1L)
-            require(length <= MAX_RESPONSE_BYTES) { "حجم منبع از حد مجاز بیشتر است." }
-            val bytes = connection.inputStream.use { input ->
-                val output = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                var total = 0
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    require(total <= MAX_RESPONSE_BYTES) { "حجم پاسخ از حد مجاز بیشتر است." }
-                    output.write(buffer, 0, count)
+        val uri = AiResearchNetworkPolicy.parseAndValidate(source.url)
+        val host = requireNotNull(uri.host)
+        // Resolve once, reject every non-public answer, and pin this exact address list.
+        // OkHttp keeps the original hostname for TLS SNI and certificate validation.
+        val pinnedAddresses = AiResearchNetworkPolicy.resolvePublicAddresses(host)
+        val normalizedHost = host.lowercase(Locale.ROOT)
+        val client = OkHttpClient.Builder()
+            .dns(Dns { requestedHost ->
+                if (!requestedHost.equals(normalizedHost, ignoreCase = true)) {
+                    throw UnknownHostException("Research request attempted to resolve an unexpected host.")
                 }
-                output.toByteArray()
+                pinnedAddresses
+            })
+            .proxy(Proxy.NO_PROXY)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .callTimeout(CALL_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .build()
+
+        val request = Request.Builder()
+            .url(source.url)
+            .get()
+            .header("User-Agent", "Sazehban-LocalResearch/1.0")
+            .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/html, text/plain;q=0.9")
+            .apply {
+                source.etag?.let { header("If-None-Match", it) }
+                source.lastModified?.let { header("If-Modified-Since", it) }
             }
-            val charsetName = Regex("charset=([^;\\s]+)", RegexOption.IGNORE_CASE)
-                .find(connection.contentType.orEmpty())?.groupValues?.getOrNull(1)?.trim('"', '\'')
-            val body = if (charsetName != null) runCatching { String(bytes, java.nio.charset.Charset.forName(charsetName)) }.getOrElse { String(bytes, Charsets.UTF_8) }
-                else String(bytes, Charsets.UTF_8)
-            return FetchResponse(body, connection.getHeaderField("ETag"), connection.getHeaderField("Last-Modified"))
+            .build()
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (response.code == 304) {
+                    return@use FetchResponse(
+                        etag = response.header("ETag"),
+                        lastModified = response.header("Last-Modified"),
+                        notModified = true
+                    )
+                }
+                require(response.isSuccessful) { "پاسخ HTTP ناموفق: ${response.code}" }
+                val body = requireNotNull(response.body) { "پاسخ منبع خالی است." }
+                val length = response.header("Content-Length")?.toLongOrNull() ?: -1L
+                require(length <= MAX_RESPONSE_BYTES) { "حجم منبع از حد مجاز بیشتر است." }
+                val bytes = body.byteStream().use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count.toLong()
+                        require(total <= MAX_RESPONSE_BYTES) { "حجم پاسخ از حد مجاز بیشتر است." }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+                FetchResponse(
+                    body = String(bytes, charset),
+                    etag = response.header("ETag"),
+                    lastModified = response.header("Last-Modified")
+                )
+            }
         } finally {
-            connection.disconnect()
+            client.connectionPool.evictAll()
+            client.dispatcher.executorService.shutdown()
         }
     }
 
@@ -185,17 +212,6 @@ class AiResearchWorker(context: Context, params: WorkerParameters) : CoroutineWo
         else -> "en"
     }
 
-    private fun isPrivateHost(host: String): Boolean {
-        val normalized = host.lowercase(Locale.ROOT).trimEnd('.')
-        if (normalized in setOf("localhost", "localhost.localdomain") || !normalized.contains('.')) return true
-        return runCatching {
-            InetAddress.getAllByName(normalized).any { address ->
-                address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
-                    address.isSiteLocalAddress || address.isMulticastAddress
-            }
-        }.getOrDefault(true)
-    }
-
     private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
@@ -205,6 +221,7 @@ class AiResearchWorker(context: Context, params: WorkerParameters) : CoroutineWo
         const val RETRY_INTERVAL_MS = 6 * 60 * 60 * 1000L
         private const val CONNECT_TIMEOUT_MS = 12_000
         private const val READ_TIMEOUT_MS = 20_000
+        private const val CALL_TIMEOUT_MS = 35_000
         private const val MAX_RESPONSE_BYTES = 1_500_000
         private const val MAX_DOCUMENT_CHARS = 20_000
         private const val MIN_DOCUMENT_CHARS = 120
