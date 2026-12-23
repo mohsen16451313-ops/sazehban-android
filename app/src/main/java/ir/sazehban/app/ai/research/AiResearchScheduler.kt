@@ -40,6 +40,7 @@ object AiResearchScheduler {
     suspend fun addSource(context: Context, rawUrl: String, label: String, domain: String): String {
         val uri = URI(rawUrl.trim())
         require(uri.scheme.equals("https", true)) { "فقط نشانی امن HTTPS پذیرفته می‌شود." }
+        require(uri.port == -1 || uri.port == 443) { "برای دریافت امن فقط پورت استاندارد HTTPS مجاز است." }
         require(!uri.host.isNullOrBlank() && uri.userInfo == null) { "نشانی منبع معتبر نیست." }
         require(uri.query.isNullOrBlank() && uri.fragment.isNullOrBlank()) {
             "برای حفظ حریم خصوصی، نشانی دارای پارامتر یا fragment پذیرفته نمی‌شود."
