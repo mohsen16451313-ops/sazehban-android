@@ -127,4 +127,38 @@ class CreativeOrchestratorTest {
             orchestrator.close()
         }
     }
+
+    @Test fun cancellationInterruptsWorkersAndIsReported() {
+        val started = CountDownLatch(1)
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val engine = object : CreativeTaskEngine {
+            override val engineId = "engine"
+            override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
+                started.countDown()
+                CountDownLatch(1).await()
+                return CreativeTaskOutput("should-not-complete", 1)
+            }
+        }
+        val orchestrator = CreativeOrchestrator(budget, listOf(engine), MemoryCheckpoint())
+        var result: CreativeOrchestrationResult? = null
+        val worker = Thread {
+            result = orchestrator.execute("project-cancel", listOf(task("long-running")), cancelled)
+        }
+        try {
+            worker.start()
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            cancelled.set(true)
+            worker.join(3_000)
+            assertFalse("orchestration should stop after cancellation", worker.isAlive)
+            assertNotNull(result)
+            assertTrue(result!!.cancelled)
+            assertFalse(result!!.successful)
+            assertTrue(result!!.skippedTaskIds.contains("long-running"))
+        } finally {
+            cancelled.set(true)
+            orchestrator.close()
+            worker.join(1_000)
+        }
+    }
+
 }
