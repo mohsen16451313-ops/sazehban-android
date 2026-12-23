@@ -43,6 +43,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ir.sazehban.app.data.ReceiptInvoiceExtractor
 import ir.sazehban.app.data.ScannedDocumentDraftEntity
+import ir.sazehban.app.data.ScannedInvoiceDraftRegistrar
 import ir.sazehban.app.data.SazehbanDatabase
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
@@ -379,6 +380,17 @@ private fun ProjectDocumentsScreen(project: String) {
     var reviewedCategory by remember { mutableStateOf("") }
     var pendingExportText by remember { mutableStateOf("") }
     var pendingExportName by remember { mutableStateOf("document") }
+    var pendingScannedDrafts by remember { mutableStateOf<List<ScannedDocumentDraftEntity>>(emptyList()) }
+    var invoiceReviewDraft by remember { mutableStateOf<ScannedDocumentDraftEntity?>(null) }
+    var invoiceVendor by remember { mutableStateOf("") }
+    var invoiceNumber by remember { mutableStateOf("") }
+    var invoiceDate by remember { mutableStateOf("") }
+    var invoiceSubtotal by remember { mutableStateOf("") }
+    var invoiceDiscount by remember { mutableStateOf("") }
+    var invoiceTax by remember { mutableStateOf("") }
+    var invoiceTotal by remember { mutableStateOf("") }
+    var invoiceCurrency by remember { mutableStateOf("") }
+    var invoiceSaving by remember { mutableStateOf(false) }
 
     fun addStoredFile(file: File, mime: String, displayName: String, selectedCategory: String = category) {
         val relative = file.relativeTo(context.filesDir).path
@@ -420,6 +432,7 @@ private fun ProjectDocumentsScreen(project: String) {
                         )
                         val draftDao = SazehbanDatabase.get(context).scannedDocumentDrafts()
                         val inserted = draftDao.insert(accountingDraft)
+                        pendingScannedDrafts = draftDao.pendingReview(accountingDraft.organizationId, accountingDraft.projectId)
                         notice = if (inserted == -1L) {
                             "این فایل قبلاً برای همین پروژه ثبت شده است؛ از ثبت تکراری جلوگیری شد."
                         } else {
@@ -443,6 +456,7 @@ private fun ProjectDocumentsScreen(project: String) {
 
     // Existing scans from older app versions are also queued once on opening this project.
     LaunchedEffect(project) {
+        pendingScannedDrafts = SazehbanDatabase.get(context).scannedDocumentDrafts().pendingReview(\n            "local-default-organization", accountingProjectKeyForDocuments(project)\n        )
         val pending = documents.filter {
             it.extractedText.isBlank() && it.storedPath.isNotBlank() &&
                 (it.mimeType == "application/pdf" || it.mimeType.startsWith("image/"))
@@ -481,7 +495,9 @@ private fun ProjectDocumentsScreen(project: String) {
                             createdAt = document.addedAt,
                             updatedAt = System.currentTimeMillis()
                         )
-                        val inserted = SazehbanDatabase.get(context).scannedDocumentDrafts().insert(draft)
+                        val draftDao = SazehbanDatabase.get(context).scannedDocumentDrafts()
+                        val inserted = draftDao.insert(draft)
+                        pendingScannedDrafts = draftDao.pendingReview(draft.organizationId, draft.projectId)
                         notice = if (inserted == -1L) "سند قبلی از قبل در صف بازبینی وجود دارد."
                             else "خواندن خودکار سند قدیمی «" + document.name + "» تکمیل شد."
                     } else if (result.isFailure) {
@@ -583,6 +599,57 @@ private fun ProjectDocumentsScreen(project: String) {
                 notice = "ثبت فایل ناموفق بود: ${e.message ?: "خطای دسترسی"}"
             }
         }
+    }
+
+    invoiceReviewDraft?.let { scanned ->
+        AlertDialog(
+            onDismissRequest = { if (!invoiceSaving) invoiceReviewDraft = null },
+            title = { Text("بازبینی فاکتور اسکن‌شده") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text("اطلاعات استخراج‌شده را با تصویر اصل فاکتور تطبیق دهید. فقط پس از تأیید شما یک پیش‌نویس خرید ایجاد می‌شود؛ پرداخت یا تسویه ثبت نخواهد شد.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(invoiceVendor, { invoiceVendor = it }, label = { Text("نام فروشنده") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceNumber, { invoiceNumber = it }, label = { Text("شماره فاکتور") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceDate, { invoiceDate = it }, label = { Text("تاریخ YYYY/MM/DD (شمسی یا میلادی)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceSubtotal, { invoiceSubtotal = it }, label = { Text("جمع جزء") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceDiscount, { invoiceDiscount = it }, label = { Text("تخفیف") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceTax, { invoiceTax = it }, label = { Text("مالیات") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceTotal, { invoiceTotal = it }, label = { Text("جمع کل") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceCurrency, { invoiceCurrency = it.trim().uppercase(Locale.ROOT) }, label = { Text("واحد پول: IRR یا USD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("مبالغ تومان و درهم بدون تبدیل خودکار پذیرفته نمی‌شوند. واحد پول و همه ارقام را از روی اصل سند کنترل کنید.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !invoiceSaving, onClick = {
+                    invoiceSaving = true
+                    documentScope.launch {
+                        val result = runCatching {
+                            ScannedInvoiceDraftRegistrar.registerReviewedInvoice(
+                                SazehbanDatabase.get(context), scanned,
+                                invoiceVendor, invoiceNumber, invoiceDate,
+                                invoiceSubtotal, invoiceDiscount, invoiceTax, invoiceTotal,
+                                invoiceCurrency, "LOCAL_REVIEW"
+                            )
+                        }
+                        invoiceSaving = false
+                        result.onSuccess { registered ->
+                            pendingScannedDrafts = SazehbanDatabase.get(context).scannedDocumentDrafts().pendingReview(
+                                scanned.organizationId, scanned.projectId
+                            )
+                            invoiceReviewDraft = null
+                            notice = "پیش‌نویس فاکتور ایجاد شد. ${registered.insertedLines} ردیف منتقل شد؛ هیچ پرداختی ثبت نشده است." +
+                                if (registered.warnings.isNotEmpty()) " " + registered.warnings.joinToString(" ") else ""
+                        }.onFailure { error ->
+                            notice = "ثبت پیش‌نویس انجام نشد: ${error.message ?: "اطلاعات نیازمند بازبینی است."}"
+                        }
+                    }
+                }) { Text(if (invoiceSaving) "در حال ثبت…" else "تأیید و ایجاد پیش‌نویس") }
+            },
+            dismissButton = { TextButton(enabled = !invoiceSaving, onClick = { invoiceReviewDraft = null }) { Text("انصراف") } }
+        )
     }
 
     reviewDocument?.let { doc ->
@@ -709,6 +776,38 @@ if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            Card {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("صف بازبینی هوشمند اسناد مالی • ${pendingScannedDrafts.size}", style = MaterialTheme.typography.titleMedium)
+                    Text("اسناد پس از OCR ابتدا اینجا بررسی می‌شوند. فیش بانکی، رسید و قبض به‌تنهایی مجوز ثبت پرداخت یا تسویه نیستند.", style = MaterialTheme.typography.bodySmall)
+                    pendingScannedDrafts.forEach { scanned ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(scanned.documentName, style = MaterialTheme.typography.bodyMedium)
+                                Text(scanned.documentType, style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (scanned.documentType == "فاکتور خرید") {
+                                TextButton(onClick = {
+                                    val json = JSONObject(scanned.extractionJson)
+                                    fun value(key: String): String = json.optJSONObject(key)?.opt("value")
+                                        ?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty()
+                                    invoiceVendor = value("vendorName")
+                                    invoiceNumber = value("invoiceNumber")
+                                    invoiceDate = value("issueDateText")
+                                    invoiceSubtotal = value("subtotalMinor")
+                                    invoiceDiscount = value("discountMinor")
+                                    invoiceTax = value("taxMinor")
+                                    invoiceTotal = value("totalMinor")
+                                    invoiceCurrency = value("currency").takeIf { it in setOf("IRR", "USD") }.orEmpty()
+                                    invoiceReviewDraft = scanned
+                                }) { Text("بازبینی و ثبت پیش‌نویس") }
+                            } else {
+                                Text("نیازمند بازبینی", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                            }
+                        }
+                    }
+                }
             }
             val filtered = documents.filter { SazehbanSearch.matchesAny(search, it.name, it.category, it.mimeType, it.extractedText) }
             if (filtered.isEmpty()) Text("سندی مطابق جست‌وجو پیدا نشد.")
