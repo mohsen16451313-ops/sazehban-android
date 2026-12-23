@@ -131,3 +131,273 @@ Phase D: quality gates, artifact cache, selective repair and resumable assembly.
 Phase E: load tests, fault injection, hardware benchmarks and measured weight calibration.
 
 Do not claim universal maximum quality or zero interruption. The engineering target is predictable high quality and throughput under explicit resource limits, with graceful degradation and no cross-task/provider failure propagation.
+
+
+---
+
+# Architecture decision record — selected production design (2026-12-24)
+
+## Decision
+
+Adopt a **single logical Orchestrator with a durable workflow DAG and independently isolated specialist adapters/workers**. Do not create a network microservice for every tiny operation. A "small engine" is first a versioned capability/module with a narrow contract; it becomes a separate process or service only when independent scaling, security isolation, GPU placement, or failure containment justifies the operational cost.
+
+This hybrid design is the best fit for Sazehban:
+- Android remains the interactive edge client: project editing, local preview, lightweight audio/image operations, offline work and export where supported.
+- A server-side control plane owns durable jobs, scheduling, provider adapters, quotas, event history and artifact metadata.
+- GPU/CPU workers execute isolated tasks in bounded pools.
+- Object storage holds immutable, content-addressed artifacts; the database stores metadata and workflow state, not large media blobs.
+- Providers are replaceable adapters. The orchestrator speaks Sazehban contracts, never vendor-specific payloads.
+- A modular monolith is acceptable for the first control-plane deployment; keep module boundaries and contracts so workers can be extracted later without redesign.
+
+## Why this wins over "many microservices"
+
+Too many tiny network services increase latency, deployment complexity, retries, distributed consistency problems and monitoring cost. The chosen design keeps task granularity small in the DAG but process/service granularity coarse enough to operate reliably. Split only measured bottlenecks (for example GPU video generation, speech synthesis, rendering) into worker pools. Keep deterministic CPU tasks in-process or shared worker pools where practical.
+
+## Logical engine map
+
+### A. Orchestrator / director (single authority)
+1. Request interpreter and project brief normalizer.
+2. Script/story analyst: beats, acts, scene intent, dialogue and factual/source constraints.
+3. Story planner: scene graph, shot list, shot duration and coverage.
+4. Continuity director: Story Bible, character/location/prop locks, approved references.
+5. DAG planner: task nodes, dependencies, deadlines, budgets and recovery boundaries.
+6. Engine registry and capability matcher.
+7. Resource admission and fair scheduler.
+8. Quality supervisor: acceptance gates, repair decisions and escalation.
+9. Timeline compiler and final assembly coordinator.
+10. User-facing progress and explainable decisions.
+
+The director is a coordinator, not a single giant generative model. Each reasoning capability can use a separate model or deterministic module, but only the director can commit workflow state.
+
+### B. Specialist task families
+
+**Pre-production**
+- Language/script normalization and multilingual consistency.
+- Story structure and beat analysis.
+- Historical/factual research with source ledger where documentary accuracy is requested.
+- Character, costume, prop and location bible generation.
+- Storyboard and shot breakdown.
+- Camera, lens, lighting, composition and art-direction planning.
+- Prompt compiler and reference pack builder.
+
+**Visual production**
+- Concept art and character turnaround.
+- Environment and prop generation.
+- Keyframe generation.
+- Image-to-video / text-to-video shot generation.
+- Character performance / lip-sync where supported.
+- Motion interpolation or deterministic 2D rigging for appropriate styles.
+- Background/foreground separation, matte and compositing.
+- Upscale, denoise, stabilization and color pipeline.
+- Subtitle/title/graphic generation.
+
+**Audio production**
+- Text normalization and Persian pronunciation dictionary.
+- Voice casting/profile selection with consent and licensing checks.
+- Speech synthesis per character and narrator.
+- Dialogue timing/alignment and optional lip-sync timing.
+- Foley and discrete sound effects.
+- Ambience and environmental beds.
+- Original/cleared music generation or licensed music selection.
+- Dialogue cleanup, denoise, EQ, compression, loudness and ducking.
+- Stem mastering and final mix.
+
+**Post-production**
+- Timeline compilation.
+- Transitions and shot continuity.
+- Color management and grading.
+- Audio-video synchronization.
+- Captions, subtitles and language variants.
+- Render/export.
+- Technical QC, perceptual QC and human review.
+
+These are task families, not a requirement for dozens of deployed services. Registry entries define input/output schemas, resource profile, privacy class, license, supported languages, limits, quality evaluator and adapter version.
+
+## Project execution graph: hierarchical DAG
+
+Use a hierarchical DAG (workflow -> sequence -> scene -> shot -> media task), not a flat list of thousands of unrelated jobs.
+
+Example:
+1. Brief -> normalized project spec.
+2. Script -> story beats -> scene outline.
+3. Scene outline -> parallel scene research/reference gathering and character/location bible.
+4. Scene package -> shot list + storyboard.
+5. Approved storyboard -> per-shot parallel visual generation and per-dialogue audio generation.
+6. Shot candidates -> continuity/QC gates.
+7. Accepted shots + dialogue + SFX + music -> timeline compile.
+8. Timeline -> compositing/color/audio mix -> final render.
+9. Final render -> decode/QC -> preview approval -> deliverables.
+
+Parallelize only independent branches. A scene's final assembly waits for all required shot/audio assets. A failed shot does not restart the entire episode; it invalidates only descendants that depend on that shot.
+
+Support human approval checkpoints for script, storyboard, key character references, expensive regeneration and final master. Users may disable checkpoints for low-risk drafts, but never bypass privacy, rights, validation or safety gates.
+
+## Artifact and data contracts
+
+Every artifact is immutable and content-addressed:
+- artifactId and SHA-256;
+- media type, codec, dimensions, frame rate, duration and audio sample rate/channels as applicable;
+- source task, project/scene/shot IDs and revision;
+- model/provider/adapter versions and generation parameters;
+- prompt/reference hashes and seed where available;
+- license/consent provenance and privacy classification;
+- QC results and approval state.
+
+Use a manifest to assemble deliverables. Never rely on filenames or mutable remote URLs as identity. Uploads use multipart/resumable transfer and checksum verification. Temporary URLs are short-lived and scoped. Large media must not pass through the orchestrator process memory.
+
+## Canonical timeline mathematics
+
+Use a rational frame clock and integer sample clock. Let project frame rate be F=p/q frames per second. Frame n has time:
+t_n = n*q/p seconds.
+Audio sample m at sample rate S has time:
+u_m = m/S seconds.
+All edits are represented as integer frame/sample boundaries. Use a rational mapping between the two clocks; do not accumulate floating-point durations per clip.
+
+Each shot has [inFrame,outFrame), transition overlap, layer order, transform keyframes, color parameters and audio routing. Validate that the total timeline duration is derived from the compiled edit decision list, including overlaps, rather than summing clip lengths naively.
+
+Transitions are typed operations (cut, dissolve, wipe, match transition, audio crossfade, etc.) with explicit duration and handles. The compiler checks that both clips have sufficient handles; otherwise it shortens or rejects the transition instead of producing black gaps or invalid overlaps.
+
+## Audio design
+
+Mix as separate buses: dialogue, narration, Foley/SFX, ambience, music and accessibility/alternate-language tracks. Each clip has source in/out, timeline start, gain automation, pan, fades and optional ducking sidechain.
+
+Ducking is driven by dialogue activity envelope with attack/release smoothing; avoid abrupt gain changes. Normalize to the delivery target selected for the destination platform, preserve true-peak headroom, and measure loudness/true peak after encoding. Do not hard-code one loudness target for every platform. Keep stems so a language change does not require regenerating the entire film.
+
+For Persian, keep a pronunciation lexicon and allow phoneme/word timing corrections. TTS output is not considered lip-sync-ready until alignment data or an explicit manual timing pass exists.
+
+## Visual continuity and cinematic quality
+
+Continuity is not solved by one similarity score. Use a layered evidence set:
+- immutable approved character/location/prop reference IDs;
+- explicit locked attributes (face identity, costume, palette, age range of fictional character, props);
+- image/reference embeddings as supporting signals;
+- shot-to-shot color, lighting, screen direction and geography checks;
+- temporal flicker, warping and frame stability checks;
+- human review for ambiguous identity or acting failures.
+
+A QC failure should name the failed constraint and affected time range. Regenerate a shot only after the prompt/reference/conditioning correction is recorded. Keep the prior accepted version available for rollback.
+
+## Scheduling and optimization — final objective
+
+First apply hard constraints. Then select a plan across eligible engines, not merely one engine per task. The workflow objective is multi-objective:
+
+Minimize J = lambda1 * critical_path_latency
+           + lambda2 * total_cost
+           + lambda3 * expected_quality_loss
+           + lambda4 * failure_risk
+           + lambda5 * resource_pressure
+
+subject to privacy, license, budget, resource, provider quota, deadline and dependency constraints.
+
+Do not collapse all goals into a single score where a cheap but unacceptable result can beat a quality floor. Use lexicographic gates:
+1. hard policy/privacy/license correctness;
+2. minimum quality floor;
+3. reliability floor;
+4. optimize latency/cost/resource pressure within remaining feasible choices.
+
+For premium cinematic profile, raise quality floor and allow longer render. For preview profile, use proxy resolution/short samples and prioritize latency. For final master, use highest validated settings and full QC.
+
+Estimate task duration using per-engine/task-class quantiles (p50/p90), not a global average. Estimate project completion from the DAG critical path and queue wait. Parallelism is bounded by the minimum of provider quotas, GPU slots, RAM/VRAM admission, storage throughput and network limits. Add a small reserve for interactive editing and recovery.
+
+## Reliability design: exactly-once effect, not magical exactly-once execution
+
+Distributed systems cannot generally guarantee that an external provider performed a paid operation exactly once after a lost response. Use at-least-once delivery with idempotency keys and reconciliation to obtain an exactly-once *effect* where the provider supports it. If provider idempotency is absent, mark submission outcome UNKNOWN and reconcile before retry; never blindly resubmit.
+
+Required patterns:
+- transactional outbox for durable dispatch;
+- inbox/deduplication for events;
+- idempotent task handlers;
+- leases with fencing tokens to prevent stale workers committing results;
+- heartbeat and timeout detection;
+- per-provider circuit breaker, bulkhead and rate limiter;
+- exponential backoff with jitter and Retry-After support;
+- dead-letter queue with operator-visible reason;
+- checkpoints and resumable uploads;
+- bounded retries and total deadline;
+- cancellation propagation and cleanup of temporary artifacts.
+
+## Adaptive quality and cost strategy
+
+Offer three named render profiles:
+- **پیش‌نمایش سریع:** low-cost/low-resolution proxies, short clips, fast audio draft, watermark optional; never label as final.
+- **متعادل:** approved references, normal target quality, standard QC.
+- **سینمایی:** highest eligible quality, stronger continuity checks, full-resolution render, high-quality audio mix, full QC and approval.
+
+The user selects quality intent; the scheduler calculates the feasible plan and displays estimated time/cost/resource use before expensive remote execution. The system can suggest a cheaper equivalent, but must not silently downgrade.
+
+Use multi-stage generation: cheap storyboard/animatic first; approve shot intent; generate expensive final shots only after references and framing are accepted. This reduces waste more effectively than indiscriminately launching many expensive models in parallel.
+
+## Android and server split
+
+**Android edge**
+- project/storyboard/timeline editor and preview;
+- local autosave and offline queue;
+- local low-cost tasks and deterministic processing;
+- Media3 Transformer for supported local transforms/export;
+- device capability/thermal/battery monitoring;
+- resumable sync and user-visible job status.
+
+**Server control plane**
+- durable DAG and event store;
+- engine registry and routing;
+- queue, quotas, policy, identity and billing/cost accounting;
+- artifact manifest and object storage coordination;
+- provider API adapters and worker dispatch;
+- telemetry and recovery.
+
+**Worker pools**
+- GPU visual generation;
+- speech/audio generation;
+- deterministic media render/transcode;
+- analysis/QC.
+
+Media3 Transformer is the correct Android-native baseline for supported editing/export operations, including trimming, cropping, effects, image inputs and audio processors. It is not a substitute for generative video models. For server-side complex filter graphs and multi-stream assembly, use a dedicated media render worker with a declarative edit decision list; FFmpeg's filtergraph model supports connecting multiple inputs/outputs and audio/video processing. Keep the edit decision list vendor-neutral so the render backend can be replaced.
+
+## Quality assurance and rollout gates
+
+### Contract tests
+- every adapter passes schema, capability, cancellation, timeout, idempotency and license tests;
+- provider error mapping is deterministic and never leaks secrets;
+- no adapter may mutate project state directly.
+
+### Fault-injection tests
+- kill worker mid-generation;
+- lose response after provider submission;
+- disconnect network during upload;
+- return 429/5xx/timeouts;
+- corrupt or truncate an artifact;
+- exhaust memory/VRAM;
+- trigger device thermal severe/critical;
+- restart control plane during active workflow.
+
+Expected result: unrelated work remains available; accepted artifacts remain intact; no duplicate external paid job is created without reconciliation; workflow resumes from durable checkpoint.
+
+### Performance tests
+Measure p50/p90/p95 queue wait, task duration, end-to-end critical path, cost per accepted minute, retry rate, QC rejection rate, cache hit rate, memory/VRAM peak, render speed and user correction rate. Establish baselines per device class, model version, task type and quality profile.
+
+### Release gates
+1. local offline editing/preview unaffected by provider outages;
+2. deterministic workflow replay from persisted event history;
+3. no cross-tenant artifact/cache leakage;
+4. bounded resource use under load;
+5. no silent quality downgrade;
+6. end-to-end short film test with dialogue, music, SFX, transitions, subtitles and final MP4;
+7. physical-device playback, thermal and audio-sync tests;
+8. backend/GPU load and recovery test;
+9. legal/license and consent review for every connected model/provider.
+
+## Research basis
+
+- Android Media3 Transformer supports editing/export, trimming, cropping, effects, image inputs and audio processing; it is the native local editing baseline, not a generative model.
+- FFmpeg filtergraphs provide a declarative model for connecting multiple media inputs and outputs for audio/video filtering and assembly.
+- Microsoft Azure Architecture Center's Bulkhead pattern explains isolating pools so a failing component does not cascade across the system; combine with circuit breakers, retry and throttling.
+- OpenTelemetry provides vendor-neutral traces, metrics and logs; use trace context to follow a project task across orchestrator, adapters and workers.
+- Durable DAG workflow and per-task recovery practices reduce the need to restart an entire pipeline when one task fails.
+
+References:
+- https://developer.android.com/media/media3/transformer
+- https://developer.android.com/media/media3/transformer/transformations
+- https://www.ffmpeg.org/ffmpeg-all.html
+- https://learn.microsoft.com/azure/architecture/patterns/bulkhead
+- https://opentelemetry.io/docs/what-is-opentelemetry/
+- https://opentelemetry.io/docs/concepts/observability-primer/
