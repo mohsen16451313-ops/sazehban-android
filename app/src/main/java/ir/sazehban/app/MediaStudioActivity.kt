@@ -147,6 +147,19 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
     var draftLoaded by remember(projectId) { mutableStateOf(false) }
     var draftStatus by remember(projectId) { mutableStateOf("در انتظار بازیابی پیش‌نویس…") }
     val draftStore = remember(context) { CreativeProjectDraftStore(context.applicationContext) }
+    val currentStoryBible = remember(
+        projectId, storyBibleTitle, storyBibleRulesText, bibleCharacters, bibleLocations, bibleProps, storyBible
+    ) {
+        CreativeStoryBible(
+            storyId = projectId,
+            version = storyBible?.version ?: 1,
+            title = storyBibleTitle.trim().ifBlank { projectName.ifBlank { "دفتر داستان سازه‌بان" } },
+            worldRules = storyBibleRulesText.lines().map(String::trim).filter(String::isNotBlank),
+            characters = bibleCharacters,
+            locations = bibleLocations,
+            props = bibleProps
+        )
+    }
 
     LaunchedEffect(projectId, draftStore) {
         try {
@@ -224,17 +237,7 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                     secondsPerImage = secondsPerImage,
                     loopAudio = loopAudio,
                     updatedAt = System.currentTimeMillis(),
-                    storyBible = CreativeStoryBible(
-                        storyId = projectId,
-                        version = storyBible?.version ?: 1,
-                        title = storyBibleTitle.trim().ifBlank {
-                            projectName.ifBlank { "دفتر داستان سازه‌بان" }
-                        },
-                        worldRules = storyBibleRulesText.lines().map(String::trim).filter(String::isNotBlank),
-                        characters = bibleCharacters,
-                        locations = bibleLocations,
-                        props = bibleProps
-                    ),
+                    storyBible = currentStoryBible,
                     sceneContinuity = sceneContinuity
                 )
             )
@@ -638,7 +641,9 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                                         }
                                     }
                                 }
-                                val issues = storyBible?.let { CreativeContinuityEngine.validateScene(it, sceneData) }.orEmpty()
+                                val issues = runCatching {
+                                    CreativeContinuityEngine.validateScene(currentStoryBible, sceneData)
+                                }.getOrElse { emptyList() }
                                 issues.forEach { issue ->
                                     Text(
                                         "${if (issue.severity == CreativeContinuitySeverity.BLOCKING) "خطا" else "هشدار"}: ${issue.message}",
