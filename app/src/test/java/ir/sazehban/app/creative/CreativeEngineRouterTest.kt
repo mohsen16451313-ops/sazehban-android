@@ -90,4 +90,10 @@ class CreativeEngineRouterTest {
         assertEquals("local-lite", result.selected?.engineId)
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOddRenderDimensionsBeforeEngineSelection() {
+        CreativeEngineRouter.select(request().copy(width = 1279), device, listOf(local, server))
+    }
+
+
 }
