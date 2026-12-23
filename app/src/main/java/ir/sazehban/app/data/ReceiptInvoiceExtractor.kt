@@ -52,10 +52,10 @@ object ReceiptInvoiceExtractor {
         val invoiceSignals = listOf("شماره فاکتور", "فروشنده", "جمع کل", "ارزش افزوده", "invoice", "subtotal", "tax", "total")
         val receiptSignals = listOf("رسید", "مبلغ پرداخت", "پرداخت موفق", "receipt", "پوز")
         return when {
-            utilitySignals.any(text::contains) -> "قبض"
-            bankSignals.count(text::contains) >= 2 -> "فیش بانکی"
-            invoiceSignals.count(text::contains) >= 2 -> "فاکتور خرید"
-            receiptSignals.any(text::contains) -> "رسید هزینه"
+            utilitySignals.any { text.contains(it) } -> "قبض"
+            bankSignals.count { text.contains(it) } >= 2 -> "فیش بانکی"
+            invoiceSignals.count { text.contains(it) } >= 2 -> "فاکتور خرید"
+            receiptSignals.any { text.contains(it) } -> "رسید هزینه"
             else -> null
         }
     }
