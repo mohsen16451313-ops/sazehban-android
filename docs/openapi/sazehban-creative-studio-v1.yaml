@@ -1,0 +1,445 @@
+openapi: 3.1.0
+info:
+  title: Sazehban Creative Studio API
+  version: 1.0.0
+  description: |
+    Versioned contract for the optional Iranian render control plane.
+    Android local editing and project access MUST continue when this API is unavailable.
+servers:
+  - url: https://render-api.example.ir
+    description: Placeholder only; replace after controlled Iranian deployment.
+security:
+  - bearerAuth: []
+tags:
+  - name: Capabilities
+  - name: Jobs
+  - name: Uploads
+  - name: Assets
+paths:
+  /v1/capabilities:
+    get:
+      tags: [Capabilities]
+      operationId: getCapabilities
+      summary: Discover available engines, models and hardware profiles
+      responses:
+        "200":
+          description: Capability manifest
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityManifest"
+  /v1/jobs:
+    post:
+      tags: [Jobs]
+      operationId: createCreativeJob
+      summary: Create an idempotent creative job
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateJobRequest"
+      responses:
+        "202":
+          description: Job accepted or existing idempotent job returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreativeJob"
+        "400":
+          description: Invalid request
+        "401":
+          description: Authentication required
+        "409":
+          description: Idempotency key reused with different payload
+        "413":
+          description: Payload exceeds configured limit
+        "422":
+          description: Unsupported capability or invalid workflow
+        "429":
+          description: Quota or rate limit exceeded
+    get:
+      tags: [Jobs]
+      operationId: listCreativeJobs
+      parameters:
+        - name: projectId
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/JobStatus" }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+      responses:
+        "200":
+          description: Paginated jobs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobPage"
+  /v1/jobs/{jobId}:
+    get:
+      tags: [Jobs]
+      operationId: getCreativeJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Current job snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreativeJob"
+        "404":
+          description: Job not found or not visible to tenant
+  /v1/jobs/{jobId}/events:
+    get:
+      tags: [Jobs]
+      operationId: streamCreativeJobEvents
+      summary: Server-sent events; clients must support polling fallback
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - name: Last-Event-ID
+          in: header
+          schema: { type: string }
+      responses:
+        "200":
+          description: Ordered event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "404":
+          description: Job not found
+  /v1/jobs/{jobId}/cancel:
+    post:
+      tags: [Jobs]
+      operationId: cancelCreativeJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "202":
+          description: Cancellation requested; final state arrives as an event
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreativeJob"
+        "409":
+          description: Job is already terminal or cannot be cancelled
+  /v1/jobs/{jobId}/assets:
+    get:
+      tags: [Assets]
+      operationId: listJobAssets
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Assets produced by this job
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AssetRef" }
+  /v1/uploads/sessions:
+    post:
+      tags: [Uploads]
+      operationId: createUploadSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUploadSessionRequest"
+      responses:
+        "201":
+          description: Upload session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadSession"
+  /v1/uploads/sessions/{sessionId}/parts/{partNumber}:
+    put:
+      tags: [Uploads]
+      operationId: uploadPart
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: partNumber
+          in: path
+          required: true
+          schema: { type: integer, minimum: 0 }
+        - name: X-Part-SHA256
+          in: header
+          required: true
+          schema: { type: string, pattern: "^[a-fA-F0-9]{64}$" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Part stored and verified
+        "409":
+          description: Conflicting part or session state
+        "422":
+          description: Checksum mismatch
+  /v1/uploads/sessions/{sessionId}:
+    get:
+      tags: [Uploads]
+      operationId: getUploadSession
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Upload progress and missing parts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadSession"
+  /v1/uploads/sessions/{sessionId}/finalize:
+    post:
+      tags: [Uploads]
+      operationId: finalizeUpload
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sha256]
+              properties:
+                sha256: { type: string, pattern: "^[a-fA-F0-9]{64}$" }
+      responses:
+        "201":
+          description: Complete immutable asset reference
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssetRef"
+        "409":
+          description: Missing parts or session not finalizable
+        "422":
+          description: Whole-file checksum mismatch
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 128 }
+    JobId:
+      name: jobId
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128 }
+  schemas:
+    JobStatus:
+      type: string
+      enum:
+        - DRAFT
+        - VALIDATING
+        - PLANNING
+        - STORYBOARD_REVIEW
+        - QUEUED
+        - WAITING_FOR_MODEL
+        - WAITING_FOR_NETWORK
+        - ASSET_GENERATION
+        - AUDIO_GENERATION
+        - EDITING
+        - RENDERING
+        - QUALITY_CHECK
+        - READY_FOR_REVIEW
+        - APPROVED
+        - EXPORTED
+        - PAUSED
+        - CANCELLING
+        - CANCELLED
+        - FAILED_RETRYABLE
+        - FAILED_FINAL
+        - NEEDS_USER_ACTION
+    QualityTier:
+      type: string
+      enum: [ECONOMY, BALANCED, CINEMATIC]
+    PrivacyMode:
+      type: string
+      enum: [PRIVATE_ONLY, APPROVED_ASSETS_ONLY, FULL_PROJECT]
+    CreateJobRequest:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, projectId, workflow, qualityTier, privacyMode, inputs]
+      properties:
+        schemaVersion: { type: integer, const: 1 }
+        projectId: { type: string, minLength: 1, maxLength: 128 }
+        workflow:
+          type: string
+          enum: [SCRIPT_TO_STORYBOARD, IMAGE_TO_VIDEO, TEXT_TO_VIDEO, CHARACTER_ANIMATION, AUDIO_PRODUCTION, FINAL_RENDER]
+        qualityTier: { $ref: "#/components/schemas/QualityTier" }
+        privacyMode: { $ref: "#/components/schemas/PrivacyMode" }
+        locale: { type: string, example: fa-IR }
+        target:
+          type: object
+          properties:
+            width: { type: integer, minimum: 320, maximum: 7680 }
+            height: { type: integer, minimum: 320, maximum: 4320 }
+            fps: { type: integer, minimum: 1, maximum: 60 }
+            durationSeconds: { type: number, exclusiveMinimum: 0, maximum: 3600 }
+            aspectRatio: { type: string, example: "16:9" }
+        inputs:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/AssetRef" }
+        prompt:
+          type: string
+          maxLength: 30000
+        storyBibleVersion: { type: string }
+        continuityAssetIds:
+          type: array
+          items: { type: string }
+        callbackPreference:
+          type: string
+          enum: [SSE_OR_POLL, POLL_ONLY]
+        userApprovedServerProcessing:
+          type: boolean
+          const: true
+        clientMetadata:
+          type: object
+          additionalProperties: true
+    CreativeJob:
+      type: object
+      required: [jobId, projectId, status, createdAt, updatedAt, progress, eventsCursor]
+      properties:
+        jobId: { type: string }
+        projectId: { type: string }
+        status: { $ref: "#/components/schemas/JobStatus" }
+        stage: { type: string }
+        progress:
+          type: object
+          required: [completedUnits, totalUnits, unit]
+          properties:
+            completedUnits: { type: integer, minimum: 0 }
+            totalUnits: { type: integer, minimum: 0 }
+            unit: { type: string, example: shots }
+        estimate:
+          type: object
+          properties:
+            queueSeconds: { type: integer, minimum: 0 }
+            computeSeconds: { type: integer, minimum: 0 }
+            cost: { type: number, minimum: 0 }
+            currency: { type: string, example: IRR }
+        selectedEngine: { type: string }
+        modelVersion: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        eventsCursor: { type: string }
+        errorCode: { type: string }
+        recoverable: { type: boolean }
+        outputAssets:
+          type: array
+          items: { $ref: "#/components/schemas/AssetRef" }
+    AssetRef:
+      type: object
+      additionalProperties: false
+      required: [assetId, role, mimeType, sizeBytes, sha256]
+      properties:
+        assetId: { type: string }
+        role:
+          type: string
+          enum: [SOURCE, REFERENCE, STORYBOARD, VIDEO_SHOT, AUDIO, SUBTITLE, THUMBNAIL, MASTER_VIDEO, PROJECT_BUNDLE, QC_REPORT]
+        mimeType: { type: string }
+        sizeBytes: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[a-fA-F0-9]{64}$" }
+        durationMs: { type: integer, minimum: 0 }
+        width: { type: integer, minimum: 0 }
+        height: { type: integer, minimum: 0 }
+        downloadUrl: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
+        provenance:
+          type: object
+          properties:
+            engineId: { type: string }
+            modelVersion: { type: string }
+            licenseId: { type: string }
+            sourceAssetIds:
+              type: array
+              items: { type: string }
+    CapabilityManifest:
+      type: object
+      required: [schemaVersion, serverId, generatedAt, engines]
+      properties:
+        schemaVersion: { type: integer, const: 1 }
+        serverId: { type: string }
+        generatedAt: { type: string, format: date-time }
+        engines:
+          type: array
+          items:
+            type: object
+            required: [engineId, capabilities, readiness]
+            properties:
+              engineId: { type: string }
+              engineVersion: { type: string }
+              capabilities:
+                type: array
+                items:
+                  type: string
+                  enum: [TEXT_REASONING, IMAGE_GENERATION, IMAGE_EDIT, TEXT_TO_VIDEO, IMAGE_TO_VIDEO, VIDEO_TO_VIDEO, CHARACTER_ANIMATION, TTS, VOICE_CONVERSION, LIP_SYNC, MUSIC, SFX, UPSCALE, INTERPOLATION, QC]
+              readiness:
+                type: string
+                enum: [READY, BUSY, DEGRADED, OFFLINE, DISABLED]
+              modelVersion: { type: string }
+              licenseId: { type: string }
+              requiredVramMb: { type: integer, minimum: 0 }
+              supportedLocales:
+                type: array
+                items: { type: string }
+              maxDurationSeconds: { type: number, minimum: 0 }
+              maxWidth: { type: integer, minimum: 0 }
+              maxHeight: { type: integer, minimum: 0 }
+              benchmarkProfile: { type: string }
+    CreateUploadSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [fileName, mimeType, sizeBytes, sha256, partSizeBytes]
+      properties:
+        fileName: { type: string, maxLength: 255 }
+        mimeType: { type: string, maxLength: 127 }
+        sizeBytes: { type: integer, minimum: 1, maximum: 10737418240 }
+        sha256: { type: string, pattern: "^[a-fA-F0-9]{64}$" }
+        partSizeBytes: { type: integer, minimum: 262144, maximum: 16777216 }
+    UploadSession:
+      type: object
+      required: [sessionId, status, partSizeBytes, receivedParts, missingParts, expiresAt]
+      properties:
+        sessionId: { type: string }
+        status:
+          type: string
+          enum: [OPEN, FINALIZING, COMPLETED, EXPIRED, FAILED]
+        partSizeBytes: { type: integer }
+        receivedParts:
+          type: array
+          items: { type: integer }
+        missingParts:
+          type: array
+          items: { type: integer }
+        expiresAt: { type: string, format: date-time }
