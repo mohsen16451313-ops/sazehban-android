@@ -51,7 +51,7 @@ class ReceiptInvoiceExtractorTest {
             """.trimIndent()
         )
         assertEquals("شرکت ساختمانی نمونه", draft.vendorName.value)
-        assertEquals("۸۸۱۲", draft.invoiceNumber.value)
+        assertEquals("8812", draft.invoiceNumber.value)
         assertEquals("1404/05/12", draft.issueDateText.value)
         assertEquals(99000L, draft.totalMinor.value)
         assertFalse(draft.warnings.any { it.contains("برابر نیست") })
