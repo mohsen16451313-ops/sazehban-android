@@ -624,51 +624,40 @@ if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if ((doc.mimeType.startsWith("image/") || doc.mimeType == "application/pdf") && doc.storedPath.isNotBlank()) {
                                 OutlinedButton(enabled = ocrBusyId == null, onClick = {
-                                    val file = File(context.filesDir, doc.storedPath)
-                                    if (!file.exists()) notice = "فایل تصویر در حافظه پروژه پیدا نشد."
-                                    else {
-                                        ocrBusyId = doc.id
-                                        documentScope.launch {
-                                            val result = runCatching {
-                                                if (doc.mimeType == "application/pdf") {
-                                                    check(ocrModelsReady) { "برای خواندن PDF فارسی و عربی، ابتدا مدل‌های OCR را دریافت کنید." }
-                                                    withContext(Dispatchers.IO) { recognizePersianArabicPdf(context, file) }
-                                                } else if (ocrModelsReady) {
-                                                    withContext(Dispatchers.IO) { recognizePersianArabic(context, file) }
+                                    if (doc.extractedText.isNotBlank()) {
+                                        reviewedText = doc.extractedText
+                                        reviewedName = doc.name
+                                        reviewedCategory = doc.category
+                                        reviewDocument = doc
+                                    } else {
+                                        val file = File(context.filesDir, doc.storedPath)
+                                        if (!file.exists()) notice = "فایل سند در حافظه پروژه پیدا نشد."
+                                        else documentScope.launch {
+                                            ocrQueueMutex.withLock {
+                                                ocrBusyId = doc.id
+                                                val result = runCatching {
+                                                    recognizeDocumentText(context, file, doc.mimeType, ocrModelsReady)
+                                                }
+                                                ocrBusyId = null
+                                                val raw = result.getOrNull().orEmpty()
+                                                if (result.isFailure) {
+                                                    notice = "خواندن متن ناموفق بود؛ فایل اصلی محفوظ است. " + result.exceptionOrNull()?.message.orEmpty()
+                                                } else if (raw.isBlank()) {
+                                                    notice = "متنی از سند خوانده نشد؛ وضوح و جهت صفحات را بررسی کنید."
                                                 } else {
-                                                    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                                                    try {
-                                                        val image = InputImage.fromFilePath(context, providerUri(context, file))
-                                                        kotlinx.coroutines.suspendCancellableCoroutine<String> { continuation ->
-                                                            recognizer.process(image)
-                                                                .addOnSuccessListener { value -> if (continuation.isActive) continuation.resume(value.text.trim()) }
-                                                                .addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWith(Result.failure(error)) }
-                                                        }
-                                                    } finally {
-                                                        recognizer.close()
-                                                    }
+                                                    val updated = doc.copy(
+                                                        category = ReceiptInvoiceExtractor.classifyDocument(raw) ?: doc.category,
+                                                        extractedText = raw
+                                                    )
+                                                    val index = documents.indexOfFirst { it.id == doc.id }
+                                                    if (index >= 0) documents[index] = updated
+                                                    saveProjectDocuments(context, project, documents)
+                                                    reviewedText = raw
+                                                    reviewedName = updated.name
+                                                    reviewedCategory = updated.category
+                                                    reviewDocument = updated
+                                                    notice = "همه صفحات خوانده شد؛ متن و نوع سند را بازبینی کنید."
                                                 }
-                                            }
-                                            ocrBusyId = null
-                                            val raw = result.getOrNull().orEmpty()
-                                            if (result.isFailure) {
-                                                notice = "خواندن متن ناموفق بود؛ فایل اصلی محفوظ است. ${result.exceptionOrNull()?.message.orEmpty()}"
-                                            } else if (raw.isBlank()) {
-                                                notice = if (ocrModelsReady) "متنی از تصویر خوانده نشد؛ وضوح و جهت تصویر را بررسی کنید."
-                                                else "متنی خوانده نشد. برای اسناد فارسی و عربی ابتدا مدل‌های آفلاین را آماده کنید."
-                                            } else {
-                                                reviewedText = raw
-                                                reviewedName = doc.name
-                                                reviewedCategory = when {
-                                                    raw.contains("invoice", true) || raw.contains("receipt", true) || raw.contains("فاکتور") || raw.contains("رسید") -> "فاکتور و رسید"
-                                                    raw.contains("contract", true) || raw.contains("قرارداد") -> "قرارداد"
-                                                    raw.contains("permit", true) || raw.contains("مجوز") -> "مجوز"
-                                                    raw.contains("plan", true) || raw.contains("نقشه") -> "نقشه"
-                                                    else -> doc.category
-                                                }
-                                                reviewDocument = doc
-                                                notice = if (ocrModelsReady) "متن فارسی و عربی آماده بازبینی است؛ پیش از ثبت، آن را بررسی کنید."
-                                                else "متن لاتین استخراج شد؛ برای OCR فارسی و عربی مدل‌های آفلاین را آماده کنید."
                                             }
                                         }
                                     }
