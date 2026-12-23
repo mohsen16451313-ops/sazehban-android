@@ -294,6 +294,50 @@ interface ProjectAccountingDao {
 }
 
 
+/**
+ * OCR-derived document awaiting human review. This is deliberately separate from
+ * purchase invoices and payments: importing a receipt never changes balances.
+ */
+@Entity(
+    tableName = "scanned_document_drafts",
+    indices = [
+        Index(value = ["organizationId", "projectId", "createdAt"]),
+        Index(value = ["organizationId", "projectId", "fileSha256"], unique = true)
+    ]
+)
+data class ScannedDocumentDraftEntity(
+    @PrimaryKey val id: String,
+    val organizationId: String,
+    val projectId: String,
+    val documentId: String,
+    val documentName: String,
+    val documentType: String,
+    val fileSha256: String,
+    val mimeType: String,
+    val attachmentPath: String,
+    val ocrText: String,
+    val extractionJson: String,
+    val status: String = "REVIEW_REQUIRED",
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+@Dao
+interface ScannedDocumentDraftDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(item: ScannedDocumentDraftEntity): Long
+
+    @Query("SELECT * FROM scanned_document_drafts WHERE organizationId = :org AND projectId = :project AND fileSha256 = :hash LIMIT 1")
+    suspend fun findByHash(org: String, project: String, hash: String): ScannedDocumentDraftEntity?
+
+    @Query("SELECT * FROM scanned_document_drafts WHERE organizationId = :org AND projectId = :project AND status = 'REVIEW_REQUIRED' ORDER BY createdAt DESC")
+    suspend fun pendingReview(org: String, project: String): List<ScannedDocumentDraftEntity>
+
+    @Query("UPDATE scanned_document_drafts SET status = :status, updatedAt = :updatedAt WHERE id = :id AND organizationId = :org AND projectId = :project")
+    suspend fun updateStatus(id: String, org: String, project: String, status: String, updatedAt: Long): Int
+}
+
+
 /** Returns the remaining balance of active, payable installments only. */
 internal fun outstandingInstallmentBalance(schedules: List<PurchasePaymentScheduleEntity>): Long =
     schedules.asSequence()
