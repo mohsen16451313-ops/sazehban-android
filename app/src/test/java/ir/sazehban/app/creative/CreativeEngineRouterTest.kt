@@ -16,7 +16,7 @@ class CreativeEngineRouterTest {
         engineId = "local-lite", location = CreativeEngineLocation.ON_DEVICE,
         task = CreativeEngineTask.TEXT_TO_VIDEO, installed = true, ready = true,
         licenseApproved = true, requiredRamMb = 2048, requiredStorageMb = 1000,
-        maxWidth = 720, maxHeight = 1280, maxDurationSeconds = 10,
+        maxWidth = 1280, maxHeight = 720, maxDurationSeconds = 10,
         supportedLocales = setOf("fa-IR"), qualityScore = 55
     )
     private val server = CreativeEngineDescriptor(
