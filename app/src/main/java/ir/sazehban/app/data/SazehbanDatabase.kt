@@ -410,9 +410,54 @@ interface AiKnowledgeDao {
     suspend fun knowledgeCount(): Int
 }
 
+
+
+@Entity(
+    tableName = "creative_project_drafts",
+    indices = [
+        Index(value = ["organizationId", "projectId"], unique = true),
+        Index(value = ["organizationId", "updatedAt"])
+    ]
+)
+data class CreativeProjectDraftEntity(
+    @PrimaryKey val id: String,
+    val organizationId: String,
+    val projectId: String,
+    val projectName: String,
+    val payloadJson: String,
+    val schemaVersion: Int,
+    val updatedAt: Long
+)
+
+@Dao
+interface CreativeProjectDraftDao {
+    @Query("SELECT COUNT(*) FROM local_projects WHERE id = :projectId AND organizationId = :organizationId AND archived = 0")
+    suspend fun activeProjectCount(organizationId: String, projectId: String): Int
+
+    @Query("SELECT * FROM creative_project_drafts WHERE organizationId = :organizationId AND projectId = :projectId LIMIT 1")
+    suspend fun findForProject(organizationId: String, projectId: String): CreativeProjectDraftEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: CreativeProjectDraftEntity)
+
+    @Query("DELETE FROM creative_project_drafts WHERE organizationId = :organizationId AND projectId = :projectId")
+    suspend fun deleteForProject(organizationId: String, projectId: String): Int
+
+    @Transaction
+    suspend fun saveForProject(entity: CreativeProjectDraftEntity) {
+        require(entity.organizationId.isNotBlank() && entity.projectId.isNotBlank()) {
+            "شناسه سازمان یا پروژه برای پیش‌نویس رسانه‌ای نامعتبر است."
+        }
+        require(activeProjectCount(entity.organizationId, entity.projectId) == 1) {
+            "پروژه فعال در سازمان جاری پیدا نشد؛ ذخیره پیش‌نویس متوقف شد."
+        }
+        upsert(entity)
+    }
+}
+
 @Database(
-    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class, AiResearchSourceEntity::class, AiKnowledgeDocumentEntity::class, AiResponseFeedbackEntity::class, AiChatSessionEntity::class, AiChatMessageEntity::class, AiWorkflowRunEntity::class, AiWorkflowTaskEntity::class],
-    version = 17,
+    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class, AiResearchSourceEntity::class, AiKnowledgeDocumentEntity::class, AiResponseFeedbackEntity::class, AiChatSessionEntity::class, AiChatMessageEntity::class, AiWorkflowRunEntity::class, AiWorkflowTaskEntity::class, CreativeProjectDraftEntity::class],
+    version = 18,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -429,6 +474,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
     abstract fun aiResponseFeedback(): AiResponseFeedbackDao
     abstract fun aiChatHistory(): AiChatHistoryDao
     abstract fun aiWorkflows(): AiWorkflowDao
+    abstract fun creativeProjectDrafts(): CreativeProjectDraftDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -646,6 +692,16 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+
+
+        val MIGRATION_17_18 = object : androidx.room.migration.Migration(17, 18) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS creative_project_drafts (id TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, projectName TEXT NOT NULL, payloadJson TEXT NOT NULL, schemaVersion INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_creative_project_drafts_organizationId_projectId ON creative_project_drafts(organizationId, projectId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_creative_project_drafts_organizationId_updatedAt ON creative_project_drafts(organizationId, updatedAt)")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -654,7 +710,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18).build().also { INSTANCE = it }
             }
     }
 }
