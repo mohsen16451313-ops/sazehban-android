@@ -572,7 +572,12 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                                                 onCheckedChange = { checked ->
                                                     val ids = if (checked) sceneData.characterIds + character.id
                                                         else sceneData.characterIds - character.id
-                                                    val updated = sceneData.copy(characterIds = ids.distinct())
+                                                    val wardrobes = sceneData.wardrobeByCharacterId.toMutableMap()
+                                                    if (!checked) wardrobes.remove(character.id)
+                                                    val updated = sceneData.copy(
+                                                        characterIds = ids.distinct(),
+                                                        wardrobeByCharacterId = wardrobes
+                                                    )
                                                     sceneContinuity = sceneContinuity.filterNot { it.sceneId == sceneId } + updated
                                                 }
                                             )
