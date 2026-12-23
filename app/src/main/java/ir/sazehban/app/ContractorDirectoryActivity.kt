@@ -493,6 +493,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var fileName by remember{mutableStateOf("")};var receiptFilter by remember{mutableStateOf("همه")}
     var receiptContractId by remember{mutableStateOf("")}
     var savingReceipt by remember{mutableStateOf(false)}
+    var receiptToMatch by remember{mutableStateOf<FinanceContractorReceiptEntity?>(null)}
+    var paymentToMatchId by remember{mutableStateOf("")}
 
     val contractPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri?->
         if(uri!=null){
