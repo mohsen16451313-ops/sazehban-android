@@ -96,14 +96,15 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 }
             }
 
-            val previousMessages = history.asSequence()
+            // Keep the most recent readable messages in chronological order.
+            // Filter on the List first: Kotlin Sequence has no takeLast operator.
+            val previousMessages = history
                 .filter { it.readable && it.content.isNotBlank() }
                 .takeLast(12)
                 .map { message ->
                     if (message.role == "USER") Message.user(message.content)
                     else Message.model(message.content)
                 }
-                .toList()
 
             val configuration = ConversationConfig(
                 systemInstruction = Contents.of(systemInstruction),
@@ -115,7 +116,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
             )
             val activeEngine = requireNotNull(engine)
             activeEngine.createConversation(configuration).use { conversation ->
-                conversation.sendMessage(prompt).text.trim().ifBlank {
+                conversation.sendMessage(prompt).toString().trim().ifBlank {
                     throw IllegalStateException("مدل پاسخی تولید نکرد؛ دوباره تلاش کنید.")
                 }
             }
