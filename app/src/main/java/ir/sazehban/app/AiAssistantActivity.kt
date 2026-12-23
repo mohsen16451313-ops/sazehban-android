@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import ir.sazehban.app.ai.core.PersianVoiceCommandParser
+import ir.sazehban.app.ai.core.AssistantClarificationPlanner
 import ir.sazehban.app.ai.core.SazehbanLocalAiEngine
 import ir.sazehban.app.data.AiResponseFeedbackEntity
 import ir.sazehban.app.data.SazehbanDatabase
@@ -56,6 +57,8 @@ private fun AiAssistantScreen(projectName: String) {
         }
     }
     var prompt by remember { mutableStateOf("") }
+    var pendingClarificationRequest by remember { mutableStateOf("") }
+    var pendingClarificationQuestion by remember { mutableStateOf<AssistantClarificationPlanner.Question?>(null) }
     val parsedVoiceCommand = remember(prompt) { PersianVoiceCommandParser.parse(prompt) }
     var answer by remember { mutableStateOf("") }
     var feedbackCorrection by remember { mutableStateOf("") }
@@ -97,11 +100,41 @@ private fun AiAssistantScreen(projectName: String) {
 
     fun runRequest(text: String) {
         if (busy) return
-        val normalizedText = normalizeAssistantInput(text)
-        if (normalizedText.isBlank()) { status = "متن درخواست خالی است."; return }
+        val incomingText = normalizeAssistantInput(text)
+        if (incomingText.isBlank()) { status = "متن درخواست خالی است."; return }
         val activeProjectName = projectName.takeIf { it.isNotBlank() }
             ?: context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
                 .getString("project_name", "").orEmpty()
+        val previousQuestion = pendingClarificationQuestion
+        val normalizedText = if (previousQuestion != null && pendingClarificationRequest.isNotBlank()) {
+            AssistantClarificationPlanner.mergeAnswer(
+                pendingClarificationRequest,
+                incomingText,
+                previousQuestion,
+                PersianVoiceCommandParser.parse(pendingClarificationRequest)
+            )
+        } else incomingText
+        pendingClarificationQuestion = null
+        pendingClarificationRequest = ""
+        val parsedRequest = PersianVoiceCommandParser.parse(normalizedText)
+        val clarification = AssistantClarificationPlanner.next(parsedRequest, activeProjectName)
+        if (clarification != null) {
+            pendingClarificationRequest = normalizedText
+            pendingClarificationQuestion = clarification
+            prompt = ""
+            answer = "برای اینکه اطلاعات اشتباه ثبت نشود، لطفاً فقط این مورد را مشخص کنید:\n\n" + clarification.text
+            status = "در انتظار پاسخ شما؛ هنوز هیچ اطلاعاتی ثبت نشده است."
+            workforceExecutionText = ""
+            return
+        }
+        if (parsedRequest.intent in setOf(
+                PersianVoiceCommandParser.Intent.CREATE_EXPENSE_DRAFT,
+                PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT
+            ) && activeProjectName.isBlank()) {
+            answer = "برای آماده‌سازی پیش‌نویس مالی، ابتدا پروژه موردنظر را در صفحه اصلی انتخاب کنید. هیچ رکوردی ثبت نشده است."
+            status = "انتخاب پروژه لازم است."
+            return
+        }
         busy = true
         status = "موتور داخلی در حال تحلیل درخواست و بررسی داده‌های محلی است…"
         answer = ""
@@ -179,7 +212,26 @@ private fun AiAssistantScreen(projectName: String) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("درخواست شما", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("چه کاری برایتان انجام دهم؟") }, placeholder = { Text("مثلاً هزینه‌های پروژه را تحلیل کن…") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    label = { Text(if (pendingClarificationQuestion != null) "پاسخ به سؤال دستیار" else "چه کاری برایتان انجام دهم؟") },
+                    placeholder = { Text(if (pendingClarificationQuestion != null) "پاسخ کوتاه را بنویسید یا با صدا بگویید…" else "مثلاً هزینه‌های پروژه را تحلیل کن…") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = if (pendingClarificationQuestion != null) 1 else 3
+                )
+                pendingClarificationQuestion?.let { question ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("سؤال تکمیلی مدیر مرکزی", style = MaterialTheme.typography.titleSmall)
+                            Text(question.text, style = MaterialTheme.typography.bodyMedium)
+                            Text("پاسخ شما به درخواست قبلی اضافه می‌شود؛ اطلاعات قبلی از بین نمی‌رود.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
                 if (parsedVoiceCommand.intent != PersianVoiceCommandParser.Intent.UNKNOWN) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -301,7 +353,7 @@ private fun AiAssistantScreen(projectName: String) {
                         enabled = !busy && prompt.isNotBlank(),
                         onClick = { runRequest(prompt.trim()) },
                         modifier = Modifier.weight(1f)
-                    ) { Text(if (busy) "در حال تحلیل محلی…" else "تحلیل با موتور داخلی") }
+                    ) { Text(if (busy) "در حال تحلیل محلی…" else if (pendingClarificationQuestion != null) "ارسال پاسخ" else "ارسال درخواست") }
                     OutlinedButton(
                         enabled = !busy && (prompt.isNotBlank() || answer.isNotBlank()),
                         onClick = { prompt = ""; answer = ""; status = "متن گفت‌وگو پاک شد." },
