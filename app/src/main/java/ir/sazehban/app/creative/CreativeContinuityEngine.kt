@@ -61,34 +61,44 @@ data class CreativeStoryBible(
         }
     }
 
-    /** Stable fingerprint for cache invalidation; list order does not change identity. */
+    /** Stable length-prefixed fingerprint; delimiters inside user text cannot cause collisions. */
     fun fingerprint(): String {
         validate()
-        val canonical = buildString {
-            append(storyId).append('|').append(version).append('|').append(title).append('\n')
-            worldRules.sorted().forEach { append("R|").append(it).append('\n') }
-            characters.sortedBy { it.id }.forEach { character ->
-                append("C|").append(character.id).append('|').append(character.displayName)
-                    .append('|').append(character.canonicalAppearance).append('|')
-                    .append(character.voiceProfileId.orEmpty()).append('|')
-                    .append(character.defaultWardrobe.orEmpty()).append('|')
-                    .append(character.referenceAssetIds.sorted().joinToString(",")).append('|')
-                    .append(character.lockedTraits.sorted().joinToString(",")).append('\n')
-            }
-            locations.sortedBy { it.id }.forEach { location ->
-                append("L|").append(location.id).append('|').append(location.displayName)
-                    .append('|').append(location.canonicalDescription).append('|')
-                    .append(location.lightingContinuity.orEmpty()).append('|')
-                    .append(location.referenceAssetIds.sorted().joinToString(",")).append('\n')
-            }
-            props.sortedBy { it.id }.forEach { prop ->
-                append("P|").append(prop.id).append('|').append(prop.displayName)
-                    .append('|').append(prop.canonicalDescription).append('|')
-                    .append(prop.referenceAssetIds.sorted().joinToString(",")).append('\n')
-            }
+        val canonical = StringBuilder()
+        fun add(value: String) {
+            canonical.append(value.length).append(':').append(value).append(';')
+        }
+        add(storyId)
+        add(version.toString())
+        add(title)
+        worldRules.sorted().forEach { add("R"); add(it) }
+        characters.sortedBy { it.id }.forEach { character ->
+            add("C")
+            add(character.id)
+            add(character.displayName)
+            add(character.canonicalAppearance)
+            add(character.voiceProfileId.orEmpty())
+            add(character.defaultWardrobe.orEmpty())
+            character.referenceAssetIds.sorted().forEach(::add)
+            character.lockedTraits.sorted().forEach(::add)
+        }
+        locations.sortedBy { it.id }.forEach { location ->
+            add("L")
+            add(location.id)
+            add(location.displayName)
+            add(location.canonicalDescription)
+            add(location.lightingContinuity.orEmpty())
+            location.referenceAssetIds.sorted().forEach(::add)
+        }
+        props.sortedBy { it.id }.forEach { prop ->
+            add("P")
+            add(prop.id)
+            add(prop.displayName)
+            add(prop.canonicalDescription)
+            prop.referenceAssetIds.sorted().forEach(::add)
         }
         return MessageDigest.getInstance("SHA-256")
-            .digest(canonical.toByteArray(Charsets.UTF_8))
+            .digest(canonical.toString().toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
     }
 }
@@ -139,7 +149,10 @@ object CreativeContinuityEngine {
         }
         scene.wardrobeByCharacterId.forEach { (characterId, wardrobe) ->
             val character = characters[characterId]
-            if (character == null) {
+            if (characterId !in scene.characterIds) {
+                issues += CreativeContinuityIssue(CreativeContinuitySeverity.BLOCKING,
+                    "WARDROBE_CHARACTER_NOT_IN_SCENE", "لباس برای شخصیتی ثبت شده که در این صحنه حضور ندارد.")
+            } else if (character == null) {
                 issues += CreativeContinuityIssue(CreativeContinuitySeverity.BLOCKING,
                     "WARDROBE_WITHOUT_CHARACTER", "لباس برای شخصیت تعریف‌نشده $characterId ثبت شده است.")
             } else if (wardrobe.isBlank()) {
