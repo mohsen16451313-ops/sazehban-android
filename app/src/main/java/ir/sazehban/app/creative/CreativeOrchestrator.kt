@@ -100,9 +100,10 @@ data class CreativeOrchestrationResult(
     val outputs: Map<String, CreativeTaskOutput>,
     val failures: List<CreativeTaskFailure>,
     val skippedTaskIds: Set<String>,
-    val peakParallelTasks: Int
+    val peakParallelTasks: Int,
+    val cancelled: Boolean = false
 ) {
-    val successful: Boolean get() = failures.isEmpty() && skippedTaskIds.isEmpty()
+    val successful: Boolean get() = !cancelled && failures.isEmpty() && skippedTaskIds.isEmpty()
 }
 
 class CreativeOrchestrator(
@@ -259,6 +260,7 @@ class CreativeOrchestrator(
                 }
             }
         } finally {
+            if (cancelled.get()) skipped.addAll(running.values.map { it.taskId })
             running.keys.forEach { it.cancel(true) }
             executor.shutdownNow()
             try {
@@ -272,7 +274,7 @@ class CreativeOrchestrator(
         if (cancelled.get()) {
             pending.forEach { skipped.add(it) }
         }
-        return CreativeOrchestrationResult(outputs.toMap(), failures.toList(), skipped.toSet(), peakParallel)
+        return CreativeOrchestrationResult(outputs.toMap(), failures.toList(), skipped.toSet(), peakParallel, cancelled.get())
     }
 
     private fun runTask(
