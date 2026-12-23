@@ -71,9 +71,12 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          # GitHub-hosted Ubuntu runners expose KVM. Keep acceleration enabled;
-          # disabling it adds -accel off, which current Android Emulator rejects.
+          # GitHub-hosted Linux runners may not expose KVM to the nested emulator.
+          # Android Emulator 37 requires explicit opt-in to TCG when no hardware accelerator exists.
           disable-linux-hardware-acceleration: false
+          emulator-boot-timeout: 900
+          env:
+            ANDROID_I_WANT_MY_TCG: "yes"
           script: gradle connectedDebugAndroidTest --stacktrace
       - name: Build debug APK (test only)
         run: gradle assembleDebug --stacktrace
