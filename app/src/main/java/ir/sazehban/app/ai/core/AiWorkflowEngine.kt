@@ -131,7 +131,10 @@ object AiWorkflowEngine {
 
     fun start(snapshot: AiWorkflowSnapshot, taskId: String): AiWorkflowSnapshot {
         require(!snapshot.cancelRequested) { "گردش‌کار لغو شده و وظیفه جدید نمی‌پذیرد." }
-        require(taskId in readyTaskIds(snapshot)) { "وظیفه هنوز آماده اجرا نیست یا ظرفیت هم‌زمانی تکمیل است." }
+        require(taskId in eligibleTaskIds(snapshot) &&
+            snapshot.tasks.count { it.status == AiWorkflowTaskStatus.RUNNING } < snapshot.maxParallelism) {
+            "وظیفه هنوز آماده اجرا نیست یا ظرفیت هم‌زمانی تکمیل است."
+        }
         val updated = snapshot.tasks.map { task ->
             if (task.definition.id == taskId) {
                 task.copy(status = AiWorkflowTaskStatus.RUNNING, attempts = task.attempts + 1, lastError = null)
