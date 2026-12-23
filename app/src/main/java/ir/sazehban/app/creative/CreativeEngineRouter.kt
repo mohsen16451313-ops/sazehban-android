@@ -118,11 +118,17 @@ object CreativeEngineRouter {
         if (!engine.licenseApproved) return "مجوز استفاده از مدل تأیید نشده است."
         if (request.width > engine.maxWidth || request.height > engine.maxHeight) return "ابعاد خروجی از سقف موتور بیشتر است."
         if (request.durationSeconds > engine.maxDurationSeconds) return "مدت خروجی از سقف موتور بیشتر است."
-        if (engine.supportedLocales.isNotEmpty() && request.locale !in engine.supportedLocales) return "زبان در این موتور پشتیبانی نمی‌شود."
+        val language = request.locale.substringBefore("-")
+        if (engine.supportedLocales.isNotEmpty() &&
+            request.locale !in engine.supportedLocales && language !in engine.supportedLocales
+        ) return "زبان در این موتور پشتیبانی نمی‌شود."
         if (engine.location == CreativeEngineLocation.ON_DEVICE) {
             if (!engine.installed) return "مدل محلی نصب نشده است."
             if (device.availableRamMb < engine.requiredRamMb) return "حافظه RAM آزاد دستگاه کافی نیست."
             if (device.availableStorageMb < engine.requiredStorageMb) return "فضای ذخیره‌سازی دستگاه کافی نیست."
+            if (device.batteryPercent <= 10 && !device.charging && engine.requiredRamMb >= 1024) {
+                return "شارژ باتری برای اجرای این مدل سنگین کافی نیست."
+            }
             if (device.thermalState == CreativeThermalState.CRITICAL) return "دمای دستگاه برای اجرای امن مدل مناسب نیست."
             if (device.thermalState == CreativeThermalState.SEVERE && engine.requiredRamMb > 1024) return "بار محاسباتی در وضعیت حرارتی فعلی بیش از حد است."
         } else {
