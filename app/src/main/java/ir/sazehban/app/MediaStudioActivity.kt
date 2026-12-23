@@ -45,7 +45,11 @@ class MediaStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val projectName = intent.getStringExtra("project_name").orEmpty()
-        setContent { SazehbanTheme { MediaStudioScreen(projectName) } }
+        val projectId = intent.getStringExtra("project_id")
+            ?.takeIf { it.isNotBlank() }
+            ?: projectName.takeIf { it.isNotBlank() }
+            ?: "sazehban-default-media-project"
+        setContent { SazehbanTheme { MediaStudioScreen(projectName, projectId) } }
     }
 }
 
@@ -83,7 +87,7 @@ fun validateMp4Output(file: File, audioRequired: Boolean): Pair<Boolean, String>
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun MediaStudioScreen(projectName: String) {
+private fun MediaStudioScreen(projectName: String, projectId: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -100,6 +104,45 @@ private fun MediaStudioScreen(projectName: String) {
     var outputFile by remember { mutableStateOf<File?>(null) }
     var ttsReady by remember { mutableStateOf(false) }
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    var draftLoaded by remember(projectId) { mutableStateOf(false) }
+    val draftStore = remember(context) { CreativeProjectDraftStore(context.applicationContext) }
+
+    LaunchedEffect(projectId, draftStore) {
+        runCatching { draftStore.load(projectId) }
+            .onSuccess { draft ->
+                if (draft != null) {
+                    scenario = draft.scenario
+                    narration = draft.narration
+                    images = draft.imageUris.map(Uri::parse)
+                    audioUri = draft.audioUri?.let(Uri::parse)
+                    secondsPerImage = draft.secondsPerImage
+                    loopAudio = draft.loopAudio
+                    status = "پیش‌نویس ذخیره‌شده پروژه بازیابی شد."
+                }
+            }
+            .onFailure { status = "بازیابی پیش‌نویس انجام نشد: " + (it.message ?: "خطای ذخیره‌سازی") }
+        draftLoaded = true
+    }
+
+    LaunchedEffect(projectId, draftLoaded, scenario, narration, images, audioUri, secondsPerImage, loopAudio) {
+        if (!draftLoaded) return@LaunchedEffect
+        delay(650)
+        runCatching {
+            draftStore.save(
+                CreativeProjectDraft(
+                    projectId = projectId,
+                    projectName = projectName,
+                    scenario = scenario,
+                    narration = narration,
+                    imageUris = images.map(Uri::toString),
+                    audioUri = audioUri?.takeIf { it.scheme != "file" }?.toString(),
+                    secondsPerImage = secondsPerImage,
+                    loopAudio = loopAudio,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }.onFailure { status = "ذخیره پیش‌نویس ناموفق بود: " + (it.message ?: "خطای ذخیره‌سازی") }
+    }
 
     DisposableEffect(context) {
         val engine = TextToSpeech(context) { result ->
