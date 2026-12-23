@@ -90,6 +90,36 @@ class AiAgentRuntimeTest {
     }
 
     @Test
+    fun deniedReadyAgentDoesNotConsumeCapacityForAuthorizedAgent() = runBlocking {
+        val definition = AiWorkflowDefinition(
+            id = "authorization-skip-workflow",
+            maxParallelism = 1,
+            tasks = listOf(
+                AiWorkflowTaskDefinition("blocked", "agent-denied", "وظیفه بدون مجوز"),
+                AiWorkflowTaskDefinition("allowed", "agent-allowed", "وظیفه مجاز")
+            )
+        )
+        val store = MemoryStore(AiWorkflowEngine.create(definition))
+        val denied = TestAgent("agent-denied") {
+            error("عامل فاقد مجوز نباید اجرا شود")
+        }
+        val allowed = TestAgent("agent-allowed") {
+            AiWorkflowTaskResult("کار مجاز انجام شد", listOf("evidence:allowed"), 0.9)
+        }
+        val dispatcher = AiWorkflowDispatcher(
+            store,
+            AiAgentRegistry(listOf(denied, allowed)),
+            AiAgentExecutionPolicy { _, _, agentId, _ -> agentId == "agent-allowed" }
+        )
+
+        val results = dispatcher.dispatchReady("org-1", "project-1", "authorization-skip-workflow")
+        assertTrue(results.any { it is AiWorkflowDispatchResult.PermissionDenied })
+        assertTrue(results.any { it is AiWorkflowDispatchResult.Completed })
+        assertEquals(AiWorkflowTaskStatus.PENDING, store.snapshot!!.tasks[0].status)
+        assertEquals(AiWorkflowTaskStatus.SUCCEEDED, store.snapshot!!.tasks[1].status)
+    }
+
+    @Test
     fun readyAgentsRunInParallelWithinWorkflowBudget() = runBlocking {
         val definition = AiWorkflowDefinition(
             id = "parallel-workflow",
