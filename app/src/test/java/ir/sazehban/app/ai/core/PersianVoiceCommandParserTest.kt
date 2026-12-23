@@ -23,6 +23,20 @@ class PersianVoiceCommandParserTest {
         assertTrue(result.warnings.isNotEmpty())
     }
 
+    @Test fun recognizesPaymentDraftSeparatelyFromExpense() {
+        val result = PersianVoiceCommandParser.parse("ثبت پرداخت به آقای رضایی به مبلغ ۲۵۰۰۰۰ ریال")
+        assertEquals(PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT, result.intent)
+        assertEquals(250000L, result.amount)
+        assertEquals(PersianVoiceCommandParser.Currency.IRR, result.currency)
+        assertEquals("رضایی", result.counterpartyHint)
+    }
+
+    @Test fun paymentDraftDoesNotGuessCurrency() {
+        val result = PersianVoiceCommandParser.parse("پرداخت به رضایی مبلغ 250000")
+        assertEquals(PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT, result.intent)
+        assertTrue(result.missingRequired.contains("واحد پول (ریال/تومان/ارز)"))
+    }
+
     @Test fun recognizesBankReceiptDraftAndPersianNames() {
         val result = PersianVoiceCommandParser.parse("فیش بانکی از آقای رضایی به مبلغ ۱۲۵۰۰۰ ریال")
         assertEquals(PersianVoiceCommandParser.Intent.REGISTER_BANK_RECEIPT_DRAFT, result.intent)
