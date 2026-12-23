@@ -37,6 +37,11 @@ class PersianVoiceCommandParserTest {
         assertTrue(result.missingRequired.contains("واحد پول (ریال/تومان/ارز)"))
     }
 
+    @Test fun recognizesPurchaseInvoiceIntakeSeparately() {
+        val result = PersianVoiceCommandParser.parse("فاکتور خرید سیمان را ثبت کن")
+        assertEquals(PersianVoiceCommandParser.Intent.REGISTER_PURCHASE_INVOICE_DRAFT, result.intent)
+    }
+
     @Test fun recognizesBankReceiptDraftAndPersianNames() {
         val result = PersianVoiceCommandParser.parse("فیش بانکی از آقای رضایی به مبلغ ۱۲۵۰۰۰ ریال")
         assertEquals(PersianVoiceCommandParser.Intent.REGISTER_BANK_RECEIPT_DRAFT, result.intent)
