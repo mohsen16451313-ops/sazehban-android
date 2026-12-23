@@ -41,7 +41,7 @@ class SazehbanLocalAnalysisAgentAdapter(
         return AiWorkflowTaskResult(
             summary = result.answer.take(4_000),
             evidenceRefs = emptyList(),
-            confidence = confidence
+            confidence = null
         )
     }
 }
