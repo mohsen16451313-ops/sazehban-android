@@ -1073,7 +1073,20 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                         Text(r.date+" • "+r.fileName)
                         r.contractId?.let{id->linkedContracts.firstOrNull{it.id==id}?.let{Text("قرارداد مرتبط: "+it.title)}}
                         if(r.note.isNotBlank())Text(r.note)
-                        Text("وضعیت: پیش‌نویس محلی / نیازمند بررسی",style=MaterialTheme.typography.bodySmall)
+                        val roomReceipt = linkedReceipts.firstOrNull { it.id == r.id }
+                        val matchingPayments = roomReceipt?.let { receipt ->
+                            linkedPayments.filter { payment ->
+                                payment.currency == "IRR" && payment.amount == receipt.amountRial &&
+                                    payment.approvalState in setOf("APPROVED", "PAID")
+                            }
+                        }.orEmpty()
+                        Text("وضعیت: "+(roomReceipt?.reviewState ?: "DRAFT_REVIEW"),style=MaterialTheme.typography.bodySmall)
+                        if (roomReceipt != null && roomReceipt.reviewState in setOf("DRAFT_REVIEW", "REVIEWED") && matchingPayments.isNotEmpty()) {
+                            TextButton(onClick = {
+                                receiptToMatch = roomReceipt
+                                paymentToMatchId = matchingPayments.first().id
+                            }) { Text("تطبیق با پرداخت تأییدشده") }
+                        }
                     }}
                 }
             }
