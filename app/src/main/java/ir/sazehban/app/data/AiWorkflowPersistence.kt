@@ -115,9 +115,7 @@ class AiWorkflowRepository(private val database: SazehbanDatabase) : ir.sazehban
             maxParallelism = snapshot.maxParallelism
         )
         AiWorkflowEngine.validate(definition)
-        require(snapshot.tasks.all { it.attempts in 0..it.definition.attemptLimit }) {
-            "تعداد تلاش یکی از وظایف خارج از محدوده مجاز است."
-        }
+        validateSnapshot(snapshot)
         val now = System.currentTimeMillis()
         val previous = dao.findRun(organizationId, projectId, snapshot.workflowId)
         val run = AiWorkflowRunEntity(
@@ -194,6 +192,7 @@ class AiWorkflowRepository(private val database: SazehbanDatabase) : ir.sazehban
         AiWorkflowEngine.validate(
             AiWorkflowDefinition(snapshot.workflowId, snapshot.tasks.map { it.definition }, snapshot.maxParallelism)
         )
+        validateSnapshot(snapshot)
         return snapshot
     }
 
@@ -263,6 +262,36 @@ class AiWorkflowRepository(private val database: SazehbanDatabase) : ir.sazehban
         require(organizationId.isNotBlank()) { "شناسه سازمان الزامی است." }
         require(limit in 1..200) { "محدوده بازیابی نامعتبر است." }
         return dao.recoverableRuns(organizationId, limit)
+    }
+
+    private fun validateSnapshot(snapshot: AiWorkflowSnapshot) {
+        snapshot.tasks.forEach { task ->
+            require(task.attempts in 0..task.definition.attemptLimit) {
+                "تعداد تلاش یکی از وظایف خارج از محدوده مجاز است."
+            }
+            when (task.status) {
+                AiWorkflowTaskStatus.RUNNING -> require(task.attempts > 0 && task.result == null) {
+                    "وضعیت اجرای وظیفه با تعداد تلاش یا نتیجه آن سازگار نیست."
+                }
+                AiWorkflowTaskStatus.SUCCEEDED -> {
+                    val result = requireNotNull(task.result) { "وظیفه موفق باید نتیجه داشته باشد." }
+                    require(result.summary.isNotBlank() && result.summary.length <= 4_000) {
+                        "خلاصه نتیجه وظیفه نامعتبر است."
+                    }
+                    require(result.confidence in 0.0..1.0) { "سطح اطمینان نتیجه نامعتبر است." }
+                    require(result.evidenceRefs.size <= 32 &&
+                        result.evidenceRefs.all { it.isNotBlank() && it.length <= 512 }) {
+                        "ارجاع شواهد نتیجه نامعتبر است."
+                    }
+                    require(!task.definition.requiresEvidence || result.evidenceRefs.isNotEmpty()) {
+                        "وظیفه نیازمند شواهد بدون ارجاع قابل ذخیره نیست."
+                    }
+                }
+                else -> require(task.result == null) {
+                    "وظیفه غیرموفق نباید نتیجه قطعی داشته باشد."
+                }
+            }
+        }
     }
 
     private fun aggregateStatus(snapshot: AiWorkflowSnapshot): String = when {
