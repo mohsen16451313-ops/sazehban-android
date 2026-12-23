@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import org.json.JSONArray
 import org.json.JSONObject
 import ir.sazehban.app.data.FinanceContractorEntity
@@ -460,9 +461,21 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     val filteredPayments=payments.filter{SazehbanSearch.matchesAny(search,it.name,it.note,it.amount.toString(),it.date)}
     val filteredExpenses=expenses.filter{SazehbanSearch.matchesAny(expenseSearch,it.title,it.employee,it.note,it.status,it.amount.toString(),it.date)}
     val totalPaid=payments.filter { it.settled }.fold(BigInteger.ZERO){sum,item->sum.add(BigInteger.valueOf(item.amount))}
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+    val totalContractValue = contracts.fold(BigInteger.ZERO) { sum, item -> sum.add(BigInteger.valueOf(item.total)) }
+    val remainingContractValue = totalContractValue.subtract(totalPaid)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text(tr("حسابداری پروژه"),style=MaterialTheme.typography.titleLarge)
         Text(tr("پروژه: $project"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Card(shape = RoundedCornerShape(20.dp), elevation = CardDefaults.cardElevation(defaultElevation = 5.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) { Text("مجموع قراردادها", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("${financeMoney(totalContractValue)} ریال", style = MaterialTheme.typography.titleSmall) }
+                Column(Modifier.weight(1f)) { Text("پرداخت قطعی", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("${financeMoney(totalPaid)} ریال", style = MaterialTheme.typography.titleSmall) }
+                Column(Modifier.weight(1f)) { Text("مانده محاسباتی", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("${financeMoney(remainingContractValue)} ریال", style = MaterialTheme.typography.titleSmall, color = if (remainingContractValue.signum() < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
+            }
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", project)) }, modifier = Modifier.weight(1f)) { Text("اسکن فیش و فاکتور") }
+        }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", project)) },modifier=Modifier.weight(1f)) { Text("دفتر خرید و فاکتورها") }
             TextButton(onClick = { context.startActivity(Intent(context, ContractorDirectoryActivity::class.java).putExtra("project_name", project)) },modifier=Modifier.weight(1f)) { Text("استادکاران و فیش‌ها") }
@@ -470,15 +483,15 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
         TextButton(onClick={showFinanceSafetyDetails=!showFinanceSafetyDetails},modifier=Modifier.fillMaxWidth()) {
             Text(if(showFinanceSafetyDetails) "بستن توضیحات وضعیت دسترسی" else "وضعیت ثبت و تأیید مالی")
         }
-        if(showFinanceSafetyDetails) Card { Column(Modifier.fillMaxWidth().padding(10.dp)) {
+        if(showFinanceSafetyDetails) Card(shape = RoundedCornerShape(18.dp), elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) { Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Text(tr("حالت امن: احراز هویت سازمانی به سرور متصل نیست."), style=MaterialTheme.typography.titleSmall)
             Text(tr("این نسخه فقط ثبت پیش‌نویس و مشاهده اطلاعات محلی را انجام می‌دهد. پرداخت، تأیید مالی، امضای قرارداد و حذف سوابق تا اتصال هویت معتبر، تأیید سروری و ثبت ممیزی غیرفعال است."), style=MaterialTheme.typography.bodySmall)
         } }
         ScrollableTabRow(selectedTabIndex=tab){listOf("استادکاران و پرداخت","ثبت هزینه","تأیید هزینه‌ها").forEachIndexed{i,s->Tab(selected=tab==i,onClick={tab=i},text={Text(tr(s))})}}
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
         if (voicePreview.isNotBlank()) {
-            Card {
-                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+            Card(shape = RoundedCornerShape(16.dp), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     Text("پیش‌نمایش زنده گفتار", style = MaterialTheme.typography.labelMedium)
                     Text(voicePreview, style = MaterialTheme.typography.bodyLarge)
                     Text("این متن موقت است؛ نتیجه نهایی پس از پایان گفتار در فیلد قرار می‌گیرد.", style = MaterialTheme.typography.bodySmall)
@@ -530,7 +543,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                 }
                                 Divider()
                 Text(tr("ثبت هر مرحله پرداخت"),style=MaterialTheme.typography.titleMedium)
-                filteredContracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);val contractPaid = payments.filter { it.contractorId == c.id && it.settled }.fold(BigInteger.ZERO) { sum, item -> sum.add(BigInteger.valueOf(item.amount)) }; val contractBalance = BigInteger.valueOf(c.total).subtract(contractPaid); Text(tr("قرارداد: ")+financeMoney(c.total)+" ریال | پرداخت‌شده: "+financeMoney(contractPaid)+" | "+(if(contractBalance.signum()>=0) tr("مانده: ") + financeMoney(contractBalance) + " ریال" else tr("اضافه‌پرداخت: ") + financeMoney(contractBalance.negate()) + " ریال"))
+                filteredContracts.forEach{c->Card(shape = RoundedCornerShape(18.dp), elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) { Column(Modifier.fillMaxWidth().padding(12.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);val contractPaid = payments.filter { it.contractorId == c.id && it.settled }.fold(BigInteger.ZERO) { sum, item -> sum.add(BigInteger.valueOf(item.amount)) }; val contractBalance = BigInteger.valueOf(c.total).subtract(contractPaid); Text(tr("قرارداد: ")+financeMoney(c.total)+" ریال | پرداخت‌شده: "+financeMoney(contractPaid)+" | "+(if(contractBalance.signum()>=0) tr("مانده: ") + financeMoney(contractBalance) + " ریال" else tr("اضافه‌پرداخت: ") + financeMoney(contractBalance.negate()) + " ریال"))
                     Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={selectedContract=c.id;showPaymentForm=true}){Text(if(selectedContract==c.id && showPaymentForm)tr("فرم پرداخت باز است") else tr("＋ ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
                 }}
                 }
