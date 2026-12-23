@@ -549,18 +549,9 @@ private fun SazehbanApp() {
                                     Text(tr("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵"), color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
                             Text(tr("نسخه " + BuildConfig.VERSION_NAME + " | ساخت " + BuildConfig.VERSION_CODE + " | مدیریت یکپارچه پروژه"), color = Gold, style = MaterialTheme.typography.labelSmall)
                                 }
-                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Column(horizontalAlignment = Alignment.End) {
                                     TextButton(onClick = { language = language.next(); SazehbanLanguage.save(context, language) }) { Text(language.nativeName, color = Gold, fontWeight = FontWeight.Bold) }
-                                    TextButton(
-                                        onClick = {
-                                            context.startActivity(
-                                                Intent(context, UnifiedAiStudioActivity::class.java)
-                                                    .putExtra("project_name", project)
-                                            )
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                                    ) { Text("✦ دستیار", color = Color.White, fontWeight = FontWeight.Bold) }
-                                    Text(tr("🏗️"), style = MaterialTheme.typography.titleLarge)
+                                    Text(tr("🏗️"), style = MaterialTheme.typography.displaySmall)
                                 }
                             }
                             Spacer(Modifier.height(18.dp))
