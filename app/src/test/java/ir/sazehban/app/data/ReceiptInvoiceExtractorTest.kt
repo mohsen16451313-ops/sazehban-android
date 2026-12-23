@@ -30,6 +30,50 @@ class ReceiptInvoiceExtractorTest {
         assertTrue(draft.requiresHumanReview)
     }
 
+    @Test fun extractsLabelsWhenOcrPlacesValuesOnFollowingLines() {
+        val draft = ReceiptInvoiceExtractor.extract(
+            """
+            فروشنده:
+            شرکت ساختمانی نمونه
+            شماره فاکتور:
+            ۸۸۱۲
+            تاریخ:
+            ۱۴۰۴/۰۵/۱۲
+            جمع جزء:
+            ۱۰۰۰۰۰
+            تخفیف:
+            ۱۰۰۰۰
+            مالیات:
+            ۹۰۰۰
+            مبلغ کل:
+            ۹۹۰۰۰
+            واحد پول: ریال
+            """.trimIndent()
+        )
+        assertEquals("شرکت ساختمانی نمونه", draft.vendorName.value)
+        assertEquals("۸۸۱۲", draft.invoiceNumber.value)
+        assertEquals("1404/05/12", draft.issueDateText.value)
+        assertEquals(99000L, draft.totalMinor.value)
+        assertFalse(draft.warnings.any { it.contains("برابر نیست") })
+    }
+
+    @Test fun warnsWhenInvoiceTotalsDoNotReconcile() {
+        val draft = ReceiptInvoiceExtractor.extract(
+            """
+            جمع جزء: 100000
+            تخفیف: 5000
+            مالیات: 9000
+            مبلغ کل: 120000
+            واحد پول: ریال
+            """.trimIndent()
+        )
+        assertTrue(draft.warnings.any { it.contains("برابر نیست") })
+    }
+
+    @Test fun removesBidiControlsWithoutChangingPersianDigits() {
+        assertEquals("مبلغ 1200 ریال", ReceiptInvoiceExtractor.normalizeOcrText("مبلغ \\u200f۱۲۰۰ ریال"))
+    }
+
     @Test fun neverInventsCurrencyOrMissingFields() {
         val draft = ReceiptInvoiceExtractor.extract("مبلغ کل: ۲۵۰۰۰")
         assertNull(draft.vendorName.value)
