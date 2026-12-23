@@ -196,7 +196,7 @@ private fun AiAssistantScreen(projectName: String) {
                 organizationId = "local-default-organization",
                 projectId = projectName.takeIf { it.isNotBlank() },
                 requestedBy = "local-user",
-                dataClass = if (includeProjectContext || workforcePlan.requiresHumanApproval) AiDataClass.FINANCIAL else AiDataClass.PROJECT_INTERNAL
+                dataClass = if (includeProjectContext) AiDataClass.FINANCIAL else AiDataClass.PROJECT_INTERNAL
             )
         )
         workforceExecutionText = ""
