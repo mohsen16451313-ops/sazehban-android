@@ -44,6 +44,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -78,7 +79,7 @@ jobs:
           # GitHub-hosted Linux runners may not expose KVM to the nested emulator.
           # Android Emulator 37 requires explicit opt-in to TCG when no hardware accelerator exists.
           disable-linux-hw-accel: true
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 600
           script: gradle connectedDebugAndroidTest --stacktrace
       - name: Build debug APK (test only)
         run: gradle assembleDebug --stacktrace
