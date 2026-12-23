@@ -407,6 +407,7 @@ private fun AiAssistantScreen(projectName: String) {
                             Text(
                                 when (parsedVoiceCommand.intent) {
                                     PersianVoiceCommandParser.Intent.CREATE_EXPENSE_DRAFT -> "نوع درخواست: پیش‌نویس هزینه"
+                                    PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT -> "نوع درخواست: پیش‌نویس پرداخت"
                                     PersianVoiceCommandParser.Intent.REGISTER_BANK_RECEIPT_DRAFT -> "نوع درخواست: پیش‌نویس فیش بانکی"
                                     PersianVoiceCommandParser.Intent.FIND_RECORDS -> "نوع درخواست: جست‌وجوی سوابق"
                                     PersianVoiceCommandParser.Intent.CREATE_REPORT -> "نوع درخواست: تهیه گزارش"
@@ -428,6 +429,40 @@ private fun AiAssistantScreen(projectName: String) {
                                 "این فقط پیش‌نمایش تشخیص گفتار است؛ هنوز سندی ثبت یا پرداختی انجام نشده است.",
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            if (parsedVoiceCommand.intent in setOf(
+                                    PersianVoiceCommandParser.Intent.CREATE_EXPENSE_DRAFT,
+                                    PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT
+                                )) {
+                                val isRial = parsedVoiceCommand.currency == PersianVoiceCommandParser.Currency.IRR
+                                val isComplete = parsedVoiceCommand.amount != null &&
+                                    parsedVoiceCommand.amount > 0L &&
+                                    parsedVoiceCommand.missingRequired.isEmpty()
+                                Button(
+                                    enabled = isRial && isComplete && !busy,
+                                    onClick = {
+                                        val action = if (parsedVoiceCommand.intent == PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT) "payment" else "expense"
+                                        val targetProject = parsedVoiceCommand.projectHint?.takeIf { it.isNotBlank() } ?: projectName
+                                        val launch = Intent(context, FinanceActivity::class.java)
+                                            .putExtra("project_name", targetProject)
+                                            .putExtra("assistant_action", action)
+                                            .putExtra("assistant_amount", parsedVoiceCommand.amount.toString())
+                                            .putExtra("assistant_counterparty", parsedVoiceCommand.counterpartyHint.orEmpty())
+                                            .putExtra("assistant_description", parsedVoiceCommand.descriptionHint ?: parsedVoiceCommand.normalizedText.take(100))
+                                            .putExtra("assistant_note", "فرمان دستیار صوتی: " + parsedVoiceCommand.normalizedText)
+                                        context.startActivity(launch)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (parsedVoiceCommand.intent == PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT)
+                                        "بازکردن فرم بازبینی پیش‌نویس پرداخت"
+                                    else "بازکردن فرم بازبینی پیش‌نویس هزینه")
+                                }
+                                if (!isRial && parsedVoiceCommand.currency != null) {
+                                    Text("فرم مالی فعلی فقط مبلغ ریالی می‌پذیرد؛ برای جلوگیری از تبدیل اشتباه، انتقال خودکار مبلغ تومان یا ارز دیگر غیرفعال است.",
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
                     }
                 }
