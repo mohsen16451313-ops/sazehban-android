@@ -20,13 +20,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import ir.sazehban.app.ai.core.PersianVoiceCommandParser
 import ir.sazehban.app.ai.core.AssistantClarificationPlanner
-import ir.sazehban.app.ai.core.SazehbanLocalAiEngine
+import ir.sazehban.app.ai.core.SazehbanLocalAnalysisAgentAdapter
+import ir.sazehban.app.ai.core.AiAgentRegistry
+import ir.sazehban.app.ai.core.AiAgentExecutionPolicy
+import ir.sazehban.app.ai.core.AiAgentCapability
+import ir.sazehban.app.ai.core.AiWorkflowDefinition
+import ir.sazehban.app.ai.core.AiWorkflowEngine
+import ir.sazehban.app.ai.core.AiWorkflowTaskDefinition
+import ir.sazehban.app.ai.core.AiWorkflowDispatcher
+import ir.sazehban.app.ai.core.AiWorkflowDispatchResult
 import ir.sazehban.app.data.AiResponseFeedbackEntity
 import ir.sazehban.app.data.AiChatHistoryRepository
 import ir.sazehban.app.data.AiChatHistoryScope
 import ir.sazehban.app.data.AiChatSession
 import ir.sazehban.app.data.AiChatMessage
 import ir.sazehban.app.data.SazehbanDatabase
+import ir.sazehban.app.data.AiWorkflowRepository
 import ir.sazehban.app.ai.runtime.LiteRtLocalLanguageModelRuntime
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelCatalog
@@ -34,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.UUID
 
 class AiAssistantActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,7 +56,6 @@ class AiAssistantActivity : ComponentActivity() {
 @Composable
 private fun AiAssistantScreen(projectName: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val localEngine = remember(context) { SazehbanLocalAiEngine(context.applicationContext) }
     val historyRepository = remember(context) { AiChatHistoryRepository(context.applicationContext) }
     val modelInstaller = remember(context) { SazehbanLocalModelInstaller(context.applicationContext) }
     val localLanguageModel = remember(context) { LiteRtLocalLanguageModelRuntime(context.applicationContext) }
@@ -271,11 +280,50 @@ private fun AiAssistantScreen(projectName: String) {
                 activeSessionId = sessionId
                 persistChatMessage(sessionId, "USER", normalizedText)
                 val result = withContext(Dispatchers.IO) {
-                    localEngine.execute(
-                        instruction = normalizedText,
-                        projectName = activeProjectName,
-                        includeProjectData = includeProjectContext
+                    val organizationId = AiChatHistoryScope.LOCAL_ORGANIZATION_ID
+                    val adapter = SazehbanLocalAnalysisAgentAdapter(
+                        context.applicationContext, activeProjectName, includeProjectContext
                     )
+                    val workflowId = UUID.randomUUID().toString()
+                    val definition = AiWorkflowDefinition(
+                        id = workflowId,
+                        maxParallelism = 1,
+                        tasks = listOf(AiWorkflowTaskDefinition(
+                            id = "local-domain-analysis",
+                            agentId = adapter.id,
+                            objective = normalizedText,
+                            attemptLimit = 1,
+                            requiresEvidence = false
+                        ))
+                    )
+                    val repository = AiWorkflowRepository(SazehbanDatabase.get(context.applicationContext))
+                    repository.save(organizationId, historyProjectKey, AiWorkflowEngine.create(definition))
+                    val readOnlyCapabilities = setOf(
+                        AiAgentCapability.PROJECT_READ, AiAgentCapability.DOCUMENT_READ,
+                        AiAgentCapability.FINANCE_READ, AiAgentCapability.PROCUREMENT_READ,
+                        AiAgentCapability.INVENTORY_READ, AiAgentCapability.HUMAN_RESOURCES_READ,
+                        AiAgentCapability.REPORT_READ
+                    )
+                    val dispatcher = AiWorkflowDispatcher(
+                        store = repository,
+                        registry = AiAgentRegistry(listOf(adapter)),
+                        policy = AiAgentExecutionPolicy { org, project, agentId, capabilities ->
+                            org == organizationId && project == historyProjectKey &&
+                                agentId == adapter.id && capabilities.isNotEmpty() &&
+                                capabilities.all { it in readOnlyCapabilities }
+                        },
+                        timeoutMs = 120_000L
+                    )
+                    when (val dispatched = dispatcher.dispatchNext(organizationId, historyProjectKey, workflowId)) {
+                        is AiWorkflowDispatchResult.Completed -> adapter.lastResult
+                            ?: error("نتیجه موتور محلی پس از ثبت گردش‌کار در دسترس نیست.")
+                        is AiWorkflowDispatchResult.RetryScheduled -> error("اجرای موتور محلی نیازمند تلاش مجدد است.")
+                        is AiWorkflowDispatchResult.Failed -> error(dispatched.reason)
+                        AiWorkflowDispatchResult.WorkflowMissing -> error("گردش‌کار در حافظه پایدار پیدا نشد.")
+                        AiWorkflowDispatchResult.NoReadyTask -> error("وظیفه آماده‌ای برای اجرا وجود ندارد.")
+                        is AiWorkflowDispatchResult.AgentUnavailable -> error("عامل محلی ثبت نشده است: " + dispatched.agentId)
+                        is AiWorkflowDispatchResult.PermissionDenied -> error("مجوز اجرای عامل محلی تأیید نشد.")
+                    }
                 }
                 workforceExecutionText = result.specialistReports
                 val model = installedModel
