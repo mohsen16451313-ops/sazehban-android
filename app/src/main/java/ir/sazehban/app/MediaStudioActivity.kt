@@ -134,6 +134,7 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
     var newPropName by remember(projectId) { mutableStateOf("") }
     var newPropDescription by remember(projectId) { mutableStateOf("") }
     var plannedScenes by remember { mutableStateOf<List<CreativePlannedScene>>(emptyList()) }
+    var sceneContinuity by remember(projectId) { mutableStateOf<List<CreativeSceneContinuity>>(emptyList()) }
     var plannerWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
     var secondsPerImage by remember { mutableIntStateOf(5) }
     var loopAudio by remember { mutableStateOf(false) }
@@ -157,6 +158,7 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                 bibleCharacters = draft.storyBible?.characters.orEmpty()
                 bibleLocations = draft.storyBible?.locations.orEmpty()
                 bibleProps = draft.storyBible?.props.orEmpty()
+                sceneContinuity = draft.sceneContinuity
                 storyBibleTitle = draft.storyBible?.title ?: projectName.ifBlank { "دفتر داستان سازه‌بان" }
                 storyBibleRulesText = draft.storyBible?.worldRules?.joinToString("\n").orEmpty()
                 val restoredImages = draft.imageUris.map(Uri::parse)
@@ -205,7 +207,7 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
     LaunchedEffect(
         projectId, draftLoaded, scenario, narration, images, audioUri,
         secondsPerImage, loopAudio, storyBible, storyBibleTitle, storyBibleRulesText,
-        bibleCharacters, bibleLocations, bibleProps
+        bibleCharacters, bibleLocations, bibleProps, sceneContinuity
     ) {
         if (!draftLoaded) return@LaunchedEffect
         delay(650)
@@ -232,7 +234,8 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                         characters = bibleCharacters,
                         locations = bibleLocations,
                         props = bibleProps
-                    )
+                    ),
+                    sceneContinuity = sceneContinuity
                 )
             )
             draftStatus = "وضعیت پیش‌نویس: ذخیره شد"
@@ -485,8 +488,12 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
             )
         }.onSuccess { plan ->
             plannedScenes = plan.scenes
+            val validSceneIds = plan.scenes.map { "scene-${it.index}" }.toSet()
+            sceneContinuity = sceneContinuity.filter { it.sceneId in validSceneIds } +
+                plan.scenes.filter { scene -> sceneContinuity.none { it.sceneId == "scene-${scene.index}" } }
+                    .map { scene -> CreativeSceneContinuity("scene-${scene.index}", emptyList(), null, emptyList()) }
             plannerWarnings = plan.warnings
-            status = "${plan.scenes.size} صحنه از سناریو استخراج شد؛ این خروجی برنامه کارگردانی است و هنوز تصویر مولد تولید نمی‌کند."
+            status = "${plan.scenes.size} صحنه استخراج شد؛ پیوستگی هر صحنه را در دفتر داستان تنظیم کنید."
         }.onFailure {
             status = "ساخت برنامه صحنه ناموفق بود: ${it.message ?: "ورودی نامعتبر"}"
         }
@@ -548,12 +555,97 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                 if (plannedScenes.isNotEmpty()) {
                     Text("${plannedScenes.size} صحنه برنامه‌ریزی‌شده", style = MaterialTheme.typography.titleSmall)
                     plannedScenes.forEach { scene ->
-                        ListItem(
-                            headlineContent = { Text("${scene.index}. ${scene.heading}") },
-                            supportingContent = {
-                                Text("${scene.durationMs / 1000}s · ${scene.visualDirection}\n${scene.narration.take(220)}")
+                        val sceneId = "scene-${scene.index}"
+                        val sceneData = sceneContinuity.firstOrNull { it.sceneId == sceneId }
+                            ?: CreativeSceneContinuity(sceneId, emptyList(), null, emptyList())
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("${scene.index}. ${scene.heading}", style = MaterialTheme.typography.titleSmall)
+                                Text("${scene.durationMs / 1000}s · ${scene.visualDirection}", style = MaterialTheme.typography.bodySmall)
+                                Text(scene.narration.take(220), style = MaterialTheme.typography.bodySmall)
+                                if (bibleCharacters.isNotEmpty()) {
+                                    Text("شخصیت‌های حاضر", style = MaterialTheme.typography.labelLarge)
+                                    bibleCharacters.forEach { character ->
+                                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Checkbox(
+                                                checked = character.id in sceneData.characterIds,
+                                                onCheckedChange = { checked ->
+                                                    val ids = if (checked) sceneData.characterIds + character.id
+                                                        else sceneData.characterIds - character.id
+                                                    val updated = sceneData.copy(characterIds = ids.distinct())
+                                                    sceneContinuity = sceneContinuity.filterNot { it.sceneId == sceneId } + updated
+                                                }
+                                            )
+                                            Text(character.displayName)
+                                        }
+                                        if (character.id in sceneData.characterIds && !character.defaultWardrobe.isNullOrBlank()) {
+                                            OutlinedTextField(
+                                                value = sceneData.wardrobeByCharacterId[character.id] ?: character.defaultWardrobe.orEmpty(),
+                                                onValueChange = { wardrobe ->
+                                                    val map = sceneData.wardrobeByCharacterId.toMutableMap()
+                                                    if (wardrobe.isBlank()) map.remove(character.id) else map[character.id] = wardrobe
+                                                    val updated = sceneData.copy(wardrobeByCharacterId = map)
+                                                    sceneContinuity = sceneContinuity.filterNot { it.sceneId == sceneId } + updated
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                label = { Text("لباس این صحنه · ${character.displayName}") },
+                                                singleLine = true
+                                            )
+                                        }
+                                    }
+                                }
+                                if (bibleLocations.isNotEmpty()) {
+                                    var locationMenuExpanded by remember(sceneId) { mutableStateOf(false) }
+                                    Text("مکان صحنه", style = MaterialTheme.typography.labelLarge)
+                                    Box {
+                                        TextButton(onClick = { locationMenuExpanded = true }) {
+                                            Text(bibleLocations.firstOrNull { it.id == sceneData.locationId }?.displayName ?: "انتخاب مکان")
+                                        }
+                                        DropdownMenu(expanded = locationMenuExpanded, onDismissRequest = { locationMenuExpanded = false }) {
+                                            DropdownMenuItem(text = { Text("بدون مکان مشخص") }, onClick = {
+                                                val updated = sceneData.copy(locationId = null)
+                                                sceneContinuity = sceneContinuity.filterNot { it.sceneId == sceneId } + updated
+                                                locationMenuExpanded = false
+                                            })
+                                            bibleLocations.forEach { location ->
+                                                DropdownMenuItem(text = { Text(location.displayName) }, onClick = {
+                                                    val updated = sceneData.copy(locationId = location.id)
+                                                    sceneContinuity = sceneContinuity.filterNot { it.sceneId == sceneId } + updated
+                                                    locationMenuExpanded = false
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                                if (bibleProps.isNotEmpty()) {
+                                    Text("اشیای کلیدی حاضر", style = MaterialTheme.typography.labelLarge)
+                                    bibleProps.forEach { prop ->
+                                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Checkbox(
+                                                checked = prop.id in sceneData.propIds,
+                                                onCheckedChange = { checked ->
+                                                    val ids = if (checked) sceneData.propIds + prop.id else sceneData.propIds - prop.id
+                                                    val updated = sceneData.copy(propIds = ids.distinct())
+                                                    sceneContinuity = sceneContinuity.filterNot { it.sceneId == sceneId } + updated
+                                                }
+                                            )
+                                            Text(prop.displayName)
+                                        }
+                                    }
+                                }
+                                val issues = storyBible?.let { CreativeContinuityEngine.validateScene(it, sceneData) }.orEmpty()
+                                issues.forEach { issue ->
+                                    Text(
+                                        "${if (issue.severity == CreativeContinuitySeverity.BLOCKING) "خطا" else "هشدار"}: ${issue.message}",
+                                        color = if (issue.severity == CreativeContinuitySeverity.BLOCKING)
+                                            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                if (issues.isEmpty()) Text("ارجاعات این صحنه با دفتر داستان سازگار است.", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary)
                             }
-                        )
+                        }
                     }
                     plannerWarnings.forEach { warning ->
                         Text("نکته: $warning", style = MaterialTheme.typography.bodySmall,
@@ -639,7 +731,15 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                                 )
                                 Text("قفل لباس برای پیوستگی")
                             }
-                            TextButton(onClick = { bibleCharacters = bibleCharacters.filterNot { it.id == item.id } }) { Text("حذف شخصیت") }
+                            TextButton(onClick = {
+                                bibleCharacters = bibleCharacters.filterNot { it.id == item.id }
+                                sceneContinuity = sceneContinuity.map { scene ->
+                                    scene.copy(
+                                        characterIds = scene.characterIds - item.id,
+                                        wardrobeByCharacterId = scene.wardrobeByCharacterId - item.id
+                                    )
+                                }
+                            }) { Text("حذف شخصیت") }
                         }
                     }
                 }
@@ -666,7 +766,12 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                             OutlinedTextField(value = item.canonicalDescription, onValueChange = { value ->
                                 bibleLocations = bibleLocations.toMutableList().also { it[index] = item.copy(canonicalDescription = value) }
                             }, modifier = Modifier.fillMaxWidth(), label = { Text("توصیف مکان") }, minLines = 2)
-                            TextButton(onClick = { bibleLocations = bibleLocations.filterNot { it.id == item.id } }) { Text("حذف مکان") }
+                            TextButton(onClick = {
+                                bibleLocations = bibleLocations.filterNot { it.id == item.id }
+                                sceneContinuity = sceneContinuity.map { scene ->
+                                    if (scene.locationId == item.id) scene.copy(locationId = null) else scene
+                                }
+                            }) { Text("حذف مکان") }
                         }
                     }
                 }
@@ -693,7 +798,12 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                             OutlinedTextField(value = item.canonicalDescription, onValueChange = { value ->
                                 bibleProps = bibleProps.toMutableList().also { it[index] = item.copy(canonicalDescription = value) }
                             }, modifier = Modifier.fillMaxWidth(), label = { Text("توصیف شیء") }, minLines = 2)
-                            TextButton(onClick = { bibleProps = bibleProps.filterNot { it.id == item.id } }) { Text("حذف شیء") }
+                            TextButton(onClick = {
+                                bibleProps = bibleProps.filterNot { it.id == item.id }
+                                sceneContinuity = sceneContinuity.map { scene ->
+                                    scene.copy(propIds = scene.propIds - item.id)
+                                }
+                            }) { Text("حذف شیء") }
                         }
                     }
                 }
