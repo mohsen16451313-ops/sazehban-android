@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
@@ -166,6 +167,14 @@ private fun printContractorFinancialReport(
         append("</style></head><body>")
         append("<h1>گزارش مالی استادکار / همکار</h1>")
         append("<p>پروژه: ${htmlEscape(project)} | نام: ${htmlEscape(contractor.name)} | تخصص: ${htmlEscape(contractor.trade)}</p>")
+        val totalContracts = contracts.filter { it.currency == "IRR" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.totalAmount) }
+        val confirmedPayments = payments.filter { it.currency == "IRR" && it.approvalState in setOf("APPROVED", "PAID") }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amount) }
+        val legacyUnverified = payments.filter { it.currency == "IRR" && it.approvalState == "LEGACY_LOCAL_UNVERIFIED" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amount) }
+        val draftReceiptTotal = receipts.filter { it.reviewState == "DRAFT_REVIEW" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amountRial) }
+        val remaining = totalContracts - confirmedPayments
+        append("<h2>خلاصه گردش حساب (ریال)</h2><table><tr><th>مجموع قراردادها</th><th>پرداخت تأییدشده</th><th>مانده بر اساس پرداخت تأییدشده</th><th>پرداخت قدیمی تأییدنشده</th><th>فیش‌های پیش‌نویس (جدا از پرداخت)</th></tr>")
+        append("<tr><td>" + totalContracts + "</td><td>" + confirmedPayments + "</td><td>" + remaining + "</td><td>" + legacyUnverified + "</td><td>" + draftReceiptTotal + "</td></tr></table>")
+        append("<p class=muted>فیش‌های پیش‌نویس و سوابق قدیمی تأییدنشده در مانده قطعی کسر نشده‌اند.</p>")
         append("<h2>قراردادها</h2><table><tr><th>عنوان</th><th>مبلغ ریال</th><th>وضعیت</th></tr>")
         contracts.forEach { append("<tr><td>${htmlEscape(it.title)}</td><td>${directoryMoneyText(it.totalAmount)}</td><td>${htmlEscape(it.status)}</td></tr>") }
         append("</table><h2>پرداخت‌ها و درخواست‌ها</h2><table><tr><th>مبلغ</th><th>تاریخ ثبت</th><th>روش</th><th>وضعیت</th><th>جزئیات</th></tr>")
