@@ -135,6 +135,12 @@ private fun AiAssistantScreen(projectName: String) {
             status = "انتخاب پروژه لازم است."
             return
         }
+        if (!parsedRequest.projectHint.isNullOrBlank() && activeProjectName.isNotBlank() &&
+            !parsedRequest.projectHint.equals(activeProjectName, ignoreCase = true)) {
+            answer = "درخواست برای پروژه «${parsedRequest.projectHint}» است اما پروژه فعال «$activeProjectName» است. به صفحه اصلی برگردید، پروژه درست را فعال کنید و درخواست را دوباره بفرستید. هیچ اطلاعاتی ثبت نشده است."
+            status = "تطبیق پروژه لازم است؛ از ثبت در پرونده اشتباه جلوگیری شد."
+            return
+        }
         busy = true
         status = "موتور داخلی در حال تحلیل درخواست و بررسی داده‌های محلی است…"
         answer = ""
