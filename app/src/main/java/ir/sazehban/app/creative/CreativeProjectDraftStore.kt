@@ -150,8 +150,11 @@ class CreativeProjectDraftStore(
             require(it.projectId == projectId) { "شناسه پروژه ذخیره‌شده با درخواست مطابقت ندارد." }
             it.validate(File(context.filesDir, "media_exports"))
         }
-        runCatching { persistRoom(legacyDraft, legacyEncoded) }.onSuccess {
+        try {
+            persistRoom(legacyDraft, legacyEncoded)
             context.creativeDraftDataStore.edit { it.remove(key) }
+        } catch (_: Exception) {
+            // Keep the legacy record intact; a later load can retry the migration.
         }
         return legacyDraft
     }
