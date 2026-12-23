@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ir.sazehban.app.data.ReceiptInvoiceExtractor
+import ir.sazehban.app.data.ScannedDocumentDraftEntity
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import com.googlecode.tesseract.android.TessBaseAPI
@@ -241,6 +242,43 @@ private suspend fun recognizeDocumentText(
     } finally { recognizer.close() }
 }
 
+
+
+private fun accountingProjectKeyForDocuments(project: String): String =
+    MessageDigest.getInstance("SHA-256")
+        .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+        .take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+private fun scanExtractionPayload(rawText: String, documentType: String): String {
+    val draft = ReceiptInvoiceExtractor.extract(rawText)
+    fun field(value: Any?, confidence: Float, source: String?): JSONObject =
+        JSONObject().put("value", value ?: JSONObject.NULL)
+            .put("confidence", confidence)
+            .put("sourceText", source ?: JSONObject.NULL)
+    val lineArray = JSONArray()
+    draft.lines.forEach { line ->
+        lineArray.put(JSONObject()
+            .put("description", field(line.description.value, line.description.confidence, line.description.sourceText))
+            .put("quantity", field(line.quantity.value, line.quantity.confidence, line.quantity.sourceText))
+            .put("unitPriceMinor", field(line.unitPriceMinor.value, line.unitPriceMinor.confidence, line.unitPriceMinor.sourceText))
+            .put("lineTotalMinor", field(line.lineTotalMinor.value, line.lineTotalMinor.confidence, line.lineTotalMinor.sourceText)))
+    }
+    return JSONObject()
+        .put("documentType", documentType)
+        .put("vendorName", field(draft.vendorName.value, draft.vendorName.confidence, draft.vendorName.sourceText))
+        .put("invoiceNumber", field(draft.invoiceNumber.value, draft.invoiceNumber.confidence, draft.invoiceNumber.sourceText))
+        .put("issueDateText", field(draft.issueDateText.value, draft.issueDateText.confidence, draft.issueDateText.sourceText))
+        .put("subtotalMinor", field(draft.subtotalMinor.value, draft.subtotalMinor.confidence, draft.subtotalMinor.sourceText))
+        .put("discountMinor", field(draft.discountMinor.value, draft.discountMinor.confidence, draft.discountMinor.sourceText))
+        .put("taxMinor", field(draft.taxMinor.value, draft.taxMinor.confidence, draft.taxMinor.sourceText))
+        .put("totalMinor", field(draft.totalMinor.value, draft.totalMinor.confidence, draft.totalMinor.sourceText))
+        .put("currency", field(draft.currency.value, draft.currency.confidence, draft.currency.sourceText))
+        .put("lines", lineArray)
+        .put("warnings", JSONArray(draft.warnings))
+        .put("requiresHumanReview", true)
+        .toString()
+}
+
 private fun documentStoreKey(project: String): String {
     val encoded = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8),
         android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
@@ -362,7 +400,30 @@ private fun ProjectDocumentsScreen(project: String) {
                             extractedText = raw
                         )
                         saveProjectDocuments(context, project, documents)
-                        notice = "سند «" + displayName + "» ذخیره و همه صفحات آن خوانده شد؛ نتیجه برای بازبینی آماده است."
+                        val documentType = detected ?: "UNKNOWN"
+                        val accountingDraft = ScannedDocumentDraftEntity(
+                            id = document.id,
+                            organizationId = "local-default-organization",
+                            projectId = accountingProjectKeyForDocuments(project),
+                            documentId = document.id,
+                            documentName = displayName,
+                            documentType = documentType,
+                            fileSha256 = sha256(file),
+                            mimeType = mime,
+                            attachmentPath = relative,
+                            ocrText = raw,
+                            extractionJson = scanExtractionPayload(raw, documentType),
+                            status = "REVIEW_REQUIRED",
+                            createdAt = document.addedAt,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        val draftDao = SazehbanDatabase.get(context).scannedDocumentDrafts()
+                        val inserted = draftDao.insert(accountingDraft)
+                        notice = if (inserted == -1L) {
+                            "این فایل قبلاً برای همین پروژه ثبت شده است؛ از ثبت تکراری جلوگیری شد."
+                        } else {
+                            "سند «" + displayName + "» ذخیره شد؛ همه صفحات خوانده و پیش‌نویس بازبینی در دفتر اسناد مالی ثبت شد."
+                        }
                     } else if (result.isFailure) {
                         notice = "سند ذخیره شد، اما خواندن خودکار کامل نشد. فایل اصلی محفوظ است؛ " + result.exceptionOrNull()?.message.orEmpty()
                     } else {
