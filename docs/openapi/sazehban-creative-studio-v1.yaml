@@ -289,7 +289,7 @@ components:
     CreateJobRequest:
       type: object
       additionalProperties: false
-      required: [schemaVersion, projectId, workflow, qualityTier, privacyMode, inputs]
+      required: [schemaVersion, projectId, workflow, qualityTier, privacyMode, locale, inputs, userApprovedServerProcessing]
       properties:
         schemaVersion: { type: integer, const: 1 }
         projectId: { type: string, minLength: 1, maxLength: 128 }
@@ -301,15 +301,18 @@ components:
         locale: { type: string, example: fa-IR }
         target:
           type: object
+          additionalProperties: false
+          required: [width, height, fps, durationSeconds, aspectRatio]
           properties:
-            width: { type: integer, minimum: 320, maximum: 7680 }
-            height: { type: integer, minimum: 320, maximum: 4320 }
+            width: { type: integer, minimum: 320, maximum: 7680, multipleOf: 2 }
+            height: { type: integer, minimum: 320, maximum: 4320, multipleOf: 2 }
             fps: { type: integer, minimum: 1, maximum: 60 }
             durationSeconds: { type: number, exclusiveMinimum: 0, maximum: 3600 }
-            aspectRatio: { type: string, example: "16:9" }
+            aspectRatio: { type: string, pattern: "^[0-9]{1,2}:[0-9]{1,2}$", example: "16:9" }
         inputs:
           description: May be empty for text-only workflows; workflow-specific validation determines required assets.
           type: array
+          maxItems: 100
           items: { $ref: "#/components/schemas/AssetRef" }
         prompt:
           type: string
@@ -317,7 +320,8 @@ components:
         storyBibleVersion: { type: string }
         continuityAssetIds:
           type: array
-          items: { type: string }
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 128 }
         callbackPreference:
           type: string
           enum: [SSE_OR_POLL, POLL_ONLY]
@@ -327,6 +331,19 @@ components:
         clientMetadata:
           type: object
           additionalProperties: true
+      allOf:
+        - if:
+            properties: { workflow: { const: TEXT_TO_VIDEO } }
+          then: { required: [target] }
+        - if:
+            properties: { workflow: { const: IMAGE_TO_VIDEO } }
+          then: { required: [target] }
+        - if:
+            properties: { workflow: { const: CHARACTER_ANIMATION } }
+          then: { required: [target] }
+        - if:
+            properties: { workflow: { const: FINAL_RENDER } }
+          then: { required: [target] }
     CreativeJob:
       type: object
       required: [jobId, projectId, status, createdAt, updatedAt, progress, eventsCursor]
