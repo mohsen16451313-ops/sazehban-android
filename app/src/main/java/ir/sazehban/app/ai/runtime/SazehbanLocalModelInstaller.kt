@@ -12,28 +12,26 @@ import java.security.MessageDigest
 import java.util.Locale
 
 data class InstalledLocalAiModel(
+    val descriptor: SazehbanLocalModelDescriptor,
     val file: File,
     val sha256: String,
     val sizeBytes: Long
 )
 
-/**
- * Imports a user-selected, explicitly licensed model into app-private storage.
- * It never downloads a model or sends project data to a remote inference service.
- */
+/** Imports a user-selected model into private storage; no cloud inference is used. */
 class SazehbanLocalModelInstaller(context: Context) {
     private val appContext = context.applicationContext
     private val modelDirectory = File(appContext.filesDir, "local-ai-models")
-    private val modelFile = File(modelDirectory, SazehbanLocalModelCatalog.FILE_NAME)
     private val preferences = appContext.getSharedPreferences("sazehban_local_ai_model", Context.MODE_PRIVATE)
 
     fun installedModel(): InstalledLocalAiModel? {
-        if (!modelFile.isFile) return null
-        val size = modelFile.length()
-        if (size !in SazehbanLocalModelCatalog.MIN_FILE_BYTES..SazehbanLocalModelCatalog.MAX_FILE_BYTES) return null
+        val id = preferences.getString("model_id", null) ?: return null
+        val descriptor = SazehbanLocalModelCatalog.findById(id) ?: return null
+        val file = File(modelDirectory, descriptor.fileName)
+        if (!file.isFile || file.length() !in descriptor.minFileBytes..descriptor.maxFileBytes) return null
         val digest = preferences.getString("sha256", null).orEmpty()
         if (digest.length != 64) return null
-        return InstalledLocalAiModel(modelFile, digest, size)
+        return InstalledLocalAiModel(descriptor, file, digest, file.length())
     }
 
     suspend fun importModel(uri: Uri): InstalledLocalAiModel = withContext(Dispatchers.IO) {
@@ -42,17 +40,19 @@ class SazehbanLocalModelInstaller(context: Context) {
         )?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
         }.orEmpty()
-        require(displayName == SazehbanLocalModelCatalog.FILE_NAME) {
-            "فایل انتخاب‌شده مدل رسمی پشتیبانی‌شده نیست. نام مورد انتظار: ${SazehbanLocalModelCatalog.FILE_NAME}"
-        }
+        val descriptor = SazehbanLocalModelCatalog.models.firstOrNull { it.fileName == displayName }
+            ?: throw IllegalArgumentException("این فایل در فهرست مدل‌های رسمی پشتیبانی‌شده نیست.")
 
         val availableBytes = StatFs(appContext.filesDir.absolutePath).availableBytes
-        require(availableBytes >= 600_000_000L) {
-            "فضای خالی کافی نیست؛ دست‌کم ۶۰۰ مگابایت فضای آزاد لازم است."
+        require(availableBytes >= descriptor.minFileBytes + 100_000_000L) {
+            "فضای خالی کافی برای واردکردن این مدل وجود ندارد."
         }
         modelDirectory.mkdirs()
-        val temporary = File(modelDirectory, SazehbanLocalModelCatalog.FILE_NAME + ".importing")
-        if (temporary.exists()) temporary.delete()
+        val destination = File(modelDirectory, descriptor.fileName)
+        val temporary = File(modelDirectory, descriptor.fileName + ".importing")
+        val backup = File(modelDirectory, descriptor.fileName + ".previous")
+        temporary.delete()
+        backup.delete()
 
         val digest = MessageDigest.getInstance("SHA-256")
         var copied = 0L
@@ -65,38 +65,46 @@ class SazehbanLocalModelInstaller(context: Context) {
                         val count = input.read(buffer)
                         if (count < 0) break
                         copied += count
-                        require(copied <= SazehbanLocalModelCatalog.MAX_FILE_BYTES) {
-                            "حجم فایل از اندازه مدل پشتیبانی‌شده بیشتر است."
-                        }
+                        require(copied <= descriptor.maxFileBytes) { "حجم فایل از اندازه مدل انتخاب‌شده بیشتر است." }
                         digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
                     }
                     output.fd.sync()
                 }
             }
-            require(copied in SazehbanLocalModelCatalog.MIN_FILE_BYTES..SazehbanLocalModelCatalog.MAX_FILE_BYTES) {
-                "حجم فایل با مدل Qwen3 0.6B سازگار نیست؛ فایل ناقص یا اشتباه است."
+            require(copied in descriptor.minFileBytes..descriptor.maxFileBytes) {
+                "حجم فایل با مدل انتخاب‌شده سازگار نیست؛ احتمالاً فایل ناقص است."
             }
 
             val hash = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
-            if (modelFile.exists()) require(modelFile.delete()) { "جایگزینی مدل قبلی ممکن نشد." }
-            require(temporary.renameTo(modelFile)) { "انتقال امن مدل به حافظه داخلی برنامه ناموفق بود." }
+            if (destination.exists()) require(destination.renameTo(backup)) {
+                "نگهداری نسخه قبلی مدل برای جایگزینی امن ناموفق بود."
+            }
+            if (!temporary.renameTo(destination)) {
+                if (backup.exists()) backup.renameTo(destination)
+                throw IllegalStateException("انتقال مدل به حافظه خصوصی برنامه ناموفق بود.")
+            }
+            backup.delete()
             preferences.edit()
-                .putString("model_id", SazehbanLocalModelCatalog.MODEL_ID)
+                .putString("model_id", descriptor.id)
                 .putString("sha256", hash)
                 .putLong("size_bytes", copied)
                 .putLong("installed_at", System.currentTimeMillis())
                 .apply()
-            InstalledLocalAiModel(modelFile, hash, copied)
+            InstalledLocalAiModel(descriptor, destination, hash, copied)
         } catch (error: Exception) {
             temporary.delete()
+            if (!destination.exists() && backup.exists()) backup.renameTo(destination)
             throw error
         }
     }
 
-    fun statusText(): String = if (installedModel() != null) {
-        "مدل زبانی محلی نصب است؛ پردازش مولد روی همین دستگاه انجام می‌شود."
-    } else {
-        "مدل زبانی مولد هنوز نصب نشده است؛ موتور قواعدی و تحلیل محلی همچنان فعال است."
+    fun statusText(): String {
+        val model = installedModel()
+        return if (model != null) {
+            "${model.descriptor.displayName} نصب است؛ پردازش مولد روی همین دستگاه انجام می‌شود."
+        } else {
+            "مدل زبانی مولد نصب نشده است؛ موتور قواعدی و تحلیل محلی همچنان فعال است."
+        }
     }
 }

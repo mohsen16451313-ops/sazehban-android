@@ -10,38 +10,68 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
+import com.google.ai.edge.litertlm.Tool
+import com.google.ai.edge.litertlm.ToolParam
+import com.google.ai.edge.litertlm.ToolSet
+import com.google.ai.edge.litertlm.tool
 import ir.sazehban.app.data.AiChatMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
+import java.util.Locale
+
+/** Only exposes bounded, read-only evidence to the local model. */
+class SazehbanReadOnlyToolSet(
+    private val projectEvidence: String,
+    private val specialistReports: String
+) : ToolSet {
+    @Tool(description = "Search the already-loaded, read-only project evidence. Never changes records.")
+    fun searchProjectEvidence(
+        @ToolParam(description = "A short Persian or English search phrase") query: String
+    ): Map<String, Any> {
+        val terms = query.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 }.toSet()
+        val matches = projectEvidence.lineSequence()
+            .filter { line -> terms.isEmpty() || terms.any { line.lowercase(Locale.ROOT).contains(it) } }
+            .take(12)
+            .toList()
+        return mapOf("readOnly" to true, "matches" to matches, "count" to matches.size)
+    }
+
+    @Tool(description = "Return the specialist analysis already prepared by Sazehban. Read-only.")
+    fun getSpecialistReports(): String = specialistReports.take(12_000)
+}
 
 /**
- * Provider-independent local inference boundary. LiteRT-LM is one replaceable
- * implementation; the app's business rules and data access stay outside it.
+ * Provider-independent inference boundary. LiteRT-LM is a replaceable local
+ * runtime; project data access and permission checks remain outside this class.
  */
 class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
     private val appContext = context.applicationContext
     private val mutex = Mutex()
     private var engine: Engine? = null
     private var loadedModelPath: String? = null
+    private val verifiedHashes = mutableSetOf<String>()
 
     suspend fun generate(
-        modelFile: File,
+        model: InstalledLocalAiModel,
         systemInstruction: String,
         prompt: String,
-        history: List<AiChatMessage>
+        history: List<AiChatMessage>,
+        projectEvidence: String,
+        specialistReports: String
     ): String = withContext(Dispatchers.IO) {
-        require(modelFile.isFile && modelFile.length() in
-            SazehbanLocalModelCatalog.MIN_FILE_BYTES..SazehbanLocalModelCatalog.MAX_FILE_BYTES) {
+        require(model.file.isFile && model.file.length() == model.sizeBytes) {
             "فایل مدل محلی معتبر یا کامل نیست."
         }
         require(prompt.isNotBlank()) { "درخواست مدل خالی است." }
-        checkDeviceMemory()
 
         mutex.withLock {
-            val path = modelFile.absolutePath
+            verifyModelHash(model)
+            checkDeviceMemory(model.descriptor)
+            val path = model.file.absolutePath
             if (engine == null || loadedModelPath != path) {
                 engine?.close()
                 engine = null
@@ -78,6 +108,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
             val configuration = ConversationConfig(
                 systemInstruction = Contents.of(systemInstruction),
                 initialMessages = previousMessages,
+                tools = listOf(tool(SazehbanReadOnlyToolSet(projectEvidence, specialistReports))),
                 samplerConfig = SamplerConfig(topK = 40, topP = 0.9, temperature = 0.25),
                 thinkingConfig = ThinkingConfig(enableThinking = false, thinkingTokenBudget = 0),
                 maxOutputToken = 1024
@@ -91,15 +122,34 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
         }
     }
 
-    private fun checkDeviceMemory() {
+    private fun verifyModelHash(model: InstalledLocalAiModel) {
+        val cacheKey = model.file.absolutePath + ":" + model.sha256
+        if (cacheKey in verifiedHashes) return
+        val digest = MessageDigest.getInstance("SHA-256")
+        model.file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
+        require(actual.equals(model.sha256, ignoreCase = true)) {
+            "صحت فایل مدل تأیید نشد؛ فایل را دوباره از منبع رسمی وارد کنید."
+        }
+        verifiedHashes += cacheKey
+    }
+
+    private fun checkDeviceMemory(descriptor: SazehbanLocalModelDescriptor) {
         val manager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memory = ActivityManager.MemoryInfo()
         manager.getMemoryInfo(memory)
-        require(memory.totalMem >= SazehbanLocalModelCatalog.MIN_RECOMMENDED_RAM_BYTES) {
-            "این مدل برای گوشی‌های دارای حداقل ۴ گیگابایت RAM طراحی شده است؛ موتور محلی سبک سازه‌بان در دسترس می‌ماند."
+        require(memory.totalMem >= descriptor.minRecommendedRamBytes) {
+            "این مدل برای گوشی دارای RAM کمتر از حد توصیه‌شده مناسب نیست؛ مدل کوچک‌تر را انتخاب کنید."
         }
-        require(!memory.lowMemory && memory.availMem >= SazehbanLocalModelCatalog.MIN_AVAILABLE_RAM_BYTES) {
-            "حافظه آزاد گوشی برای اجرای امن مدل کافی نیست؛ برنامه‌های غیرضروری را ببندید و دوباره تلاش کنید."
+        require(!memory.lowMemory && memory.availMem >= descriptor.minAvailableRamBytes) {
+            "حافظه آزاد گوشی برای اجرای امن این مدل کافی نیست؛ مدل کوچک‌تر را انتخاب کنید یا بعداً دوباره تلاش کنید."
         }
     }
 
@@ -107,5 +157,6 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
         runCatching { engine?.close() }
         engine = null
         loadedModelPath = null
+        verifiedHashes.clear()
     }
 }

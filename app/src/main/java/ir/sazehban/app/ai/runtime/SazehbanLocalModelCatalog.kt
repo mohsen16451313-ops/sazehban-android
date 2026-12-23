@@ -1,21 +1,50 @@
 package ir.sazehban.app.ai.runtime
 
-/**
- * Curated on-device model catalog. The first supported model is intentionally
- * small enough for phones, Apache-2.0 licensed, and published in LiteRT-LM format.
- */
-object SazehbanLocalModelCatalog {
-    const val MODEL_ID = "qwen3-0.6b-int4"
-    const val DISPLAY_NAME = "Qwen3 0.6B · INT4"
-    const val FILE_NAME = "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"
-    const val MODEL_CARD_URL = "https://huggingface.co/litert-community/Qwen3-0.6B"
-    const val LICENSE = "Apache-2.0"
-    const val ESTIMATED_SIZE_LABEL = "حدود ۳۲۸ مگابایت"
-    const val MIN_FILE_BYTES = 250_000_000L
-    const val MAX_FILE_BYTES = 400_000_000L
-    const val MIN_RECOMMENDED_RAM_BYTES = 4L * 1024L * 1024L * 1024L
-    const val MIN_AVAILABLE_RAM_BYTES = 1_200L * 1024L * 1024L
+data class SazehbanLocalModelDescriptor(
+    val id: String,
+    val displayName: String,
+    val fileName: String,
+    val modelCardUrl: String,
+    val license: String,
+    val estimatedSizeLabel: String,
+    val minFileBytes: Long,
+    val maxFileBytes: Long,
+    val minRecommendedRamBytes: Long,
+    val minAvailableRamBytes: Long
+)
 
-    fun isCandidate(fileName: String, sizeBytes: Long): Boolean =
-        fileName == FILE_NAME && sizeBytes in MIN_FILE_BYTES..MAX_FILE_BYTES
+/** Curated, open-license model catalog; model weights are never bundled in the APK. */
+object SazehbanLocalModelCatalog {
+    private const val GIB = 1024L * 1024L * 1024L
+    val models = listOf(
+        SazehbanLocalModelDescriptor(
+            id = "qwen3-0.6b-int4",
+            displayName = "Qwen3 0.6B · INT4",
+            fileName = "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+            modelCardUrl = "https://huggingface.co/litert-community/Qwen3-0.6B",
+            license = "Apache-2.0",
+            estimatedSizeLabel = "حدود ۳۲۸ مگابایت",
+            minFileBytes = 250_000_000L,
+            maxFileBytes = 400_000_000L,
+            minRecommendedRamBytes = 4L * GIB,
+            minAvailableRamBytes = 1_200L * 1024L * 1024L
+        ),
+        SazehbanLocalModelDescriptor(
+            id = "qwen3-1.7b-int4",
+            displayName = "Qwen3 1.7B · INT4",
+            fileName = "Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm",
+            modelCardUrl = "https://huggingface.co/litert-community/Qwen3-1.7B",
+            license = "Apache-2.0",
+            estimatedSizeLabel = "حدود ۹۳۲ مگابایت",
+            minFileBytes = 850_000_000L,
+            maxFileBytes = 1_050_000_000L,
+            minRecommendedRamBytes = 8L * GIB,
+            minAvailableRamBytes = 3_500L * 1024L * 1024L
+        )
+    )
+
+    fun findById(id: String): SazehbanLocalModelDescriptor? = models.firstOrNull { it.id == id }
+
+    fun findCandidate(fileName: String, sizeBytes: Long): SazehbanLocalModelDescriptor? =
+        models.firstOrNull { it.fileName == fileName && sizeBytes in it.minFileBytes..it.maxFileBytes }
 }

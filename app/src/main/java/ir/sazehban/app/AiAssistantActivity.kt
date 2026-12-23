@@ -309,7 +309,10 @@ private fun AiAssistantScreen(projectName: String) {
                             appendLine()
                             appendLine("اکنون پاسخ نهایی را فقط بر اساس اطلاعات بالا بنویس.")
                         }
-                        localLanguageModel.generate(model.file, systemInstruction, groundedPrompt, previousHistory)
+                        localLanguageModel.generate(
+                            model, systemInstruction, groundedPrompt, previousHistory,
+                            result.answer, result.specialistReports
+                        )
                     } catch (modelError: Exception) {
                         status = "مدل مولد در دسترس نبود؛ پاسخ امن موتور محلی نمایش داده شد. علت: " +
                             (modelError.message ?: "خطای اجرای مدل")
@@ -560,14 +563,14 @@ private fun AiAssistantScreen(projectName: String) {
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("مغز زبانی محلی", style = MaterialTheme.typography.titleSmall)
-                            Text(SazehbanLocalModelCatalog.DISPLAY_NAME + " · " + SazehbanLocalModelCatalog.ESTIMATED_SIZE_LABEL + " · مجوز " + SazehbanLocalModelCatalog.LICENSE, style = MaterialTheme.typography.bodySmall)
+                            Text("مدل‌های پیشنهادی: Qwen3 0.6B (گوشی‌های ۴ گیگابایتی) یا Qwen3 1.7B (ترجیحاً ۸ گیگابایت RAM). هر دو با مجوز Apache-2.0.", style = MaterialTheme.typography.bodySmall)
                             Text(modelStatus, style = MaterialTheme.typography.bodySmall)
-                            Text("این مدل پس از نصب روی گوشی اجرا می‌شود؛ برای نصب، فایل رسمی را از صفحه مدل دریافت و همین‌جا انتخاب کنید. حجم مدل در APK قرار نمی‌گیرد.", style = MaterialTheme.typography.bodySmall)
+                            Text(if (installedModel != null) installedModel!!.descriptor.displayName + " · " + installedModel!!.descriptor.estimatedSizeLabel else "فایل یکی از دو مدل رسمی را از صفحه همان مدل دریافت و در این قسمت انتخاب کنید. وزن مدل داخل APK قرار نمی‌گیرد.", style = MaterialTheme.typography.bodySmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { modelFilePicker.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.weight(1f)) { Text(if (installedModel == null) "انتخاب فایل مدل" else "جایگزینی مدل") }
-                                TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(SazehbanLocalModelCatalog.MODEL_CARD_URL))) }) { Text("صفحه رسمی مدل") }
+                                TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(installedModel?.descriptor?.modelCardUrl ?: SazehbanLocalModelCatalog.models.first().modelCardUrl))) }) { Text("صفحه رسمی مدل") }
                             }
-                            Text("برای این مدل حداقل ۴ گیگابایت RAM توصیه می‌شود؛ اگر حافظه کافی نباشد، موتور سبک محلی جایگزین می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("پیش از اجرا، فضای حافظه و RAM بررسی می‌شود؛ اگر مدل انتخابی برای گوشی سنگین باشد، اجرای آن متوقف و موتور محلی سبک فعال می‌ماند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }
