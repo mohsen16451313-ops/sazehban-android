@@ -91,9 +91,9 @@ class AiResearchWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 }
                 output.toByteArray()
             }
-            val charset = Regex("charset=([^;\\s]+)", RegexOption.IGNORE_CASE)
+            val charsetName = Regex("charset=([^;\\s]+)", RegexOption.IGNORE_CASE)
                 .find(connection.contentType.orEmpty())?.groupValues?.getOrNull(1)?.trim('"', '\'')
-            val body = if (charset != null) runCatching { String(bytes, charset(charset)) }.getOrElse { String(bytes, Charsets.UTF_8) }
+            val body = if (charsetName != null) runCatching { String(bytes, java.nio.charset.Charset.forName(charsetName)) }.getOrElse { String(bytes, Charsets.UTF_8) }
                 else String(bytes, Charsets.UTF_8)
             return FetchResponse(body, connection.getHeaderField("ETag"), connection.getHeaderField("Last-Modified"))
         } finally {
