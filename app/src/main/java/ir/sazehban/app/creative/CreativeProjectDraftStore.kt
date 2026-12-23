@@ -170,6 +170,10 @@ class CreativeProjectDraftStore(private val context: Context) {
         val audio = json.opt("audioUri").let { value ->
             if (value == null || value == JSONObject.NULL) null else value.toString()
         }
+        fun stringList(array: JSONArray?): List<String> =
+            (0 until (array?.length() ?: 0)).map { array!!.getString(it) }
+        fun nullableString(value: Any?): String? =
+            if (value == null || value == JSONObject.NULL) null else value.toString()
         return CreativeProjectDraft(
             projectId = json.getString("projectId"),
             projectName = json.optString("projectName"),
