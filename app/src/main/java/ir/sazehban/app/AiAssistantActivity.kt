@@ -437,13 +437,17 @@ private fun AiAssistantScreen(projectName: String) {
                                 val isComplete = parsedVoiceCommand.amount != null &&
                                     parsedVoiceCommand.amount > 0L &&
                                     parsedVoiceCommand.missingRequired.isEmpty()
+                                val activeProjectName = projectName.takeIf { it.isNotBlank() }
+                                    ?: context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
+                                        .getString("project_name", "").orEmpty()
+                                val projectMatches = parsedVoiceCommand.projectHint.isNullOrBlank() ||
+                                    parsedVoiceCommand.projectHint.equals(activeProjectName, ignoreCase = true)
                                 Button(
-                                    enabled = isRial && isComplete && !busy,
+                                    enabled = isRial && isComplete && !busy && activeProjectName.isNotBlank() && projectMatches,
                                     onClick = {
                                         val action = if (parsedVoiceCommand.intent == PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT) "payment" else "expense"
-                                        val targetProject = parsedVoiceCommand.projectHint?.takeIf { it.isNotBlank() } ?: projectName
                                         val launch = Intent(context, FinanceActivity::class.java)
-                                            .putExtra("project_name", targetProject)
+                                            .putExtra("project_name", activeProjectName)
                                             .putExtra("assistant_action", action)
                                             .putExtra("assistant_amount", parsedVoiceCommand.amount.toString())
                                             .putExtra("assistant_counterparty", parsedVoiceCommand.counterpartyHint.orEmpty())
@@ -456,6 +460,13 @@ private fun AiAssistantScreen(projectName: String) {
                                     Text(if (parsedVoiceCommand.intent == PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT)
                                         "بازکردن فرم بازبینی پیش‌نویس پرداخت"
                                     else "بازکردن فرم بازبینی پیش‌نویس هزینه")
+                                }
+                                if (activeProjectName.isBlank()) {
+                                    Text("برای انتقال فرمان مالی، ابتدا یک پروژه را در سازه‌بان فعال کنید.",
+                                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                } else if (!projectMatches) {
+                                    Text("پروژه گفته‌شده با پروژه فعال برنامه یکسان نیست؛ ابتدا همان پروژه را فعال کنید تا سند در پرونده اشتباه ثبت نشود.",
+                                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                                 }
                                 if (!isRial && parsedVoiceCommand.currency != null) {
                                     Text("فرم مالی فعلی فقط مبلغ ریالی می‌پذیرد؛ برای جلوگیری از تبدیل اشتباه، انتقال خودکار مبلغ تومان یا ارز دیگر غیرفعال است.",
