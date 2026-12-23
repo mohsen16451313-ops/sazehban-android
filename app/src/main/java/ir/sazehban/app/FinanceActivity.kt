@@ -374,6 +374,31 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
             "contractor" -> contractorName = spoken
             "pay" -> payAmount = financeFormatInput(spoken)
             "paynote" -> payNote = spoken
+            "command" -> {
+                voiceCommandInput = spoken
+                val amount = parseVoiceAmountRial(spoken)
+                val vendor = Regex("(?:از|به)\\s+(?:(?:آقای|اقای|خانم)\\s*)?([^،,.]+)").find(spoken)?.groupValues?.get(1)?.trim()
+                if (spoken.contains("پرداخت")) {
+                    tab = 0
+                    showPaymentForm = true
+                    if (vendor != null) {
+                        val matched = contracts.firstOrNull { it.name.contains(vendor, true) || vendor.contains(it.name, true) }
+                        if (matched != null) selectedContract = matched.id
+                        payNote = "فرمان صوتی: $spoken"
+                    }
+                    if (amount != null) payAmount = amount.toString()
+                    notice = "پیش‌نویس اطلاعات پرداخت از گفتار آماده شد؛ پیش از ذخیره بازبینی کنید."
+                } else if (spoken.contains("خرید") || spoken.contains("هزینه")) {
+                    tab = 1
+                    showExpenseForm = true
+                    expenseVendorName = vendor.orEmpty()
+                    val item = Regex("خرید\\s+(.+?)\\s+(?:از|به)\\s+").find(spoken)?.groupValues?.get(1)
+                    expenseTitle = item?.let { "خرید $it" } ?: spoken.take(100)
+                    expenseNote = "فرمان صوتی: $spoken"
+                    if (amount != null) { expenseAmount = amount.toString(); expensePaidAmount = "0"; showExpenseDetails = true; expensePaymentMethod = "CREDIT" }
+                    notice = "پیش‌نویس هزینه از گفتار آماده شد؛ فروشنده، مبلغ و شرایط را بازبینی و تکمیل کنید."
+                } else notice = "نوع عملیات مشخص نیست؛ از عبارت خرید، هزینه یا پرداخت استفاده کنید."
+            }
         }
     }
     fun startVoiceRecognition(target: String) {
