@@ -116,4 +116,5 @@ internal object AiResearchNetworkPolicy {
         if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b &&
             b.subList(4, 12).all { it == 0 }) return false // Well-known NAT64 prefix
         return true
-    }}
+    }
+}
