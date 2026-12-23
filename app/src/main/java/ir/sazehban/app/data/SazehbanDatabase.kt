@@ -358,6 +358,32 @@ data class AiKnowledgeDocumentEntity(
     val contentHash: String, val plainText: String, val verificationState: String = "UNVERIFIED",
     val sourceLabel: String, val etag: String? = null
 )
+@Entity(tableName = "ai_response_feedback", indices = [Index(value = ["createdAt"]), Index(value = ["projectId", "createdAt"])])
+data class AiResponseFeedbackEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val requestText: String,
+    val responseDigest: String,
+    val rating: String,
+    val correction: String,
+    val createdAt: Long
+)
+
+@Dao
+interface AiResponseFeedbackDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(item: AiResponseFeedbackEntity)
+
+    @Query("SELECT * FROM ai_response_feedback ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun recent(limit: Int = 100): List<AiResponseFeedbackEntity>
+
+    @Query("SELECT COUNT(*) FROM ai_response_feedback WHERE rating = :rating")
+    suspend fun countByRating(rating: String): Int
+
+    @Query("SELECT COUNT(*) FROM ai_response_feedback")
+    suspend fun countAll(): Int
+}
+
 @Dao
 interface AiKnowledgeDao {
     @Query("SELECT * FROM ai_research_sources WHERE enabled = 1 AND nextFetchAt <= :now ORDER BY nextFetchAt LIMIT :limit")
@@ -385,8 +411,8 @@ interface AiKnowledgeDao {
 }
 
 @Database(
-    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class, AiResearchSourceEntity::class, AiKnowledgeDocumentEntity::class],
-    version = 14,
+    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class, AiResearchSourceEntity::class, AiKnowledgeDocumentEntity::class, AiResponseFeedbackEntity::class],
+    version = 15,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -400,6 +426,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
     abstract fun scannedDocumentDrafts(): ScannedDocumentDraftDao
     abstract fun globalSearch(): ProjectGlobalSearchDao
     abstract fun aiKnowledge(): AiKnowledgeDao
+    abstract fun aiResponseFeedback(): AiResponseFeedbackDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -587,6 +614,14 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_14_15 = object : androidx.room.migration.Migration(14, 15) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS ai_response_feedback (id TEXT NOT NULL, projectId TEXT NOT NULL, requestText TEXT NOT NULL, responseDigest TEXT NOT NULL, rating TEXT NOT NULL, correction TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ai_response_feedback_createdAt ON ai_response_feedback(createdAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ai_response_feedback_projectId_createdAt ON ai_response_feedback(projectId, createdAt)")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -595,7 +630,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).build().also { INSTANCE = it }
             }
     }
 }
