@@ -56,6 +56,7 @@ private fun AiKnowledgeScreen() {
     var sources by remember { mutableStateOf(emptyList<AiResearchSourceEntity>()) }
     var pending by remember { mutableStateOf(emptyList<AiKnowledgeDocumentEntity>()) }
     var total by remember { mutableStateOf(0) }
+    var feedbackSummary by remember { mutableStateOf("بازخوردی ثبت نشده است.") }
     var status by remember { mutableStateOf("دانش محلی آماده است. برای دریافت اینترنتی، منبع HTTPS اضافه کنید.") }
     var busy by remember { mutableStateOf(false) }
 
@@ -63,6 +64,12 @@ private fun AiKnowledgeScreen() {
         sources = dao.enabledSources()
         pending = dao.pendingVerification(50)
         total = dao.knowledgeCount()
+        val feedbackDao = SazehbanDatabase.get(context).aiResponseFeedback()
+        val feedbackTotal = feedbackDao.countAll()
+        val useful = feedbackDao.countByRating("USEFUL")
+        val needsWork = feedbackDao.countByRating("NEEDS_IMPROVEMENT")
+        feedbackSummary = if (feedbackTotal == 0) "بازخوردی ثبت نشده است."
+            else "بازخوردهای ارزیابی: $feedbackTotal | مفید: $useful | نیازمند اصلاح: $needsWork"
     }
 
     LaunchedEffect(Unit) { runCatching { reload() }.onFailure { status = "خواندن حافظه دانشی ناموفق بود: " + it.message } }
@@ -109,6 +116,7 @@ private fun AiKnowledgeScreen() {
                 Text("منابع فعال: " + sources.size)
                 Text("اسناد ذخیره‌شده: " + total)
             }
+            Text(feedbackSummary, style = MaterialTheme.typography.bodySmall)
             Text("منابع ثبت‌شده", style = MaterialTheme.typography.titleMedium)
             if (sources.isEmpty()) Text("هنوز منبعی ثبت نشده است.")
             sources.forEach { source ->
