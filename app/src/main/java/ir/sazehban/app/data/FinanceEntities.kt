@@ -281,6 +281,20 @@ interface FinanceDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertReceipt(item: FinanceContractorReceiptEntity)
 
+    /** Link a receipt only to an approved/paid payment for the same contractor, project and exact amount. */
+    @Query("""
+        UPDATE finance_contractor_receipts
+        SET paymentId = :paymentId, reviewState = 'LINKED'
+        WHERE id = :receiptId AND organizationId = :org AND projectId = :project
+          AND contractorId = :contractorId AND reviewState IN ('DRAFT_REVIEW', 'REVIEWED')
+          AND EXISTS (SELECT 1 FROM finance_payments p
+              WHERE p.id = :paymentId AND p.organizationId = :org AND p.projectId = :project
+                AND p.contractorId = :contractorId AND p.currency = 'IRR'
+                AND p.amount = finance_contractor_receipts.amountRial
+                AND p.approvalState IN ('APPROVED', 'PAID'))
+    """)
+    suspend fun linkReceiptToApprovedPayment(org: String, project: String, contractorId: String, receiptId: String, paymentId: String): Int
+
     @Query("SELECT * FROM finance_payments WHERE organizationId = :org AND projectId = :project AND contractorId = :contractor ORDER BY createdAt DESC")
     suspend fun paymentsForContractor(org: String, project: String, contractor: String): List<FinancePaymentEntity>
 
