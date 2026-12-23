@@ -534,6 +534,12 @@ private fun SazehbanApp() {
                                 context.startActivity(
                                     Intent(context, UnifiedAiStudioActivity::class.java)
                                         .putExtra("project_name", project)
+                                        .putExtra(
+                                            "project_id",
+                                            java.security.MessageDigest.getInstance("SHA-256")
+                                                .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                                                .take(16).joinToString("") { "%02x".format(it) }
+                                        )
                                 )
                             },
                             icon = { Text("✦", style = MaterialTheme.typography.titleLarge, color = Teal) },
