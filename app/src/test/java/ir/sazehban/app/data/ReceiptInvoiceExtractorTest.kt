@@ -49,4 +49,23 @@ class ReceiptInvoiceExtractorTest {
         assertEquals(first, ReceiptInvoiceExtractor.duplicateBusinessKey("p1", "فروشگاه الف", "100"))
         assertNotEquals(first, ReceiptInvoiceExtractor.duplicateBusinessKey("p2", "فروشگاه الف", "100"))
     }
+
+    @Test fun classifiesBankReceiptsOnlyWithMultipleBankSignals() {
+        assertEquals("فیش بانکی", ReceiptInvoiceExtractor.classifyDocument("واریز وجه\nشماره پیگیری: 12345"))
+        assertNull(ReceiptInvoiceExtractor.classifyDocument("واریز"))
+    }
+
+    @Test fun classifiesUtilityBillsBeforeGenericReceipts() {
+        assertEquals("قبض", ReceiptInvoiceExtractor.classifyDocument("قبض برق\nشناسه پرداخت: 123"))
+    }
+
+    @Test fun classifiesInvoicesAndExpenseReceipts() {
+        assertEquals("فاکتور خرید", ReceiptInvoiceExtractor.classifyDocument("فروشنده: نمونه\nجمع کل: 1200\nمالیات: 100"))
+        assertEquals("رسید هزینه", ReceiptInvoiceExtractor.classifyDocument("رسید پرداخت موفق"))
+    }
+
+    @Test fun leavesUnknownDocumentsUnclassified() {
+        assertNull(ReceiptInvoiceExtractor.classifyDocument("گزارش روزانه کارگاه"))
+    }
+
 }

@@ -55,6 +55,22 @@ object ReceiptInvoiceExtractor {
         }
     }.replace(Regex("[ \\t]+"), " ").trim()
 
+    /** Conservative document classification; UNKNOWN is intentionally not forced into accounting. */
+    fun classifyDocument(ocrText: String): String? {
+        val text = normalizeOcrText(ocrText).lowercase(Locale.ROOT)
+        val bankSignals = listOf("شماره پیگیری", "شماره مرجع", "کد رهگیری", "واریز", "برداشت", "انتقال وجه", "کارت به کارت", "pos", "terminal", "transaction", "iban", "شبا")
+        val utilitySignals = listOf("شناسه قبض", "شناسه پرداخت", "قبض برق", "قبض آب", "قبض گاز", "دوره مصرف", "مخابرات")
+        val invoiceSignals = listOf("شماره فاکتور", "فروشنده", "جمع کل", "ارزش افزوده", "invoice", "subtotal", "tax", "total")
+        val receiptSignals = listOf("رسید", "مبلغ پرداخت", "پرداخت موفق", "receipt", "پوز")
+        return when {
+            utilitySignals.any { text.contains(it) } -> "قبض"
+            bankSignals.count { text.contains(it) } >= 2 -> "فیش بانکی"
+            invoiceSignals.count { text.contains(it) } >= 2 -> "فاکتور خرید"
+            receiptSignals.any { text.contains(it) } -> "رسید هزینه"
+            else -> null
+        }
+    }
+
     fun extract(ocrText: String): InvoiceExtractionDraft {
         val normalized = normalizeOcrText(ocrText)
         val lines = normalized.lines().map { it.trim() }.filter { it.isNotBlank() }
