@@ -54,6 +54,13 @@ private fun financeFormatInput(input: String): String {
     // silently turning e.g. 1.5 into 15. No grouping is inserted during typing.
     return SazehbanFormat.normalizeDigits(input)
 }
+private fun parseVoiceAmountRial(spoken: String): Long? {
+    val normalized = SazehbanFormat.normalizeDigits(spoken).replace(",", "").replace("٬", "").replace(" ", "")
+    val match = Regex("(\\d+(?:\\.\\d+)?)\\s*(میلیارد|میلیون|هزار)?").find(normalized) ?: return null
+    val number = match.groupValues[1].toBigDecimalOrNull() ?: return null
+    val multiplier = when (match.groupValues[2]) { "میلیارد" -> 1000000000L; "میلیون" -> 1000000L; "هزار" -> 1000L; else -> 1L }
+    return runCatching { number.multiply(java.math.BigDecimal.valueOf(multiplier)).longValueExact() }.getOrNull()
+}
 private fun financeDate() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
 private fun financeDateFromTimestamp(value: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(value))
@@ -336,6 +343,8 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     var selectedContract by remember(project) { mutableStateOf<Long?>(null) }; var payAmount by remember(project) { mutableStateOf("") }; var payNote by remember(project) { mutableStateOf("") }
     var paymentRecorder by remember(project) { mutableStateOf("") }
     var search by remember(project) { mutableStateOf("") }
+    var expenseVendorName by remember(project) { mutableStateOf("") }
+    var voiceCommandInput by remember(project) { mutableStateOf("") }
     var expenseTitle by remember(project) { mutableStateOf("") }; var expenseAmount by remember(project) { mutableStateOf("") }; var employeeName by remember(project) { mutableStateOf("") }; var expenseNote by remember(project) { mutableStateOf("") }
     var expensePaymentMethod by remember(project) { mutableStateOf("CASH") }
     var expensePaymentTerms by remember(project) { mutableStateOf("") }
