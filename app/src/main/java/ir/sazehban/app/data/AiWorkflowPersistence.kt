@@ -166,7 +166,7 @@ class AiWorkflowRepository(private val database: SazehbanDatabase) : ir.sazehban
                 .getOrElse { AiWorkflowTaskStatus.FAILED }
             val result = if (status == AiWorkflowTaskStatus.SUCCEEDED) {
                 entity.resultSummary?.takeIf { it.isNotBlank() }?.let {
-                    AiWorkflowTaskResult(it, refs, entity.confidence ?: 0.0)
+                    AiWorkflowTaskResult(it, refs, entity.confidence)
                 }
             } else null
             AiWorkflowTaskSnapshot(
@@ -280,7 +280,7 @@ class AiWorkflowRepository(private val database: SazehbanDatabase) : ir.sazehban
                     require(result.summary.isNotBlank() && result.summary.length <= 4_000) {
                         "خلاصه نتیجه وظیفه نامعتبر است."
                     }
-                    require(result.confidence in 0.0..1.0) { "سطح اطمینان نتیجه نامعتبر است." }
+                    require(result.confidence == null || result.confidence in 0.0..1.0) { "سطح اطمینان نتیجه نامعتبر است." }
                     require(result.evidenceRefs.size <= 32 &&
                         result.evidenceRefs.all { it.isNotBlank() && it.length <= 512 }) {
                         "ارجاع شواهد نتیجه نامعتبر است."

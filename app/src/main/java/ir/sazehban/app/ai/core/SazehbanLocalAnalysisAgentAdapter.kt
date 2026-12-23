@@ -37,11 +37,7 @@ class SazehbanLocalAnalysisAgentAdapter(
         )
         lastResult = result
         // Aggregate local context has no immutable source-record IDs yet; do not invent citations.
-        val confidence = when {
-            result.evidenceCount >= 5 -> 0.75
-            result.evidenceCount > 0 -> 0.60
-            else -> 0.35
-        }
+        // Evidence volume is not a calibrated probability; keep confidence explicitly unknown.
         return AiWorkflowTaskResult(
             summary = result.answer.take(4_000),
             evidenceRefs = emptyList(),

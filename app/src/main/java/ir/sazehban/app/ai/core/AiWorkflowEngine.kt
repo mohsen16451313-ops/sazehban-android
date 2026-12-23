@@ -27,7 +27,8 @@ data class AiWorkflowDefinition(
 data class AiWorkflowTaskResult(
     val summary: String,
     val evidenceRefs: List<String>,
-    val confidence: Double
+    /** Null means no calibrated confidence estimate is available. */
+    val confidence: Double?
 )
 
 data class AiWorkflowTaskSnapshot(

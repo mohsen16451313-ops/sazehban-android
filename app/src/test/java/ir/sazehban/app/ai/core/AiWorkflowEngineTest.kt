@@ -123,6 +123,18 @@ class AiWorkflowEngineTest {
     }
 
     @Test
+    fun unknownConfidenceIsPreservedAsUnknown() {
+        var state = AiWorkflowEngine.create(
+            definition(tasks = listOf(AiWorkflowTaskDefinition("only", "agent", "تحلیل")))
+        )
+        state = AiWorkflowEngine.start(state, "only")
+        state = AiWorkflowEngine.complete(
+            state, "only", AiWorkflowTaskResult("نتیجه مستند", listOf("source:1"), null)
+        )
+        assertNull(state.tasks.single().result?.confidence)
+    }
+
+    @Test
     fun resultConfidenceAndEvidenceAreValidated() {
         var state = AiWorkflowEngine.create(
             definition(tasks = listOf(AiWorkflowTaskDefinition("only", "agent", "تحلیل")))
