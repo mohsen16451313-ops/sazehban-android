@@ -77,7 +77,7 @@ jobs:
           disable-animations: true
           # GitHub-hosted Linux runners may not expose KVM to the nested emulator.
           # Android Emulator 37 requires explicit opt-in to TCG when no hardware accelerator exists.
-          disable-linux-hw-accel: false
+          disable-linux-hw-accel: true
           emulator-boot-timeout: 900
           script: gradle connectedDebugAndroidTest --stacktrace
       - name: Build debug APK (test only)
