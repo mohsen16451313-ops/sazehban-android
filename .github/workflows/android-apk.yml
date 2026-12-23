@@ -65,6 +65,8 @@ jobs:
         run: gradle testDebugUnitTest --stacktrace
       - name: Run Room migration instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           target: google_apis
@@ -75,8 +77,6 @@ jobs:
           # Android Emulator 37 requires explicit opt-in to TCG when no hardware accelerator exists.
           disable-linux-hardware-acceleration: false
           emulator-boot-timeout: 900
-          env:
-            ANDROID_I_WANT_MY_TCG: "yes"
           script: gradle connectedDebugAndroidTest --stacktrace
       - name: Build debug APK (test only)
         run: gradle assembleDebug --stacktrace
