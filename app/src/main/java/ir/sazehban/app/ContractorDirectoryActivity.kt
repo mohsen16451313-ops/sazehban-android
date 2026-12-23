@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
@@ -166,6 +167,14 @@ private fun printContractorFinancialReport(
         append("</style></head><body>")
         append("<h1>گزارش مالی استادکار / همکار</h1>")
         append("<p>پروژه: ${htmlEscape(project)} | نام: ${htmlEscape(contractor.name)} | تخصص: ${htmlEscape(contractor.trade)}</p>")
+        val totalContracts = contracts.filter { it.currency == "IRR" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.totalAmount) }
+        val confirmedPayments = payments.filter { it.currency == "IRR" && it.approvalState in setOf("APPROVED", "PAID") }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amount) }
+        val legacyUnverified = payments.filter { it.currency == "IRR" && it.approvalState == "LEGACY_LOCAL_UNVERIFIED" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amount) }
+        val draftReceiptTotal = receipts.filter { it.reviewState == "DRAFT_REVIEW" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amountRial) }
+        val remaining = totalContracts - confirmedPayments
+        append("<h2>خلاصه گردش حساب (ریال)</h2><table><tr><th>مجموع قراردادها</th><th>پرداخت تأییدشده</th><th>مانده بر اساس پرداخت تأییدشده</th><th>پرداخت قدیمی تأییدنشده</th><th>فیش‌های پیش‌نویس (جدا از پرداخت)</th></tr>")
+        append("<tr><td>" + totalContracts + "</td><td>" + confirmedPayments + "</td><td>" + remaining + "</td><td>" + legacyUnverified + "</td><td>" + draftReceiptTotal + "</td></tr></table>")
+        append("<p class=muted>فیش‌های پیش‌نویس و سوابق قدیمی تأییدنشده در مانده قطعی کسر نشده‌اند.</p>")
         append("<h2>قراردادها</h2><table><tr><th>عنوان</th><th>مبلغ ریال</th><th>وضعیت</th></tr>")
         contracts.forEach { append("<tr><td>${htmlEscape(it.title)}</td><td>${directoryMoneyText(it.totalAmount)}</td><td>${htmlEscape(it.status)}</td></tr>") }
         append("</table><h2>پرداخت‌ها و درخواست‌ها</h2><table><tr><th>مبلغ</th><th>تاریخ ثبت</th><th>روش</th><th>وضعیت</th><th>جزئیات</th></tr>")
@@ -484,6 +493,8 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
     var fileName by remember{mutableStateOf("")};var receiptFilter by remember{mutableStateOf("همه")}
     var receiptContractId by remember{mutableStateOf("")}
     var savingReceipt by remember{mutableStateOf(false)}
+    var receiptToMatch by remember{mutableStateOf<FinanceContractorReceiptEntity?>(null)}
+    var paymentToMatchId by remember{mutableStateOf("")}
 
     val contractPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri?->
         if(uri!=null){
@@ -672,6 +683,21 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 item{
                     Card{Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
                         Text("پرونده مالی استادکار: "+c.name,style=MaterialTheme.typography.titleMedium)
+                        val contractTotalSummary = linkedContracts.filter { it.currency == "IRR" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.totalAmount) }
+                        val approvedPaymentSummary = linkedPayments.filter { it.currency == "IRR" && it.approvalState in setOf("APPROVED", "PAID") }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amount) }
+                        val legacyPaymentSummary = linkedPayments.filter { it.currency == "IRR" && it.approvalState == "LEGACY_LOCAL_UNVERIFIED" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amount) }
+                        val draftReceiptSummary = linkedReceipts.filter { it.reviewState == "DRAFT_REVIEW" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amountRial) }
+                        Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant),shape=MaterialTheme.shapes.large) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                Text("خلاصه گردش حساب",style=MaterialTheme.typography.titleSmall)
+                                Text("مجموع قراردادها: "+String.format(Locale.US,"%,d",contractTotalSummary)+" ریال")
+                                Text("پرداخت تأییدشده: "+String.format(Locale.US,"%,d",approvedPaymentSummary)+" ریال")
+                                Text("مانده بر اساس پرداخت تأییدشده: "+String.format(Locale.US,"%,d",contractTotalSummary-approvedPaymentSummary)+" ریال")
+                                Text("سوابق قدیمی تأییدنشده: "+String.format(Locale.US,"%,d",legacyPaymentSummary)+" ریال")
+                                Text("فیش‌های پیش‌نویس (جدا از پرداخت): "+String.format(Locale.US,"%,d",draftReceiptSummary)+" ریال")
+                                Text("فیش‌های پیش‌نویس در مانده قطعی کسر نمی‌شوند.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         Text("ثبت قرارداد و نسخه‌های آن",style=MaterialTheme.typography.titleSmall)
                         OutlinedTextField(contractTitle,{contractTitle=it},label={Text("عنوان قرارداد / موضوع کار")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(contractAmount,{contractAmount=it},label={Text("مبلغ کل قرارداد به ریال")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
@@ -929,6 +955,13 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                                 fun row(vararg v:String)=v.joinToString(","){csv(it)}
                                 val rows=mutableListOf<String>()
                                 rows+=row("نوع رکورد","نام همکار","نوع همکار","تخصص","تماس","نوع شناسه بانکی","چهار رقم آخر","عنوان قرارداد","مبلغ ریال","تاریخ","وضعیت","شرح / پیگیری")
+                                val reportContractTotal=linkedContracts.filter{it.currency=="IRR"}.fold(BigInteger.ZERO){sum,item->sum+BigInteger.valueOf(item.totalAmount)}
+                                val reportApprovedPayments=linkedPayments.filter{it.currency=="IRR"&&it.approvalState in setOf("APPROVED","PAID")}.fold(BigInteger.ZERO){sum,item->sum+BigInteger.valueOf(item.amount)}
+                                val reportDraftReceipts=linkedReceipts.filter{it.reviewState=="DRAFT_REVIEW"}.fold(BigInteger.ZERO){sum,item->sum+BigInteger.valueOf(item.amountRial)}
+                                rows+=row("خلاصه","","","","","","","مجموع قراردادها",reportContractTotal.toString(),"","محاسباتی","ریال")
+                                rows+=row("خلاصه","","","","","","","پرداخت تأییدشده",reportApprovedPayments.toString(),"","APPROVED/PAID","ریال")
+                                rows+=row("خلاصه","","","","","","","مانده قطعی محاسباتی",(reportContractTotal-reportApprovedPayments).toString(),"","بدون کسر فیش پیش‌نویس","ریال")
+                                rows+=row("خلاصه","","","","","","","فیش‌های پیش‌نویس (جداگانه)",reportDraftReceipts.toString(),"","DRAFT_REVIEW","ریال")
                                 rows+=row("مشخصات",chosen.name,when(chosen.personnelType){"WORKER"->"کارگر";"COMPANY"->"شرکت";"SUPPLIER"->"تأمین‌کننده";"OTHER"->"سایر";else->"استادکار"},chosen.trade,chosen.phone,"","","","","","","پروژه: "+project)
                                 linkedBankAccounts.forEach{bank->rows+=row("شناسه بانکی",chosen.name,chosen.trade,chosen.phone,bank.identifierType,bank.last4,"","","",if(bank.verifiedByUser)"تأیید کاربر" else "تأییدنشده",bank.bankName.orEmpty())}
                                 linkedContracts.forEach{contract->rows+=row("قرارداد",chosen.name,chosen.trade,chosen.phone,"","",contract.title,contract.totalAmount.toString(),"",contract.status,contract.currency)}
@@ -1040,7 +1073,20 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                         Text(r.date+" • "+r.fileName)
                         r.contractId?.let{id->linkedContracts.firstOrNull{it.id==id}?.let{Text("قرارداد مرتبط: "+it.title)}}
                         if(r.note.isNotBlank())Text(r.note)
-                        Text("وضعیت: پیش‌نویس محلی / نیازمند بررسی",style=MaterialTheme.typography.bodySmall)
+                        val roomReceipt = linkedReceipts.firstOrNull { it.id == r.id }
+                        val matchingPayments = roomReceipt?.let { receipt ->
+                            linkedPayments.filter { payment ->
+                                payment.currency == "IRR" && payment.amount == receipt.amountRial &&
+                                    payment.approvalState in setOf("APPROVED", "PAID")
+                            }
+                        }.orEmpty()
+                        Text("وضعیت: "+(roomReceipt?.reviewState ?: "DRAFT_REVIEW"),style=MaterialTheme.typography.bodySmall)
+                        if (roomReceipt != null && roomReceipt.reviewState in setOf("DRAFT_REVIEW", "REVIEWED") && matchingPayments.isNotEmpty()) {
+                            TextButton(onClick = {
+                                receiptToMatch = roomReceipt
+                                paymentToMatchId = matchingPayments.first().id
+                            }) { Text("تطبیق با پرداخت تأییدشده") }
+                        }
                     }}
                 }
             }
@@ -1064,6 +1110,49 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
             }){Text("انتخاب پرونده موجود")}}
         )
     }
+    receiptToMatch?.let { receipt ->
+        val candidates = linkedPayments.filter { payment ->
+            payment.currency == "IRR" && payment.amount == receipt.amountRial &&
+                payment.approvalState in setOf("APPROVED", "PAID")
+        }
+        AlertDialog(
+            onDismissRequest = { receiptToMatch = null; paymentToMatchId = "" },
+            title = { Text("تطبیق فیش با پرداخت ثبت‌شده") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("فقط پرداخت‌های تأییدشده با مبلغ دقیقاً برابر نمایش داده می‌شوند. تطبیق، پرداخت جدید ایجاد نمی‌کند.")
+                    candidates.forEach { payment ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            RadioButton(selected = paymentToMatchId == payment.id, onClick = { paymentToMatchId = payment.id })
+                            Column {
+                                Text(directoryMoneyText(payment.amount))
+                                Text(directoryJalaliDateTime(payment.paymentDate ?: payment.createdAt) + " • " + payment.approvalState, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = paymentToMatchId.isNotBlank(), onClick = {
+                    scope.launch {
+                        val result = runCatching {
+                            database.finance().linkReceiptToApprovedPayment(receipt.organizationId, receipt.projectId, receipt.contractorId, receipt.id, paymentToMatchId)
+                        }
+                        if (result.isSuccess && result.getOrDefault(0) == 1) {
+                            message = "فیش به پرداخت تأییدشده با مبلغ برابر متصل شد؛ مبلغ دوباره از مانده کسر نشد."
+                            refreshLinkedRecords(receipt.contractorId, receipt.projectId)
+                        } else {
+                            message = "تطبیق انجام نشد؛ وضعیت یا مبلغ پرداخت را دوباره بررسی کنید."
+                        }
+                        receiptToMatch = null
+                        paymentToMatchId = ""
+                    }
+                }) { Text("تأیید تطبیق") }
+            },
+            dismissButton = { TextButton(onClick = { receiptToMatch = null; paymentToMatchId = "" }) { Text("انصراف") } }
+        )
+    }
+
     if(pendingSelection!=null){
         AlertDialog(
             onDismissRequest={pendingSelection=null},

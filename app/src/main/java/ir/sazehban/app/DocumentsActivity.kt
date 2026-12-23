@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,13 @@ import java.net.URL
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import ir.sazehban.app.data.ReceiptInvoiceExtractor
+import ir.sazehban.app.data.ScannedDocumentDraftEntity
+import ir.sazehban.app.data.ScannedInvoiceDraftRegistrar
+import ir.sazehban.app.data.ScannedReceiptDraftRegistrar
+import ir.sazehban.app.data.SazehbanDatabase
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import com.googlecode.tesseract.android.TessBaseAPI
@@ -190,6 +198,91 @@ private data class ProjectDocument(
     val category: String, val addedAt: Long, val storedPath: String = "", val extractedText: String = ""
 )
 
+
+
+/** Reads every page locally. OCR output is only a review aid and never proves payment. */
+private suspend fun recognizeDocumentText(
+    context: Context,
+    file: File,
+    mimeType: String,
+    persianArabicReady: Boolean
+): String = withContext(Dispatchers.IO) {
+    if (mimeType == "application/pdf" && persianArabicReady) return@withContext recognizePersianArabicPdf(context, file)
+    if (mimeType.startsWith("image/") && persianArabicReady) return@withContext recognizePersianArabic(context, file)
+    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    try {
+        suspend fun recognize(image: InputImage): String =
+            kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+                recognizer.process(image)
+                    .addOnSuccessListener { value -> if (continuation.isActive) continuation.resume(value.text.trim()) }
+                    .addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWith(Result.failure(error)) }
+            }
+        if (mimeType.startsWith("image/")) return@withContext recognize(InputImage.fromFilePath(context, providerUri(context, file)))
+        require(mimeType == "application/pdf") { "قالب فایل برای OCR پشتیبانی نمی‌شود." }
+        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer = PdfRenderer(descriptor)
+        try {
+            require(renderer.pageCount in 1..30) { "تعداد صفحات PDF باید بین ۱ تا ۳۰ باشد." }
+            val output = StringBuilder()
+            for (index in 0 until renderer.pageCount) {
+                val page = renderer.openPage(index)
+                try {
+                    val scale = minOf(1.0, 2200.0 / maxOf(page.width, page.height).toDouble())
+                    val bitmap = android.graphics.Bitmap.createBitmap(
+                        (page.width * scale).toInt().coerceAtLeast(1),
+                        (page.height * scale).toInt().coerceAtLeast(1),
+                        android.graphics.Bitmap.Config.ARGB_8888
+                    )
+                    try {
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val pageText = recognize(InputImage.fromBitmap(bitmap, 0))
+                        if (pageText.isNotBlank()) output.append("\n--- صفحه ").append(index + 1).append(" ---\n").append(pageText)
+                        check(output.length <= 60_000) { "متن استخراج‌شده بیش از حد مجاز است." }
+                    } finally { bitmap.recycle() }
+                } finally { page.close() }
+            }
+            output.toString().trim()
+        } finally { renderer.close(); descriptor.close() }
+    } finally { recognizer.close() }
+}
+
+
+
+private fun accountingProjectKeyForDocuments(project: String): String =
+    MessageDigest.getInstance("SHA-256")
+        .digest(project.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+        .take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+private fun scanExtractionPayload(rawText: String, documentType: String): String {
+    val draft = ReceiptInvoiceExtractor.extract(rawText)
+    fun field(value: Any?, confidence: Float, source: String?): JSONObject =
+        JSONObject().put("value", value ?: JSONObject.NULL)
+            .put("confidence", confidence)
+            .put("sourceText", source ?: JSONObject.NULL)
+    val lineArray = JSONArray()
+    draft.lines.forEach { line ->
+        lineArray.put(JSONObject()
+            .put("description", field(line.description.value, line.description.confidence, line.description.sourceText))
+            .put("quantity", field(line.quantity.value, line.quantity.confidence, line.quantity.sourceText))
+            .put("unitPriceMinor", field(line.unitPriceMinor.value, line.unitPriceMinor.confidence, line.unitPriceMinor.sourceText))
+            .put("lineTotalMinor", field(line.lineTotalMinor.value, line.lineTotalMinor.confidence, line.lineTotalMinor.sourceText)))
+    }
+    return JSONObject()
+        .put("documentType", documentType)
+        .put("vendorName", field(draft.vendorName.value, draft.vendorName.confidence, draft.vendorName.sourceText))
+        .put("invoiceNumber", field(draft.invoiceNumber.value, draft.invoiceNumber.confidence, draft.invoiceNumber.sourceText))
+        .put("issueDateText", field(draft.issueDateText.value, draft.issueDateText.confidence, draft.issueDateText.sourceText))
+        .put("subtotalMinor", field(draft.subtotalMinor.value, draft.subtotalMinor.confidence, draft.subtotalMinor.sourceText))
+        .put("discountMinor", field(draft.discountMinor.value, draft.discountMinor.confidence, draft.discountMinor.sourceText))
+        .put("taxMinor", field(draft.taxMinor.value, draft.taxMinor.confidence, draft.taxMinor.sourceText))
+        .put("totalMinor", field(draft.totalMinor.value, draft.totalMinor.confidence, draft.totalMinor.sourceText))
+        .put("currency", field(draft.currency.value, draft.currency.confidence, draft.currency.sourceText))
+        .put("lines", lineArray)
+        .put("warnings", JSONArray(draft.warnings))
+        .put("requiresHumanReview", true)
+        .toString()
+}
+
 private fun documentStoreKey(project: String): String {
     val encoded = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8),
         android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
@@ -282,24 +375,148 @@ private fun ProjectDocumentsScreen(project: String) {
     var ocrModelsReady by remember { mutableStateOf(tesseractModelsReady(context)) }
     var ocrModelBusy by remember { mutableStateOf(false) }
     val documentScope = rememberCoroutineScope()
+    val ocrQueueMutex = remember { Mutex() }
     var reviewDocument by remember { mutableStateOf<ProjectDocument?>(null) }
     var reviewedText by remember { mutableStateOf("") }
     var reviewedName by remember { mutableStateOf("") }
     var reviewedCategory by remember { mutableStateOf("") }
     var pendingExportText by remember { mutableStateOf("") }
     var pendingExportName by remember { mutableStateOf("document") }
+    var pendingScannedDrafts by remember { mutableStateOf<List<ScannedDocumentDraftEntity>>(emptyList()) }
+    var invoiceReviewDraft by remember { mutableStateOf<ScannedDocumentDraftEntity?>(null) }
+    var invoiceVendor by remember { mutableStateOf("") }
+    var invoiceNumber by remember { mutableStateOf("") }
+    var invoiceDate by remember { mutableStateOf("") }
+    var invoiceSubtotal by remember { mutableStateOf("") }
+    var invoiceDiscount by remember { mutableStateOf("") }
+    var invoiceTax by remember { mutableStateOf("") }
+    var invoiceTotal by remember { mutableStateOf("") }
+    var invoiceCurrency by remember { mutableStateOf("") }
+    var invoiceSaving by remember { mutableStateOf(false) }
+    var receiptReviewDraft by remember { mutableStateOf<ScannedDocumentDraftEntity?>(null) }
+    var receiptVendor by remember { mutableStateOf("") }
+    var receiptAmount by remember { mutableStateOf("") }
+    var receiptDate by remember { mutableStateOf("") }
+    var receiptDescription by remember { mutableStateOf("") }
+    var receiptSaving by remember { mutableStateOf(false) }
 
     fun addStoredFile(file: File, mime: String, displayName: String, selectedCategory: String = category) {
         val relative = file.relativeTo(context.filesDir).path
-        documents.add(0, ProjectDocument(java.util.UUID.randomUUID().toString(), displayName, "",
-            mime, selectedCategory.trim().ifBlank { "سایر" }, System.currentTimeMillis(), relative))
+        val document = ProjectDocument(java.util.UUID.randomUUID().toString(), displayName, "",
+            mime, selectedCategory.trim().ifBlank { "سایر" }, System.currentTimeMillis(), relative)
+        documents.add(0, document)
         saveProjectDocuments(context, project, documents)
+        if (mime == "application/pdf" || mime.startsWith("image/")) {
+            documentScope.launch {
+                ocrQueueMutex.withLock {
+                    ocrBusyId = document.id
+                    val result = runCatching { recognizeDocumentText(context, file, mime, ocrModelsReady) }
+                    ocrBusyId = null
+                    val raw = result.getOrNull().orEmpty()
+                    val index = documents.indexOfFirst { it.id == document.id }
+                    if (result.isSuccess && raw.isNotBlank() && index >= 0) {
+                        val detected = ReceiptInvoiceExtractor.classifyDocument(raw)
+                        documents[index] = documents[index].copy(
+                            category = detected ?: documents[index].category,
+                            extractedText = raw
+                        )
+                        saveProjectDocuments(context, project, documents)
+                        val documentType = detected ?: "UNKNOWN"
+                        val accountingDraft = ScannedDocumentDraftEntity(
+                            id = document.id,
+                            organizationId = "local-default-organization",
+                            projectId = accountingProjectKeyForDocuments(project),
+                            documentId = document.id,
+                            documentName = displayName,
+                            documentType = documentType,
+                            fileSha256 = sha256(file),
+                            mimeType = mime,
+                            attachmentPath = relative,
+                            ocrText = raw,
+                            extractionJson = scanExtractionPayload(raw, documentType),
+                            status = "REVIEW_REQUIRED",
+                            createdAt = document.addedAt,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        val draftDao = SazehbanDatabase.get(context).scannedDocumentDrafts()
+                        val inserted = draftDao.insert(accountingDraft)
+                        pendingScannedDrafts = draftDao.pendingReview(accountingDraft.organizationId, accountingDraft.projectId)
+                        notice = if (inserted == -1L) {
+                            "این فایل قبلاً برای همین پروژه ثبت شده است؛ از ثبت تکراری جلوگیری شد."
+                        } else {
+                            "سند «" + displayName + "» ذخیره شد؛ همه صفحات خوانده و پیش‌نویس بازبینی در دفتر اسناد مالی ثبت شد."
+                        }
+                    } else if (result.isFailure) {
+                        notice = "سند ذخیره شد، اما خواندن خودکار کامل نشد. فایل اصلی محفوظ است؛ " + result.exceptionOrNull()?.message.orEmpty()
+                    } else {
+                        notice = "سند ذخیره شد؛ متن قابل خواندن پیدا نشد. فایل اصلی محفوظ است."
+                    }
+                }
+            }
+        }
     }
     fun chosenName(extension: String): String {
         val base = safeFileName(documentName.ifBlank { "سند_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}" })
         return if (base.endsWith(extension, true)) base else "$base$extension"
     }
 
+
+
+    // Existing scans from older app versions are also queued once on opening this project.
+    LaunchedEffect(project) {
+        pendingScannedDrafts = SazehbanDatabase.get(context).scannedDocumentDrafts().pendingReview(
+            "local-default-organization", accountingProjectKeyForDocuments(project)
+        )
+        val pending = documents.filter {
+            it.extractedText.isBlank() && it.storedPath.isNotBlank() &&
+                (it.mimeType == "application/pdf" || it.mimeType.startsWith("image/"))
+        }
+        pending.forEach { document ->
+            val file = File(context.filesDir, document.storedPath)
+            if (file.exists()) {
+                ocrQueueMutex.withLock {
+                    ocrBusyId = document.id
+                    val result = runCatching { recognizeDocumentText(context, file, document.mimeType, ocrModelsReady) }
+                    ocrBusyId = null
+                    val raw = result.getOrNull().orEmpty()
+                    val index = documents.indexOfFirst { it.id == document.id }
+                    if (result.isSuccess && raw.isNotBlank() && index >= 0) {
+                        val detected = ReceiptInvoiceExtractor.classifyDocument(raw)
+                        val updated = documents[index].copy(
+                            category = detected ?: documents[index].category,
+                            extractedText = raw
+                        )
+                        documents[index] = updated
+                        saveProjectDocuments(context, project, documents)
+                        val documentType = detected ?: "UNKNOWN"
+                        val draft = ScannedDocumentDraftEntity(
+                            id = document.id,
+                            organizationId = "local-default-organization",
+                            projectId = accountingProjectKeyForDocuments(project),
+                            documentId = document.id,
+                            documentName = document.name,
+                            documentType = documentType,
+                            fileSha256 = sha256(file),
+                            mimeType = document.mimeType,
+                            attachmentPath = document.storedPath,
+                            ocrText = raw,
+                            extractionJson = scanExtractionPayload(raw, documentType),
+                            status = "REVIEW_REQUIRED",
+                            createdAt = document.addedAt,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        val draftDao = SazehbanDatabase.get(context).scannedDocumentDrafts()
+                        val inserted = draftDao.insert(draft)
+                        pendingScannedDrafts = draftDao.pendingReview(draft.organizationId, draft.projectId)
+                        notice = if (inserted == -1L) "سند قبلی از قبل در صف بازبینی وجود دارد."
+                            else "خواندن خودکار سند قدیمی «" + document.name + "» تکمیل شد."
+                    } else if (result.isFailure) {
+                        notice = "خواندن خودکار «" + document.name + "» ناموفق بود؛ فایل اصلی محفوظ است."
+                    }
+                }
+            }
+        }
+    }
 
     val exportTxtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) {
@@ -394,6 +611,88 @@ private fun ProjectDocumentsScreen(project: String) {
         }
     }
 
+    invoiceReviewDraft?.let { scanned ->
+        AlertDialog(
+            onDismissRequest = { if (!invoiceSaving) invoiceReviewDraft = null },
+            title = { Text("بازبینی فاکتور اسکن‌شده") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text("اطلاعات استخراج‌شده را با تصویر اصل فاکتور تطبیق دهید. فقط پس از تأیید شما یک پیش‌نویس خرید ایجاد می‌شود؛ پرداخت یا تسویه ثبت نخواهد شد.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(invoiceVendor, { invoiceVendor = it }, label = { Text("نام فروشنده") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceNumber, { invoiceNumber = it }, label = { Text("شماره فاکتور") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceDate, { invoiceDate = it }, label = { Text("تاریخ YYYY/MM/DD (شمسی یا میلادی)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceSubtotal, { invoiceSubtotal = it }, label = { Text("جمع جزء") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceDiscount, { invoiceDiscount = it }, label = { Text("تخفیف") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceTax, { invoiceTax = it }, label = { Text("مالیات") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceTotal, { invoiceTotal = it }, label = { Text("جمع کل") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(invoiceCurrency, { invoiceCurrency = it.trim().uppercase(Locale.ROOT) }, label = { Text("واحد پول: IRR یا USD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("مبالغ تومان و درهم بدون تبدیل خودکار پذیرفته نمی‌شوند. واحد پول و همه ارقام را از روی اصل سند کنترل کنید.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !invoiceSaving, onClick = {
+                    invoiceSaving = true
+                    documentScope.launch {
+                        val result = runCatching {
+                            ScannedInvoiceDraftRegistrar.registerReviewedInvoice(
+                                SazehbanDatabase.get(context), scanned,
+                                invoiceVendor, invoiceNumber, invoiceDate,
+                                invoiceSubtotal, invoiceDiscount, invoiceTax, invoiceTotal,
+                                invoiceCurrency, "LOCAL_REVIEW"
+                            )
+                        }
+                        invoiceSaving = false
+                        result.onSuccess { registered ->
+                            pendingScannedDrafts = SazehbanDatabase.get(context).scannedDocumentDrafts().pendingReview(
+                                scanned.organizationId, scanned.projectId
+                            )
+                            invoiceReviewDraft = null
+                            notice = "پیش‌نویس فاکتور ایجاد شد. ${registered.insertedLines} ردیف منتقل شد؛ هیچ پرداختی ثبت نشده است." +
+                                if (registered.warnings.isNotEmpty()) " " + registered.warnings.joinToString(" ") else ""
+                        }.onFailure { error ->
+                            notice = "ثبت پیش‌نویس انجام نشد: ${error.message ?: "اطلاعات نیازمند بازبینی است."}"
+                        }
+                    }
+                }) { Text(if (invoiceSaving) "در حال ثبت…" else "تأیید و ایجاد پیش‌نویس") }
+            },
+            dismissButton = { TextButton(enabled = !invoiceSaving, onClick = { invoiceReviewDraft = null }) { Text("انصراف") } }
+        )
+    }
+
+    receiptReviewDraft?.let { scanned ->
+        AlertDialog(
+            onDismissRequest = { if (!receiptSaving) receiptReviewDraft = null },
+            title = { Text("تطبیق فیش بانکی با طرف حساب") },
+            text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("اطلاعات را با اصل فیش تطبیق دهید. این عملیات فقط رسید پیش‌نویس می‌سازد و پرداخت یا تسویه ثبت نمی‌کند.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(receiptVendor, { receiptVendor = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام دقیق فروشنده / دریافت‌کننده") })
+                    OutlinedTextField(receiptAmount, { receiptAmount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("مبلغ به ریال") })
+                    OutlinedTextField(receiptDate, { receiptDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("تاریخ فیش (شمسی یا میلادی)") })
+                    OutlinedTextField(receiptDescription, { receiptDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("شرح") })
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !receiptSaving, onClick = {
+                    receiptSaving = true
+                    documentScope.launch {
+                        val result = runCatching { ScannedReceiptDraftRegistrar.registerReviewedReceipt(SazehbanDatabase.get(context), scanned, receiptVendor, receiptAmount, receiptDate, receiptDescription, "LOCAL_REVIEW") }
+                        receiptSaving = false
+                        result.onSuccess {
+                            SazehbanDatabase.get(context).scannedDocumentDrafts().updateStatus(scanned.id, scanned.organizationId, scanned.projectId, "RECEIPT_DRAFT_CREATED", System.currentTimeMillis())
+                            pendingScannedDrafts = SazehbanDatabase.get(context).scannedDocumentDrafts().pendingReview(scanned.organizationId, scanned.projectId)
+                            receiptReviewDraft = null
+                            notice = "رسید پیش‌نویس به پرونده طرف حساب متصل شد؛ پرداخت قطعی یا تسویه انجام نشد."
+                        }.onFailure { error -> notice = "ثبت پیش‌نویس فیش انجام نشد: " + (error.message ?: "اطلاعات را بررسی کنید.") }
+                    }
+                }) { Text(if (receiptSaving) "در حال ثبت…" else "تأیید و ثبت پیش‌نویس") }
+            },
+            dismissButton = { TextButton(enabled = !receiptSaving, onClick = { receiptReviewDraft = null }) { Text("انصراف") } }
+        )
+    }
     reviewDocument?.let { doc ->
         AlertDialog(
             onDismissRequest = { reviewDocument = null },
@@ -420,8 +719,14 @@ private fun ProjectDocumentsScreen(project: String) {
                     val index = documents.indexOfFirst { it.id == doc.id }
                     if (index >= 0) documents[index] = updated
                     saveProjectDocuments(context, project, documents)
+                    documentScope.launch {
+                        val dao = SazehbanDatabase.get(context).scannedDocumentDrafts()
+                        dao.updateStatus(doc.id, "local-default-organization", accountingProjectKeyForDocuments(project),
+                            "REVIEWED_NO_LEDGER_ENTRY", System.currentTimeMillis())
+                        pendingScannedDrafts = dao.pendingReview("local-default-organization", accountingProjectKeyForDocuments(project))
+                    }
                     reviewDocument = null
-                    notice = "متن و دسته‌بندی در پرونده همین پروژه ذخیره شد."
+                    notice = "متن و دسته‌بندی ذخیره شد؛ بازبینی سند پایان یافت و هیچ پرداختی ثبت نشد."
                 }) { Text("تأیید و ذخیره") }
             },
             dismissButton = { TextButton(onClick = { reviewDocument = null }) { Text("انصراف") } }
@@ -519,6 +824,80 @@ if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Card {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("صف بازبینی هوشمند اسناد مالی • ${pendingScannedDrafts.size}", style = MaterialTheme.typography.titleMedium)
+                    Text("اسناد پس از OCR ابتدا اینجا بررسی می‌شوند. فیش بانکی، رسید و قبض به‌تنهایی مجوز ثبت پرداخت یا تسویه نیستند.", style = MaterialTheme.typography.bodySmall)
+                    pendingScannedDrafts.forEach { scanned ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(scanned.documentName, style = MaterialTheme.typography.bodyMedium)
+                                Text(scanned.documentType, style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (scanned.documentType == "فاکتور خرید") {
+                                TextButton(onClick = {
+                                    val json = JSONObject(scanned.extractionJson)
+                                    fun value(key: String): String = json.optJSONObject(key)?.opt("value")
+                                        ?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty()
+                                    invoiceVendor = value("vendorName")
+                                    invoiceNumber = value("invoiceNumber")
+                                    invoiceDate = value("issueDateText")
+                                    val detectedCurrency = value("currency").takeIf { it in setOf("IRR", "USD") }.orEmpty()
+                                    invoiceCurrency = detectedCurrency
+                                    fun amountForEdit(key: String): String {
+                                        val raw = value(key)
+                                        if (raw.isBlank()) return raw
+                                        if (detectedCurrency !in setOf("IRR", "USD")) return ""
+                                        if (detectedCurrency == "IRR") return raw
+                                        return runCatching {
+                                            java.math.BigDecimal(raw).movePointLeft(2).stripTrailingZeros().toPlainString()
+                                        }.getOrDefault("")
+                                    }
+                                    invoiceSubtotal = amountForEdit("subtotalMinor")
+                                    invoiceDiscount = amountForEdit("discountMinor")
+                                    invoiceTax = amountForEdit("taxMinor")
+                                    invoiceTotal = amountForEdit("totalMinor")
+                                    invoiceReviewDraft = scanned
+                                }) { Text("بازبینی و ثبت پیش‌نویس") }
+                            } else if (scanned.documentType == "فیش بانکی") {
+                                Column(horizontalAlignment = Alignment.End) {
+                                    TextButton(onClick = {
+                                        val json = JSONObject(scanned.extractionJson)
+                                        fun value(key: String): String = json.optJSONObject(key)?.opt("value")
+                                            ?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty()
+                                        receiptVendor = value("vendorName")
+                                        receiptAmount = value("totalMinor")
+                                        receiptDate = value("issueDateText")
+                                        receiptDescription = "فیش بانکی: " + scanned.documentName
+                                        receiptReviewDraft = scanned
+                                    }) { Text("تطبیق و ثبت پیش‌نویس فیش") }
+                                    TextButton(onClick = {
+                                        val doc = documents.firstOrNull { it.id == scanned.documentId }
+                                        if (doc != null) {
+                                            reviewedText = doc.extractedText
+                                            reviewedName = doc.name
+                                            reviewedCategory = doc.category
+                                            reviewDocument = doc
+                                        } else notice = "فایل سند در فهرست پروژه پیدا نشد؛ اصل سند حذف نشده است."
+                                    }) { Text("مشاهده متن") }
+                                }
+                            } else {
+                                TextButton(onClick = {
+                                    val doc = documents.firstOrNull { it.id == scanned.documentId }
+                                    if (doc != null) {
+                                        reviewedText = doc.extractedText
+                                        reviewedName = doc.name
+                                        reviewedCategory = doc.category
+                                        reviewDocument = doc
+                                    } else {
+                                        notice = "فایل سند در فهرست پروژه پیدا نشد؛ اصل سند حذف نشده است."
+                                    }
+                                }) { Text("بازبینی متن") }
+                            }
+                        }
+                    }
+                }
+            }
             val filtered = documents.filter { SazehbanSearch.matchesAny(search, it.name, it.category, it.mimeType, it.extractedText) }
             if (filtered.isEmpty()) Text("سندی مطابق جست‌وجو پیدا نشد.")
             filtered.forEach { doc ->
@@ -547,51 +926,40 @@ if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if ((doc.mimeType.startsWith("image/") || doc.mimeType == "application/pdf") && doc.storedPath.isNotBlank()) {
                                 OutlinedButton(enabled = ocrBusyId == null, onClick = {
-                                    val file = File(context.filesDir, doc.storedPath)
-                                    if (!file.exists()) notice = "فایل تصویر در حافظه پروژه پیدا نشد."
-                                    else {
-                                        ocrBusyId = doc.id
-                                        documentScope.launch {
-                                            val result = runCatching {
-                                                if (doc.mimeType == "application/pdf") {
-                                                    check(ocrModelsReady) { "برای خواندن PDF فارسی و عربی، ابتدا مدل‌های OCR را دریافت کنید." }
-                                                    withContext(Dispatchers.IO) { recognizePersianArabicPdf(context, file) }
-                                                } else if (ocrModelsReady) {
-                                                    withContext(Dispatchers.IO) { recognizePersianArabic(context, file) }
+                                    if (doc.extractedText.isNotBlank()) {
+                                        reviewedText = doc.extractedText
+                                        reviewedName = doc.name
+                                        reviewedCategory = doc.category
+                                        reviewDocument = doc
+                                    } else {
+                                        val file = File(context.filesDir, doc.storedPath)
+                                        if (!file.exists()) notice = "فایل سند در حافظه پروژه پیدا نشد."
+                                        else documentScope.launch {
+                                            ocrQueueMutex.withLock {
+                                                ocrBusyId = doc.id
+                                                val result = runCatching {
+                                                    recognizeDocumentText(context, file, doc.mimeType, ocrModelsReady)
+                                                }
+                                                ocrBusyId = null
+                                                val raw = result.getOrNull().orEmpty()
+                                                if (result.isFailure) {
+                                                    notice = "خواندن متن ناموفق بود؛ فایل اصلی محفوظ است. " + result.exceptionOrNull()?.message.orEmpty()
+                                                } else if (raw.isBlank()) {
+                                                    notice = "متنی از سند خوانده نشد؛ وضوح و جهت صفحات را بررسی کنید."
                                                 } else {
-                                                    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                                                    try {
-                                                        val image = InputImage.fromFilePath(context, providerUri(context, file))
-                                                        kotlinx.coroutines.suspendCancellableCoroutine<String> { continuation ->
-                                                            recognizer.process(image)
-                                                                .addOnSuccessListener { value -> if (continuation.isActive) continuation.resume(value.text.trim()) }
-                                                                .addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWith(Result.failure(error)) }
-                                                        }
-                                                    } finally {
-                                                        recognizer.close()
-                                                    }
+                                                    val updated = doc.copy(
+                                                        category = ReceiptInvoiceExtractor.classifyDocument(raw) ?: doc.category,
+                                                        extractedText = raw
+                                                    )
+                                                    val index = documents.indexOfFirst { it.id == doc.id }
+                                                    if (index >= 0) documents[index] = updated
+                                                    saveProjectDocuments(context, project, documents)
+                                                    reviewedText = raw
+                                                    reviewedName = updated.name
+                                                    reviewedCategory = updated.category
+                                                    reviewDocument = updated
+                                                    notice = "همه صفحات خوانده شد؛ متن و نوع سند را بازبینی کنید."
                                                 }
-                                            }
-                                            ocrBusyId = null
-                                            val raw = result.getOrNull().orEmpty()
-                                            if (result.isFailure) {
-                                                notice = "خواندن متن ناموفق بود؛ فایل اصلی محفوظ است. ${result.exceptionOrNull()?.message.orEmpty()}"
-                                            } else if (raw.isBlank()) {
-                                                notice = if (ocrModelsReady) "متنی از تصویر خوانده نشد؛ وضوح و جهت تصویر را بررسی کنید."
-                                                else "متنی خوانده نشد. برای اسناد فارسی و عربی ابتدا مدل‌های آفلاین را آماده کنید."
-                                            } else {
-                                                reviewedText = raw
-                                                reviewedName = doc.name
-                                                reviewedCategory = when {
-                                                    raw.contains("invoice", true) || raw.contains("receipt", true) || raw.contains("فاکتور") || raw.contains("رسید") -> "فاکتور و رسید"
-                                                    raw.contains("contract", true) || raw.contains("قرارداد") -> "قرارداد"
-                                                    raw.contains("permit", true) || raw.contains("مجوز") -> "مجوز"
-                                                    raw.contains("plan", true) || raw.contains("نقشه") -> "نقشه"
-                                                    else -> doc.category
-                                                }
-                                                reviewDocument = doc
-                                                notice = if (ocrModelsReady) "متن فارسی و عربی آماده بازبینی است؛ پیش از ثبت، آن را بررسی کنید."
-                                                else "متن لاتین استخراج شد؛ برای OCR فارسی و عربی مدل‌های آفلاین را آماده کنید."
                                             }
                                         }
                                     }
