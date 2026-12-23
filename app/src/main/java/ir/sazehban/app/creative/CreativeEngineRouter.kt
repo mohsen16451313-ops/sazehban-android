@@ -58,9 +58,10 @@ data class CreativeEngineRequest(
     val preferHighestQuality: Boolean = false
 ) {
     fun validate() {
-        require(width > 0 && height > 0)
-        require(durationSeconds > 0)
-        require(locale.isNotBlank())
+        require(width in 320..7680 && width % 2 == 0)
+        require(height in 320..4320 && height % 2 == 0)
+        require(durationSeconds in 1..3600)
+        require(locale.matches(Regex("[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*")))
     }
 }
 
