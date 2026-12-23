@@ -33,6 +33,19 @@ class CreativeScriptPlannerTest {
         assertEquals("ورود", plan.scenes[1].heading)
     }
 
+    @Test
+    fun preservesIntroductionBeforeExplicitSceneHeadings() {
+        val plan = CreativeScriptPlanner.compile(
+            CreativeScriptBrief(
+                title = "آزمایش",
+                script = "مقدمه داستان و معرفی جهان.\\n\\nصحنه ۱: آغاز\\nشخصیت وارد می‌شود."
+            )
+        )
+        assertEquals(2, plan.scenes.size)
+        assertEquals("مقدمه", plan.scenes.first().heading)
+        assertTrue(plan.scenes.first().narration.contains("معرفی جهان"))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsEmptyScript() {
         CreativeScriptPlanner.compile(CreativeScriptBrief("آزمایش", " "))
