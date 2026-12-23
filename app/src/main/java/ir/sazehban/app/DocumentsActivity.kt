@@ -654,6 +654,37 @@ private fun ProjectDocumentsScreen(project: String) {
         )
     }
 
+    receiptReviewDraft?.let { scanned ->
+        AlertDialog(
+            onDismissRequest = { if (!receiptSaving) receiptReviewDraft = null },
+            title = { Text("تطبیق فیش بانکی با طرف حساب") },
+            text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("اطلاعات را با اصل فیش تطبیق دهید. این عملیات فقط رسید پیش‌نویس می‌سازد و پرداخت یا تسویه ثبت نمی‌کند.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(receiptVendor, { receiptVendor = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام دقیق فروشنده / دریافت‌کننده") })
+                    OutlinedTextField(receiptAmount, { receiptAmount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("مبلغ به ریال") })
+                    OutlinedTextField(receiptDate, { receiptDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("تاریخ فیش (شمسی یا میلادی)") })
+                    OutlinedTextField(receiptDescription, { receiptDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("شرح") })
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !receiptSaving, onClick = {
+                    receiptSaving = true
+                    documentScope.launch {
+                        val result = runCatching { ScannedReceiptDraftRegistrar.registerReviewedReceipt(SazehbanDatabase.get(context), scanned, receiptVendor, receiptAmount, receiptDate, receiptDescription, "LOCAL_REVIEW") }
+                        receiptSaving = false
+                        result.onSuccess {
+                            SazehbanDatabase.get(context).scannedDocumentDrafts().updateStatus(scanned.id, scanned.organizationId, scanned.projectId, "RECEIPT_DRAFT_CREATED", System.currentTimeMillis())
+                            pendingScannedDrafts = SazehbanDatabase.get(context).scannedDocumentDrafts().pendingReview(scanned.organizationId, scanned.projectId)
+                            receiptReviewDraft = null
+                            notice = "رسید پیش‌نویس به پرونده طرف حساب متصل شد؛ پرداخت قطعی یا تسویه انجام نشد."
+                        }.onFailure { error -> notice = "ثبت پیش‌نویس فیش انجام نشد: " + (error.message ?: "اطلاعات را بررسی کنید.") }
+                    }
+                }) { Text(if (receiptSaving) "در حال ثبت…" else "تأیید و ثبت پیش‌نویس") }
+            },
+            dismissButton = { TextButton(enabled = !receiptSaving, onClick = { receiptReviewDraft = null }) { Text("انصراف") } }
+        )
+    }
     reviewDocument?.let { doc ->
         AlertDialog(
             onDismissRequest = { reviewDocument = null },
