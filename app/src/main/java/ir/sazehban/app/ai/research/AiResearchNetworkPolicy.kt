@@ -39,6 +39,20 @@ internal object AiResearchNetworkPolicy {
         return uri
     }
 
+    fun pinnedDns(expectedHost: String, addresses: List<InetAddress>): Dns {
+        require(addresses.isNotEmpty() && addresses.all(::isPublicAddress)) {
+            "فقط نشانی‌های عمومی تأییدشده مجاز هستند."
+        }
+        val normalizedHost = expectedHost.lowercase(Locale.ROOT)
+        val immutableAddresses = addresses.toList()
+        return Dns { requestedHost ->
+            if (!requestedHost.equals(normalizedHost, ignoreCase = true)) {
+                throw UnknownHostException("Research request attempted to resolve an unexpected host.")
+            }
+            immutableAddresses
+        }
+    }
+
     /**
      * Fail closed: every A/AAAA answer must be globally routable. This exact list
      * is then pinned into the OkHttp DNS callback for the lifetime of the request.

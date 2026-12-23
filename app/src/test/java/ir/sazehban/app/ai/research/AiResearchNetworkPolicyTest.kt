@@ -59,7 +59,8 @@ class AiResearchNetworkPolicyTest {
             // Expected: the resolver is pinned to one validated hostname.
         }
     }
-\n    private fun assertRejected(url: String) {
+
+    private fun assertRejected(url: String) {
         try {
             AiResearchNetworkPolicy.parseAndValidate(url)
             fail("Expected URL to be rejected: $url")
