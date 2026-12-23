@@ -48,6 +48,19 @@ class AiResearchNetworkPolicyTest {
 
 
     @Test
+    fun pinnedDnsRejectsAnUnvalidatedPrivateAddress() {
+        try {
+            AiResearchNetworkPolicy.pinnedDns(
+                "example.com",
+                listOf(InetAddress.getByName("127.0.0.1"))
+            )
+            fail("Private addresses must never be accepted by the pinned resolver")
+        } catch (_: IllegalArgumentException) {
+            // Expected: callers cannot bypass address validation.
+        }
+    }
+
+    @Test
     fun pinnedDnsReturnsOnlyValidatedAddressesForTheExpectedHost() {
         val pinned = listOf(InetAddress.getByName("1.1.1.1"))
         val dns = AiResearchNetworkPolicy.pinnedDns("example.com", pinned)

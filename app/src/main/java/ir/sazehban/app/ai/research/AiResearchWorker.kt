@@ -19,7 +19,10 @@ import java.util.concurrent.TimeUnit
  * Downloaded material is always UNVERIFIED and is never executed as an instruction.
  */
 class AiResearchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result =
+        AiResearchExecutionGate.runExclusive { doResearch() }
+
+    private suspend fun doResearch(): Result {
         val dao = SazehbanDatabase.get(applicationContext).aiKnowledge()
         val now = System.currentTimeMillis()
         val sources = runCatching { dao.dueSources(now, MAX_SOURCES_PER_RUN) }.getOrElse { return Result.retry() }

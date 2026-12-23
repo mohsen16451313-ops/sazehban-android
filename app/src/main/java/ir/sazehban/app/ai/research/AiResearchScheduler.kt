@@ -10,6 +10,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import ir.sazehban.app.data.AiResearchSourceEntity
 import ir.sazehban.app.data.SazehbanDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -41,7 +43,9 @@ object AiResearchScheduler {
 
     suspend fun addSource(context: Context, rawUrl: String, label: String, domain: String): String {
         val uri = AiResearchNetworkPolicy.parseAndValidate(rawUrl)
-        AiResearchNetworkPolicy.resolvePublicAddresses(requireNotNull(uri.host))
+        withContext(Dispatchers.IO) {
+            AiResearchNetworkPolicy.resolvePublicAddresses(requireNotNull(uri.host))
+        }
         require(label.trim().length in 2..100) { "عنوان منبع باید بین ۲ تا ۱۰۰ نویسه باشد." }
         require(domain.trim().length in 2..60) { "حوزه منبع نامعتبر است." }
         val now = System.currentTimeMillis()
