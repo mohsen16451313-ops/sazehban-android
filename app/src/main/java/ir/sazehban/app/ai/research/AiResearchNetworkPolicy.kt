@@ -45,11 +45,13 @@ internal object AiResearchNetworkPolicy {
         }
         val normalizedHost = expectedHost.lowercase(Locale.ROOT)
         val immutableAddresses = addresses.toList()
-        return Dns { requestedHost ->
-            if (!requestedHost.equals(normalizedHost, ignoreCase = true)) {
-                throw UnknownHostException("Research request attempted to resolve an unexpected host.")
+        return object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                if (!hostname.equals(normalizedHost, ignoreCase = true)) {
+                    throw UnknownHostException("Research request attempted to resolve an unexpected host.")
+                }
+                return immutableAddresses
             }
-            immutableAddresses
         }
     }
 
