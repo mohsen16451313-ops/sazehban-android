@@ -39,6 +39,15 @@ class AiResearchNetworkPolicyTest {
     }
 
     @Test
+    fun acceptsPublicGlobalUnicastIpv6Address() {
+        assertTrue(
+            AiResearchNetworkPolicy.isPublicAddress(
+                InetAddress.getByName("2606:4700:4700::1111")
+            )
+        )
+    }
+
+    @Test
     fun rejectsPrivateAndSpecialIpv6Ranges() {
         listOf(
             "::1", "fe80::1", "fc00::1", "ff02::1", "2001:db8::1", "2002::1",
