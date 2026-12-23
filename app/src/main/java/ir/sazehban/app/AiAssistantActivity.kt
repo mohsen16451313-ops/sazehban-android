@@ -396,11 +396,9 @@ private fun AiAssistantScreen(projectName: String) {
                     Text("ارسال خلاصه اطلاعات پروژه به هوش مصنوعی")
                 }
                 Text("با فعال‌سازی، خلاصه مالی و متن OCR اسناد همین پروژه به موتور انتخاب‌شده فرستاده می‌شود. ارسال فقط با رضایت بیرونی و تأیید جداگانه زیر مجاز است.", style = MaterialTheme.typography.bodySmall)
-                if (includeProjectContext || workforceRequiresApproval) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Checkbox(checked = approveSensitiveContext, onCheckedChange = { approveSensitiveContext = it })
-                        Text(if (includeProjectContext) "تأیید جداگانه ارسال خلاصه مالی و داخلی این پروژه" else "تأیید جداگانه پردازش درخواست حساس توسط موتور بیرونی")
-                    }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = approveSensitiveContext, onCheckedChange = { approveSensitiveContext = it })
+                    Text("تأیید جداگانه پردازش درخواست حساس و اطلاعات داخلی پروژه توسط موتور بیرونی")
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
