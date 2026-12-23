@@ -40,6 +40,13 @@ class CreativeProjectDraftTest {
     }
 
     @Test
+    fun rejectsImageUriWithoutPersistableContentScheme() {
+        assertThrows(IllegalArgumentException::class.java) {
+            draft(images = listOf("https://example.com/image.jpg")).validate()
+        }
+    }
+
+    @Test
     fun rejectsOutOfRangeImageDuration() {
         assertThrows(IllegalArgumentException::class.java) {
             draft(secondsPerImage = 1).validate()
