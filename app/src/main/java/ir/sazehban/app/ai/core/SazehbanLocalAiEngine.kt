@@ -1,6 +1,7 @@
 package ir.sazehban.app.ai.core
 
 import android.content.Context
+import ir.sazehban.app.data.SazehbanDatabase
 import java.text.Normalizer
 import java.util.Locale
 
@@ -45,7 +46,17 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
             AiLocalDataTools.readOnlyProjectContext(appContext, projectName)
         } else ""
 
-        val evidence = if (contextText.isNotBlank()) retrieve(normalized, contextText) else emptyList()
+        val projectEvidence = if (contextText.isNotBlank()) retrieve(normalized, contextText) else emptyList()
+        val verifiedKnowledge = runCatching {
+            SazehbanDatabase.get(appContext).aiKnowledge().allVerifiedKnowledge(100)
+        }.getOrDefault(emptyList())
+        val queryTerms = tokens(normalized).filter { it.length > 1 }.toSet()
+        val knowledgeEvidence = verifiedKnowledge.mapNotNull { document ->
+            val searchable = tokens(document.title + " " + document.plainText).toSet()
+            val overlap = queryTerms.intersect(searchable).size
+            if (overlap == 0) null else "دانش تأییدشده: ${document.title} | ناشر: ${document.sourceLabel} | نشانی: ${document.url} | " + document.plainText.take(420)
+        }.take(8)
+        val evidence = (projectEvidence + knowledgeEvidence).distinct().take(18)
         val reports = plan.assignments.map { assignment ->
             val relevant = if (contextText.isBlank()) emptyList() else retrieveForDomain(assignment.domain, contextText)
             buildString {
@@ -86,8 +97,8 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
         }
         val evidenceReport = if (contextText.isNotBlank()) {
             buildString {
-                appendLine("### شواهد بازیابی‌شده از پایگاه داده همین پروژه")
-                if (evidence.isEmpty()) appendLine("رکوردی با ارتباط متنی کافی پیدا نشد؛ نتیجه‌گیری عددی انجام نمی‌شود.")
+                appendLine("### شواهد محلی پروژه و دانش تأییدشده")
+                if (evidence.isEmpty()) appendLine("رکورد یا دانش تأییدشده با ارتباط متنی کافی پیدا نشد؛ نتیجه‌گیری عددی انجام نمی‌شود.")
                 else evidence.forEach { appendLine("- " + it) }
             }
         } else "داده‌های پروژه در این درخواست بارگذاری نشدند."
