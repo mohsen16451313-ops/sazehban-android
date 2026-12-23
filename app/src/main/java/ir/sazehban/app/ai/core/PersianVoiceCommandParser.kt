@@ -33,7 +33,7 @@ object PersianVoiceCommandParser {
             else -> Intent.UNKNOWN
         }
 
-        val amountMatch = Regex("""(?<![\\p{L}])([0-9][0-9,٬٫]*(?:\\.[0-9]+)?)\\s*(میلیارد|میلیون|هزار)?\\s*(تومان|تومن|ریال|دلار|درهم)?""")
+        val amountMatch = Regex("""(?<![\p{L}])([0-9][0-9,٬٫]*(?:\.[0-9]+)?)\s*(میلیارد|میلیون|هزار)?\s*(تومان|تومن|ریال|دلار|درهم)?""")
             .findAll(normalized).lastOrNull { it.groupValues[1].isNotBlank() }
         val currencyToken = amountMatch?.groupValues?.get(3).orEmpty()
         val currency = when (currencyToken) {
@@ -55,10 +55,10 @@ object PersianVoiceCommandParser {
         }
 
         val project = capture(normalized, listOf(
-            Regex("""(?:پروژه|حساب|پرونده)\\s+([آ-یA-Za-z0-9 _-]{2,40}?)(?=\\s+(?:برای|از|به|با|مبلغ|به مبلغ|خرید|هزینه|پرداخت)|$)""")
+            Regex("""(?:پروژه|حساب|پرونده)\s+([آ-یA-Za-z0-9 _-]{2,40}?)(?=\s+(?:برای|از|به|با|مبلغ|به مبلغ|خرید|هزینه|پرداخت)|$)""")
         ))
         val counterparty = capture(normalized, listOf(
-            Regex("""(?:از|به|فروشنده|طرف حساب)\\s+(?:آقای|اقای|خانم|مهندس|دکتر)?\\s*([آ-ی][آ-ی ]{1,35}?)(?=\\s+(?:به مبلغ|مبلغ|به ارزش|برای|در پروژه| بابت|بابت)|$)""")
+            Regex("""(?:از|به|فروشنده|طرف حساب)\s+(?:آقای|اقای|خانم|مهندس|دکتر)?\s*([آ-ی][آ-ی ]{1,35}?)(?=\s+(?:به مبلغ|مبلغ|به ارزش|برای|در پروژه| بابت|بابت)|$)""")
         ))
         val description = when {
             lower.contains("سیمان") -> "خرید سیمان"
@@ -90,5 +90,5 @@ object PersianVoiceCommandParser {
                 'ي' -> 'ی'; 'ك' -> 'ک'; '،' -> ','; else -> ch
             })
         }
-    }.replace(Regex("""\\s+"""), " ").trim()
+    }.replace(Regex("""\s+"""), " ").trim()
 }
