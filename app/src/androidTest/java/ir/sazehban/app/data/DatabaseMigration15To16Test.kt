@@ -80,14 +80,20 @@ class DatabaseMigration15To16Test {
             val sessionIndexes = database.query("PRAGMA index_list('ai_chat_sessions')")
             sessionIndexes.use {
                 var count = 0
-                while (it.moveToNext()) count++
+                while (it.moveToNext()) {
+                    val indexName = it.getString(it.getColumnIndexOrThrow("name"))
+                    if (!indexName.startsWith("sqlite_autoindex_")) count++
+                }
                 assertEquals(1, count)
             }
 
             val messageIndexes = database.query("PRAGMA index_list('ai_chat_messages')")
             messageIndexes.use {
                 var count = 0
-                while (it.moveToNext()) count++
+                while (it.moveToNext()) {
+                    val indexName = it.getString(it.getColumnIndexOrThrow("name"))
+                    if (!indexName.startsWith("sqlite_autoindex_")) count++
+                }
                 assertEquals(2, count)
             }
 
