@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.security.MessageDigest
 
 /**
@@ -29,7 +30,7 @@ data class CreativeProjectDraft(
     val updatedAt: Long,
     val storyBible: CreativeStoryBible? = null
 ) {
-    fun validate() {
+    fun validate(localAudioDirectory: File? = null) {
         require(projectId.isNotBlank() && projectId.length <= 256) { "شناسه پروژه نامعتبر است." }
         require(projectName.length <= 300) { "نام پروژه بیش از حد طولانی است." }
         require(scenario.length <= 100_000 && narration.length <= 100_000) { "متن پروژه بیش از حد طولانی است." }
@@ -40,10 +41,21 @@ data class CreativeProjectDraft(
             "فهرست تصاویر پروژه نامعتبر است؛ نشانی هر تصویر باید یک مجوز محتوایی معتبر باشد."
         }
         require(audioUri == null || (
-            audioUri.length <= 2_048 &&
-                runCatching { Uri.parse(audioUri).scheme == "content" }.getOrDefault(false)
+            audioUri.length <= 2_048 && runCatching {
+                val parsed = Uri.parse(audioUri)
+                when (parsed.scheme) {
+                    "content" -> true
+                    "file" -> {
+                        val allowedRoot = localAudioDirectory?.canonicalFile
+                        val candidate = File(parsed.path ?: "").canonicalFile
+                        allowedRoot != null &&
+                            candidate.path.startsWith(allowedRoot.path + File.separator)
+                    }
+                    else -> false
+                }
+            }.getOrDefault(false)
             )
-        ) { "نشانی فایل صوتی نامعتبر است." }
+        ) { "نشانی فایل صوتی نامعتبر است؛ فقط فایل محتوایی یا فایل داخلی همین برنامه پذیرفته می‌شود." }
         require(secondsPerImage in 2..15) { "مدت نمایش تصویر باید بین ۲ تا ۱۵ ثانیه باشد." }
         require(updatedAt >= 0L) { "زمان ذخیره پروژه نامعتبر است." }
         storyBible?.let { bible ->
@@ -73,7 +85,7 @@ private val Context.creativeDraftDataStore by preferencesDataStore(name = "creat
 
 class CreativeProjectDraftStore(private val context: Context) {
     suspend fun save(draft: CreativeProjectDraft) {
-        draft.validate()
+        draft.validate(File(context.filesDir, "media_exports"))
         val key = stringPreferencesKey(keyFor(draft.projectId))
         val encoded = encode(draft)
         require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_DRAFT_BYTES) {
@@ -90,7 +102,7 @@ class CreativeProjectDraftStore(private val context: Context) {
         val encoded = context.creativeDraftDataStore.data.first()[key] ?: return null
         return decode(encoded).also {
             require(it.projectId == projectId) { "شناسه پروژه ذخیره‌شده با درخواست مطابقت ندارد." }
-            it.validate()
+            it.validate(File(context.filesDir, "media_exports"))
         }
     }
 
