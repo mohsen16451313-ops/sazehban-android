@@ -83,7 +83,7 @@ private fun AiKnowledgeScreen() {
             Text("هسته تحلیل و حافظه داخل سازه‌بان است. اینترنت فقط برای دریافت منابعی است که خودتان اضافه می‌کنید؛ پس از دریافت، محتوا در حافظه محلی ذخیره می‌شود.")
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("افزودن منبع معتبر", style = MaterialTheme.typography.titleMedium)
+                    Text("افزودن منبع پژوهش", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(url, { url = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نشانی HTTPS یا RSS") }, singleLine = true)
                     OutlinedTextField(label, { label = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام ناشر یا منبع") }, singleLine = true)
                     OutlinedTextField(domain, { domain = it }, modifier = Modifier.fillMaxWidth(), label = { Text("حوزه (مثلاً construction، law، finance)") }, singleLine = true)
