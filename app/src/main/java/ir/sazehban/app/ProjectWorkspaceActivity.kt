@@ -83,7 +83,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
         try {
             data = withContext(Dispatchers.IO) {
                 val projectId = MessageDigest.getInstance("SHA-256")
-                    .digest(projectName.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                    .digest(projectName.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
                     .take(16).joinToString("") { "%02x".format(it) }
                 val db = SazehbanDatabase.get(context)
                 val org = "local-default-organization"
