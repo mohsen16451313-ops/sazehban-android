@@ -367,7 +367,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     var voicePreview by remember(project) { mutableStateOf("") }
     var isListening by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
-    LaunchedEffect(assistantAction, assistantCounterparty, contracts.size) {
+    LaunchedEffect(assistantAction, assistantCounterparty, contracts.map { it.id to it.name }) {
         if (assistantAction == "payment" && assistantCounterparty.isNotBlank() && contracts.isNotEmpty()) {
             val matches = contracts.filter {
                 it.name.contains(assistantCounterparty, ignoreCase = true) ||
