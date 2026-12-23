@@ -203,7 +203,7 @@ private fun recognizeBestTesseractCandidate(
                 engine.setPageSegMode(pageMode)
                 engine.setImage(candidate)
                 val text = engine.getUTF8Text().orEmpty().trim()
-                val confidence = engine.meanConfidence.toFloat()
+                val confidence = engine.meanConfidence().toFloat()
                 val score = confidence + minOf(text.length, 2000) * 0.005f
                 if (text.isNotBlank() && score > bestScore) {
                     bestScore = score
