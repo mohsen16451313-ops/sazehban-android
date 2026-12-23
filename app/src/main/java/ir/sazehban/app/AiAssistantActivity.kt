@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ir.sazehban.app.ai.AiEndpointConfig
 import ir.sazehban.app.ai.AiSecretStore
+import ir.sazehban.app.ai.core.PersianVoiceCommandParser
 import ir.sazehban.app.ai.core.AiCapability
 import ir.sazehban.app.ai.core.AiDataClass
 import ir.sazehban.app.ai.core.AiProviderRuntime
@@ -96,6 +97,7 @@ private fun AiAssistantScreen(projectName: String) {
     var model by remember { mutableStateOf(prefs.getString("model", "gemini-3.5-flash-lite") ?: "gemini-3.5-flash-lite") }
     var apiKey by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
+    val parsedVoiceCommand = remember(prompt) { PersianVoiceCommandParser.parse(prompt) }
     var answer by remember { mutableStateOf("") }
     var workforcePlanText by remember { mutableStateOf("مدیر مرکزی پس از دریافت درخواست، کارمندان تخصصی مرتبط را تعیین می‌کند.") }
     var workforceExecutionText by remember { mutableStateOf("") }
@@ -127,6 +129,7 @@ private fun AiAssistantScreen(projectName: String) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
             putExtra(RecognizerIntent.EXTRA_PROMPT, "پرسش خود را بیان کنید")
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
         try { speechInput.launch(intent) }
         catch (_: ActivityNotFoundException) { speechInputStatus = "موتور تشخیص گفتار روی دستگاه نصب یا فعال نیست." }
@@ -391,6 +394,43 @@ private fun AiAssistantScreen(projectName: String) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("درخواست شما", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("چه کاری برایتان انجام دهم؟") }, placeholder = { Text("مثلاً هزینه‌های پروژه را تحلیل کن…") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                if (parsedVoiceCommand.intent != PersianVoiceCommandParser.Intent.UNKNOWN) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text("برداشت اولیه از فرمان", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                when (parsedVoiceCommand.intent) {
+                                    PersianVoiceCommandParser.Intent.CREATE_EXPENSE_DRAFT -> "نوع درخواست: پیش‌نویس هزینه"
+                                    PersianVoiceCommandParser.Intent.REGISTER_BANK_RECEIPT_DRAFT -> "نوع درخواست: پیش‌نویس فیش بانکی"
+                                    PersianVoiceCommandParser.Intent.FIND_RECORDS -> "نوع درخواست: جست‌وجوی سوابق"
+                                    PersianVoiceCommandParser.Intent.CREATE_REPORT -> "نوع درخواست: تهیه گزارش"
+                                    PersianVoiceCommandParser.Intent.UNKNOWN -> "نوع درخواست: نامشخص"
+                                }
+                            )
+                            parsedVoiceCommand.amount?.let { amount ->
+                                Text("مبلغ شنیده‌شده: " + "%,d".format(Locale("fa", "IR"), amount))
+                            }
+                            parsedVoiceCommand.currency?.let { Text("واحد پول: " + it.name) }
+                            parsedVoiceCommand.projectHint?.let { Text("پروژه احتمالی: " + it) }
+                            parsedVoiceCommand.counterpartyHint?.let { Text("طرف حساب احتمالی: " + it) }
+                            parsedVoiceCommand.descriptionHint?.let { Text("شرح احتمالی: " + it) }
+                            if (parsedVoiceCommand.missingRequired.isNotEmpty()) {
+                                Text("موارد ناقص: " + parsedVoiceCommand.missingRequired.joinToString("، "))
+                            }
+                            parsedVoiceCommand.warnings.forEach { Text("هشدار: " + it, color = MaterialTheme.colorScheme.error) }
+                            Text(
+                                "این فقط پیش‌نمایش تشخیص گفتار است؛ هنوز سندی ثبت یا پرداختی انجام نشده است.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
                 OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }
                 OutlinedButton(enabled = !busy, onClick = { runRequest("برای یک فیلم کوتاه فارسی درباره پروژه، یک سناریوی اجرایی شامل عنوان، پیام اصلی، ۶ نمای تصویری با شرح حرکت دوربین، متن گویندگی فارسی هر نما، افکت‌های صوتی و پایان‌بندی بنویس. خروجی را به تفکیک نماها و آماده تولید ارائه کن. از ادعای تولید فایل ویدئویی خودداری کن.") }, modifier = Modifier.fillMaxWidth()) { Text("ساخت سناریو و استوری‌بورد فیلم با هوش مصنوعی") }
                 Text(speechInputStatus, style = MaterialTheme.typography.bodySmall)
