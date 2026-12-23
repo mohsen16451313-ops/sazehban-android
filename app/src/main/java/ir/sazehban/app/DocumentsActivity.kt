@@ -44,6 +44,7 @@ import kotlinx.coroutines.sync.withLock
 import ir.sazehban.app.data.ReceiptInvoiceExtractor
 import ir.sazehban.app.data.ScannedDocumentDraftEntity
 import ir.sazehban.app.data.ScannedInvoiceDraftRegistrar
+import ir.sazehban.app.data.ScannedReceiptDraftRegistrar
 import ir.sazehban.app.data.SazehbanDatabase
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
@@ -391,6 +392,12 @@ private fun ProjectDocumentsScreen(project: String) {
     var invoiceTotal by remember { mutableStateOf("") }
     var invoiceCurrency by remember { mutableStateOf("") }
     var invoiceSaving by remember { mutableStateOf(false) }
+    var receiptReviewDraft by remember { mutableStateOf<ScannedDocumentDraftEntity?>(null) }
+    var receiptVendor by remember { mutableStateOf("") }
+    var receiptAmount by remember { mutableStateOf("") }
+    var receiptDate by remember { mutableStateOf("") }
+    var receiptDescription by remember { mutableStateOf("") }
+    var receiptSaving by remember { mutableStateOf(false) }
 
     fun addStoredFile(file: File, mime: String, displayName: String, selectedCategory: String = category) {
         val relative = file.relativeTo(context.filesDir).path
