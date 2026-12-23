@@ -152,7 +152,7 @@ object AiWorkflowEngine {
         require(result.summary.isNotBlank() && result.summary.length <= 4_000) {
             "خلاصه نتیجه خالی یا بیش از حد مجاز است."
         }
-        require(result.confidence in 0.0..1.0) { "سطح اطمینان باید بین صفر و یک باشد." }
+        require(result.confidence == null || result.confidence in 0.0..1.0) { "سطح اطمینان باید ناموجود یا بین صفر و یک باشد." }
         require(result.evidenceRefs.size <= 32 && result.evidenceRefs.all { it.isNotBlank() && it.length <= 512 }) {
             "ارجاع شواهد نامعتبر است."
         }
