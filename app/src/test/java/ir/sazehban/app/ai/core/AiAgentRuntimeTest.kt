@@ -52,7 +52,7 @@ class AiAgentRuntimeTest {
         val result = dispatcher.dispatchNext("org-1", "project-1", "workflow-agent-test")
         assertTrue(result is AiWorkflowDispatchResult.Completed)
         assertEquals(AiWorkflowTaskStatus.SUCCEEDED, store.snapshot!!.tasks.single().status)
-        assertEquals(1, store.snapshot!!.revision)
+        assertEquals(2, store.snapshot!!.revision)
     }
 
     @Test
