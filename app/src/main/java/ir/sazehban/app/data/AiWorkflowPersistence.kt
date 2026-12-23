@@ -68,7 +68,7 @@ interface AiWorkflowDao {
     @Query("SELECT * FROM ai_workflow_runs WHERE id = :workflowId AND organizationId = :organizationId AND projectId IS :projectId LIMIT 1")
     suspend fun findRun(organizationId: String, projectId: String?, workflowId: String): AiWorkflowRunEntity?
 
-    @Query("SELECT * FROM ai_workflow_tasks WHERE workflowId = :workflowId AND organizationId = :organizationId AND projectId IS :projectId ORDER BY rowid")
+    @Query("SELECT * FROM ai_workflow_tasks WHERE workflowId = :workflowId AND organizationId = :organizationId AND projectId IS :projectId ORDER BY taskId")
     suspend fun tasks(organizationId: String, projectId: String?, workflowId: String): List<AiWorkflowTaskEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -164,7 +164,7 @@ class AiWorkflowRepository(private val database: SazehbanDatabase) {
         val run = dao.findRun(organizationId, projectId, workflowId) ?: return null
         val tasks = dao.tasks(organizationId, projectId, workflowId).map { entity ->
             val dependencies = parseStringArray(entity.dependenciesJson)
-            val refs = parseStringArray(entity.evidenceRefsJson)
+            val refs = parseStringArrayList(entity.evidenceRefsJson)
             val status = runCatching { AiWorkflowTaskStatus.valueOf(entity.status) }
                 .getOrElse { AiWorkflowTaskStatus.FAILED }
             val result = entity.resultSummary?.takeIf { it.isNotBlank() }?.let {
