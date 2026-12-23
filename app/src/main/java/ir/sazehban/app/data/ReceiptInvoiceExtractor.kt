@@ -26,9 +26,9 @@ data class InvoiceExtractionDraft(
 ) { val requiresHumanReview: Boolean = true }
 
 object ReceiptInvoiceExtractor {
-    private val amountRegex = Regex("""(?<![\\p{L}\\d])([0-9][0-9,٬٫. ]{0,18})""")
-    private val dateRegex = Regex("""(?<!\\d)(1[34]\\d{2}|20\\d{2})[/-](0?[1-9]|1[0-2])[/-](0?[1-9]|[12]\\d|3[01])(?!\\d)""")
-    private val bidiControls = setOf('\\u200e', '\\u200f', '\\u202a', '\\u202b', '\\u202c', '\\u202d', '\\u202e', '\\u2066', '\\u2067', '\\u2068', '\\u2069')
+    private val amountRegex = Regex("""(?<![\p{L}\d])([0-9][0-9,٬٫. ]{0,18})""")
+    private val dateRegex = Regex("""(?<!\d)(1[34]\d{2}|20\d{2})[/-](0?[1-9]|1[0-2])[/-](0?[1-9]|[12]\d|3[01])(?!\d)""")
+    private val bidiControls = setOf('\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069')
 
     fun normalizeOcrText(input: String): String = buildString(input.length) {
         input.forEach { c ->
@@ -39,11 +39,11 @@ object ReceiptInvoiceExtractor {
                 'ك' -> 'ک'
                 '٬', '،' -> ','
                 '٫' -> '.'
-                '\\u00A0', '\\u2007', '\\u202f' -> ' '
+                '\u00A0', '\u2007', '\u202f' -> ' '
                 else -> c
             })
         }
-    }.replace(Regex("[ \\t]+"), " ").trim()
+    }.replace(Regex("[ \t]+"), " ").trim()
 
     fun classifyDocument(ocrText: String): String? {
         val text = normalizeOcrText(ocrText).lowercase(Locale.ROOT)
@@ -73,7 +73,7 @@ object ReceiptInvoiceExtractor {
                 if (inline.isNotBlank()) return inline to line
                 val next = lines.getOrNull(index + 1)?.trim().orEmpty()
                 if (next.isNotBlank() && labels.none { next.startsWith(it, ignoreCase = true) }) {
-                    return next to "$line\\n$next"
+                    return next to "$line\n$next"
                 }
             }
             return null
