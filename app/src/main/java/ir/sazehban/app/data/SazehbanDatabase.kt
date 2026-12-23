@@ -434,7 +434,15 @@ interface CreativeProjectDraftDao {
     @Query("SELECT COUNT(*) FROM local_projects WHERE id = :projectId AND organizationId = :organizationId AND archived = 0")
     suspend fun activeProjectCount(organizationId: String, projectId: String): Int
 
-    @Query("SELECT * FROM creative_project_drafts WHERE organizationId = :organizationId AND projectId = :projectId LIMIT 1")
+    @Query("""
+        SELECT d.* FROM creative_project_drafts AS d
+        INNER JOIN local_projects AS p
+            ON p.id = d.projectId AND p.organizationId = d.organizationId
+        WHERE d.organizationId = :organizationId
+          AND d.projectId = :projectId
+          AND p.archived = 0
+        LIMIT 1
+    """)
     suspend fun findForProject(organizationId: String, projectId: String): CreativeProjectDraftEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
