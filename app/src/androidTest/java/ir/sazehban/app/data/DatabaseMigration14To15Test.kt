@@ -85,7 +85,10 @@ class DatabaseMigration14To15Test {
             val indexCursor = database.query("PRAGMA index_list('ai_response_feedback')")
             indexCursor.use {
                 var indexCount = 0
-                while (it.moveToNext()) indexCount++
+                while (it.moveToNext()) {
+                    val indexName = it.getString(it.getColumnIndexOrThrow("name"))
+                    if (!indexName.startsWith("sqlite_autoindex_")) indexCount++
+                }
                 assertEquals(2, indexCount)
             }
 
