@@ -68,6 +68,7 @@ private fun AiAssistantScreen(projectName: String) {
     var feedbackSaved by remember { mutableStateOf(false) }
     var workforceExecutionText by remember { mutableStateOf("") }
     var showSpecialistReports by remember { mutableStateOf(false) }
+    var showAdvancedTools by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("موتور داخلی سازه‌بان آماده است؛ پردازش بدون اینترنت انجام می‌شود.") }
     var busy by remember { mutableStateOf(false) }
     var includeProjectContext by remember { mutableStateOf(projectName.isNotBlank()) }
@@ -172,32 +173,34 @@ private fun AiAssistantScreen(projectName: String) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-            shape = MaterialTheme.shapes.large
-        ) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("دستیار هوشمند سازه‌بان", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text("پروژه فعال: " + projectName.ifBlank { "انتخاب نشده" }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text("درخواستت را بنویس یا با صدا بیان کن. مدیر مرکزی کار را بین کارمندان تخصصی تقسیم و خروجی را کنترل می‌کند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("موتور محلی فعال", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Text("مدل زبانی مولد در این نسخه نصب نیست؛ محدودیت‌ها شفاف اعلام می‌شوند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("سازه‌بان", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                Text("دستیار اجرایی پروژه", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("پروژه: " + projectName.ifBlank { "انتخاب نشده" }, style = MaterialTheme.typography.labelMedium)
             }
             TextButton(onClick = { context.startActivity(Intent(context, AiKnowledgeActivity::class.java)) }) {
                 Text("مرکز دانش")
             }
         }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            "موتور محلی و آفلاین فعال است؛ مدل زبانی مولد در این نسخه نصب نیست.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (lastAnsweredPrompt.isNotBlank()) {
+            SazehbanChatMessage("شما", lastAnsweredPrompt, isUser = true)
+        }
+        if (busy) {
+            SazehbanChatMessage("دستیار سازه‌بان", "در حال تحلیل درخواست و بررسی اطلاعات مجاز پروژه…", isUser = false)
+        } else if (answer.isNotBlank()) {
+            SazehbanChatMessage("دستیار سازه‌بان", answer, isUser = false)
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("درخواست شما", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = prompt,
@@ -327,14 +330,19 @@ private fun AiAssistantScreen(projectName: String) {
                         }
                     }
                 }
-                OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }
-                OutlinedButton(enabled = !busy, onClick = { runRequest("برای یک فیلم کوتاه فارسی درباره پروژه، یک سناریوی اجرایی شامل عنوان، پیام اصلی، ۶ نمای تصویری با شرح حرکت دوربین، متن گویندگی فارسی هر نما، افکت‌های صوتی و پایان‌بندی بنویس. خروجی را به تفکیک نماها و آماده تولید ارائه کن. از ادعای تولید فایل ویدئویی خودداری کن.") }, modifier = Modifier.fillMaxWidth()) { Text("ساخت سناریو و استوری‌بورد فیلم با هوش مصنوعی") }
-                Text(speechInputStatus, style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = includeProjectContext, onCheckedChange = { includeProjectContext = it })
-                    Text("خواندن اطلاعات پروژه از پایگاه داده همین گوشی")
+                TextButton(onClick = { showAdvancedTools = !showAdvancedTools }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (showAdvancedTools) "بستن امکانات بیشتر" else "امکانات بیشتر و تنظیمات")
                 }
-                Text("با فعال‌سازی، موتور داخلی اطلاعات مجاز همین پروژه را از پایگاه داده محلی می‌خواند؛ هیچ داده‌ای از دستگاه خارج نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                if (showAdvancedTools) {
+                    OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }
+                    OutlinedButton(enabled = !busy, onClick = { runRequest("برای یک فیلم کوتاه فارسی درباره پروژه، یک سناریوی اجرایی شامل عنوان، پیام اصلی، ۶ نمای تصویری با شرح حرکت دوربین، متن گویندگی فارسی هر نما، افکت‌های صوتی و پایان‌بندی بنویس. خروجی را به تفکیک نماها و آماده تولید ارائه کن. از ادعای تولید فایل ویدئویی خودداری کن.") }, modifier = Modifier.fillMaxWidth()) { Text("ساخت سناریو و استوری‌بورد") }
+                    Text(speechInputStatus, style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = includeProjectContext, onCheckedChange = { includeProjectContext = it })
+                        Text("خواندن اطلاعات پروژه از پایگاه داده همین گوشی")
+                    }
+                    Text("با فعال‌سازی، موتور داخلی اطلاعات مجاز همین پروژه را فقط از پایگاه داده محلی می‌خواند.", style = MaterialTheme.typography.bodySmall)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         enabled = !busy && prompt.isNotBlank(),
@@ -355,8 +363,6 @@ private fun AiAssistantScreen(projectName: String) {
                         }
                         if (showSpecialistReports) Text(workforceExecutionText, style = MaterialTheme.typography.bodySmall)
                     }
-                    Text("گزارش نهایی مدیر مرکزی", style = MaterialTheme.typography.titleSmall)
-                    Text(answer, style = MaterialTheme.typography.bodyMedium)
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("بازخورد برای بهبود کیفیت تحلیل", style = MaterialTheme.typography.titleSmall)
@@ -438,7 +444,6 @@ private fun AiAssistantScreen(projectName: String) {
                     }
                     Text(speechStatus, style = MaterialTheme.typography.bodySmall)
                 }
-            }
         }
         Text(status, color = if(status.contains("ناموفق") || status.contains("نیست") || status.contains("لازم") || status.contains("معتبر")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
         Text("محدودیت رسانه: موتور استدلال داخلی فعلاً متن، تحلیل و طرح سناریو را پشتیبانی می‌کند؛ تولید مولد تصویر و انیمیشن ویدئویی هنوز به موتور داخلی جداگانه نیاز دارد. خواندن صوتی فعلاً از سرویس گفتار نصب‌شده روی Android استفاده می‌کند.", style = MaterialTheme.typography.bodySmall)

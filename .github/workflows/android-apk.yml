@@ -71,6 +71,9 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
+          # GitHub-hosted Ubuntu runners expose KVM. Keep acceleration enabled;
+          # disabling it adds -accel off, which current Android Emulator rejects.
+          disable-linux-hardware-acceleration: false
           script: gradle connectedDebugAndroidTest --stacktrace
       - name: Build debug APK (test only)
         run: gradle assembleDebug --stacktrace
