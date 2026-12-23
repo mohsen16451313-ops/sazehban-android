@@ -27,6 +27,9 @@
             android:name=".AiAssistantActivity"
             android:exported="false" />
         <activity
+            android:name=".AiKnowledgeActivity"
+            android:exported="false" />
+        <activity
             android:name=".FinanceActivity"
             android:exported="false" />
         <activity
