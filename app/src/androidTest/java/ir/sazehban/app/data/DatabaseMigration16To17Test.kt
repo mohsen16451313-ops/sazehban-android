@@ -105,6 +105,13 @@ class DatabaseMigration16To17Test {
             )
             val repository = AiWorkflowRepository(migrated)
             repository.save("workflow-org", "workflow-migration-project", started)
+            var staleSnapshotRejected = false
+            try {
+                repository.save("workflow-org", "workflow-migration-project", started)
+            } catch (_: IllegalArgumentException) {
+                staleSnapshotRejected = true
+            }
+            assertTrue("ذخیره نسخه تکراری/قدیمی باید رد شود.", staleSnapshotRejected)
 
             val loaded = repository.load("workflow-org", "workflow-migration-project", "restart-workflow")
             assertNotNull(loaded)
