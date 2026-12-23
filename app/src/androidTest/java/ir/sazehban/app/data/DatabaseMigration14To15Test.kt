@@ -58,7 +58,11 @@ class DatabaseMigration14To15Test {
             context,
             SazehbanDatabase::class.java,
             databaseName
-        ).addMigrations(SazehbanDatabase.MIGRATION_14_15, SazehbanDatabase.MIGRATION_15_16).build()
+        ).addMigrations(
+                SazehbanDatabase.MIGRATION_14_15,
+                SazehbanDatabase.MIGRATION_15_16,
+                SazehbanDatabase.MIGRATION_16_17
+            ).build()
 
         try {
             val database = migratedDatabase.openHelper.writableDatabase
