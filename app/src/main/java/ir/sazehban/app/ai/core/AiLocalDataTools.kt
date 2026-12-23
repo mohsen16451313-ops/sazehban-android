@@ -16,7 +16,7 @@ object AiLocalDataTools {
 
     private fun projectId(name: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
-            .digest(name.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+            .digest(name.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
         return digest.take(16).joinToString("") { "%02x".format(Locale.ROOT, it) }
     }
 
