@@ -72,7 +72,6 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
-    implementation("com.google.mlkit:genai-prompt:1.0.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     // Optional on-device Persian/Arabic OCR; language models are downloaded on demand.
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
