@@ -439,6 +439,58 @@ private fun ProjectDocumentsScreen(project: String) {
     }
 
 
+
+    // Existing scans from older app versions are also queued once on opening this project.
+    LaunchedEffect(project) {
+        val pending = documents.filter {
+            it.extractedText.isBlank() && it.storedPath.isNotBlank() &&
+                (it.mimeType == "application/pdf" || it.mimeType.startsWith("image/"))
+        }
+        pending.forEach { document ->
+            val file = File(context.filesDir, document.storedPath)
+            if (file.exists()) {
+                ocrQueueMutex.withLock {
+                    ocrBusyId = document.id
+                    val result = runCatching { recognizeDocumentText(context, file, document.mimeType, ocrModelsReady) }
+                    ocrBusyId = null
+                    val raw = result.getOrNull().orEmpty()
+                    val index = documents.indexOfFirst { it.id == document.id }
+                    if (result.isSuccess && raw.isNotBlank() && index >= 0) {
+                        val detected = ReceiptInvoiceExtractor.classifyDocument(raw)
+                        val updated = documents[index].copy(
+                            category = detected ?: documents[index].category,
+                            extractedText = raw
+                        )
+                        documents[index] = updated
+                        saveProjectDocuments(context, project, documents)
+                        val documentType = detected ?: "UNKNOWN"
+                        val draft = ScannedDocumentDraftEntity(
+                            id = document.id,
+                            organizationId = "local-default-organization",
+                            projectId = accountingProjectKeyForDocuments(project),
+                            documentId = document.id,
+                            documentName = document.name,
+                            documentType = documentType,
+                            fileSha256 = sha256(file),
+                            mimeType = document.mimeType,
+                            attachmentPath = document.storedPath,
+                            ocrText = raw,
+                            extractionJson = scanExtractionPayload(raw, documentType),
+                            status = "REVIEW_REQUIRED",
+                            createdAt = document.addedAt,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        val inserted = SazehbanDatabase.get(context).scannedDocumentDrafts().insert(draft)
+                        notice = if (inserted == -1L) "سند قبلی از قبل در صف بازبینی وجود دارد."
+                            else "خواندن خودکار سند قدیمی «" + document.name + "» تکمیل شد."
+                    } else if (result.isFailure) {
+                        notice = "خواندن خودکار «" + document.name + "» ناموفق بود؛ فایل اصلی محفوظ است."
+                    }
+                }
+            }
+        }
+    }
+
     val exportTxtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) {
             runCatching {
