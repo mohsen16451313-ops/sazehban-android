@@ -91,7 +91,7 @@ class CreativeRenderApiClient(
     }
 
     suspend fun getJob(jobId: String): JSONObject {
-        require(jobId.isNotBlank())
+        require(jobId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "شناسه job معتبر نیست." }
         return execute(get("v1/jobs/$jobId"))
     }
 
@@ -103,7 +103,7 @@ class CreativeRenderApiClient(
         return execute(request)
     }
 
-    private fun get(path: String): Request =
+    private suspend fun get(path: String): Request =
         authorizedBuilder(path).get().build()
 
     private suspend fun authorizedBuilder(path: String): Request.Builder {
