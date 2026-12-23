@@ -126,6 +126,9 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
     var bibleProps by remember(projectId) { mutableStateOf<List<CreativePropProfile>>(emptyList()) }
     var newCharacterName by remember(projectId) { mutableStateOf("") }
     var newCharacterAppearance by remember(projectId) { mutableStateOf("") }
+    var newCharacterWardrobe by remember(projectId) { mutableStateOf("") }
+    var newCharacterVoiceProfile by remember(projectId) { mutableStateOf("") }
+    var newCharacterWardrobeLocked by remember(projectId) { mutableStateOf(false) }
     var newLocationName by remember(projectId) { mutableStateOf("") }
     var newLocationDescription by remember(projectId) { mutableStateOf("") }
     var newPropName by remember(projectId) { mutableStateOf("") }
@@ -577,12 +580,29 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                     modifier = Modifier.fillMaxWidth(), label = { Text("نام شخصیت") }, singleLine = true)
                 OutlinedTextField(value = newCharacterAppearance, onValueChange = { newCharacterAppearance = it },
                     modifier = Modifier.fillMaxWidth(), label = { Text("چهره و ویژگی‌های ثابت") }, minLines = 2)
+                OutlinedTextField(value = newCharacterWardrobe, onValueChange = { newCharacterWardrobe = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("لباس پیش‌فرض شخصیت (اختیاری)") }, minLines = 1)
+                OutlinedTextField(value = newCharacterVoiceProfile, onValueChange = { newCharacterVoiceProfile = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("شناسه پروفایل صدا (اختیاری)") }, singleLine = true)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = newCharacterWardrobeLocked, onCheckedChange = { newCharacterWardrobeLocked = it })
+                    Text("لباس پیش‌فرض در پیوستگی داستان قفل شود")
+                }
                 Button(onClick = {
                     val name = newCharacterName.trim()
                     val appearance = newCharacterAppearance.trim()
                     if (name.isNotBlank() && appearance.isNotBlank() && bibleCharacters.size < 100) {
-                        bibleCharacters = bibleCharacters + CreativeCharacterProfile(UUID.randomUUID().toString(), name, appearance)
-                        newCharacterName = ""; newCharacterAppearance = ""
+                        val wardrobe = newCharacterWardrobe.trim().ifBlank { null }
+                        bibleCharacters = bibleCharacters + CreativeCharacterProfile(
+                            id = UUID.randomUUID().toString(),
+                            displayName = name,
+                            canonicalAppearance = appearance,
+                            voiceProfileId = newCharacterVoiceProfile.trim().ifBlank { null },
+                            defaultWardrobe = wardrobe,
+                            lockedTraits = if (newCharacterWardrobeLocked && wardrobe != null) setOf("wardrobe") else emptySet()
+                        )
+                        newCharacterName = ""; newCharacterAppearance = ""; newCharacterWardrobe = ""
+                        newCharacterVoiceProfile = ""; newCharacterWardrobeLocked = false
                     } else status = "نام و ویژگی‌های شخصیت را وارد کنید؛ سقف ۱۰۰ شخصیت است."
                 }) { Text("ثبت شخصیت") }
                 bibleCharacters.forEachIndexed { index, item ->
@@ -594,6 +614,31 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                             OutlinedTextField(value = item.canonicalAppearance, onValueChange = { value ->
                                 bibleCharacters = bibleCharacters.toMutableList().also { it[index] = item.copy(canonicalAppearance = value) }
                             }, modifier = Modifier.fillMaxWidth(), label = { Text("ویژگی‌های ثابت") }, minLines = 2)
+                            OutlinedTextField(value = item.defaultWardrobe.orEmpty(), onValueChange = { value ->
+                                val wardrobe = value.ifBlank { null }
+                                bibleCharacters = bibleCharacters.toMutableList().also {
+                                    it[index] = item.copy(
+                                        defaultWardrobe = wardrobe,
+                                        lockedTraits = if (wardrobe != null && "wardrobe" in item.lockedTraits) item.lockedTraits else item.lockedTraits - "wardrobe"
+                                    )
+                                }
+                            }, modifier = Modifier.fillMaxWidth(), label = { Text("لباس پیش‌فرض") }, minLines = 1)
+                            OutlinedTextField(value = item.voiceProfileId.orEmpty(), onValueChange = { value ->
+                                bibleCharacters = bibleCharacters.toMutableList().also { it[index] = item.copy(voiceProfileId = value.ifBlank { null }) }
+                            }, modifier = Modifier.fillMaxWidth(), label = { Text("شناسه پروفایل صدا") }, singleLine = true)
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = "wardrobe" in item.lockedTraits,
+                                    onCheckedChange = { checked ->
+                                        bibleCharacters = bibleCharacters.toMutableList().also {
+                                            it[index] = item.copy(lockedTraits = if (checked && !item.defaultWardrobe.isNullOrBlank())
+                                                item.lockedTraits + "wardrobe" else item.lockedTraits - "wardrobe")
+                                        }
+                                    },
+                                    enabled = !item.defaultWardrobe.isNullOrBlank()
+                                )
+                                Text("قفل لباس برای پیوستگی")
+                            }
                             TextButton(onClick = { bibleCharacters = bibleCharacters.filterNot { it.id == item.id } }) { Text("حذف شخصیت") }
                         }
                     }
