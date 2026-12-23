@@ -51,11 +51,36 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
             SazehbanDatabase.get(appContext).aiKnowledge().allVerifiedKnowledge(100)
         }.getOrDefault(emptyList())
         val queryTerms = tokens(normalized).filter { it.length > 1 }.toSet()
-        val knowledgeEvidence = verifiedKnowledge.mapNotNull { document ->
+        val knowledgeCandidates = verifiedKnowledge.mapNotNull { document ->
             val searchable = tokens(document.title + " " + document.plainText).toSet()
-            val overlap = queryTerms.intersect(searchable).size
-            if (overlap == 0) null else "دانش تأییدشده: ${document.title} | ناشر: ${document.sourceLabel} | نشانی: ${document.url} | " + document.plainText.take(420)
-        }.take(8)
+            val matchedTerms = queryTerms.intersect(searchable)
+            if (matchedTerms.isEmpty()) null else {
+                val corroboratingDomains = verifiedKnowledge.asSequence()
+                    .filter { it.id != document.id && it.sourceId != document.sourceId && it.domain != document.domain }
+                    .count { other ->
+                        matchedTerms.intersect(tokens(other.title + " " + other.plainText).toSet()).size >= 2
+                    }
+                val referenceTime = document.publishedAt ?: document.fetchedAt
+                val ageDays = ((System.currentTimeMillis() - referenceTime).coerceAtLeast(0L) / 86_400_000L)
+                val freshness = when {
+                    ageDays <= 30 -> "تازه (تا ۳۰ روز)"
+                    ageDays <= 180 -> "نسبتاً تازه (تا ۶ ماه)"
+                    ageDays <= 365 -> "قدیمی‌تر از ۶ ماه"
+                    else -> "قدیمی؛ نیازمند بازبینی"
+                }
+                val score = matchedTerms.size * 10 + corroboratingDomains.coerceAtMost(3) * 2 -
+                    (ageDays / 90).toInt().coerceAtMost(8)
+                Triple(score, document, "هم‌پوشانی موضوعی: " + matchedTerms.size +
+                    " واژه؛ دامنه‌های دیگرِ هم‌موضوع: " + corroboratingDomains +
+                    "؛ تازگی: " + freshness)
+            }
+        }.sortedByDescending { it.first }
+        val knowledgeEvidence = knowledgeCandidates.take(8).map { (_, document, quality) ->
+            "دانش تأییدشده (بازبینی انسانی): ${document.title} | ناشر: ${document.sourceLabel} | " +
+                quality + " | تاریخ انتشار/دریافت: " + java.text.DateFormat.getDateInstance().format(
+                    java.util.Date(document.publishedAt ?: document.fetchedAt)
+                ) + " | نشانی: ${document.url} | " + document.plainText.take(420)
+        }
         val evidence = (projectEvidence + knowledgeEvidence).distinct().take(18)
         val reports = plan.assignments.map { assignment ->
             val relevant = if (contextText.isBlank()) emptyList() else retrieveForDomain(assignment.domain, contextText)
