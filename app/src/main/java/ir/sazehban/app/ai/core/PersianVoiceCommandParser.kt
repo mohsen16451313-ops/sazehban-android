@@ -31,6 +31,7 @@ object PersianVoiceCommandParser {
             listOf("گزارش", "تحلیل", "بررسی وضعیت", "مقایسه", "خروجی pdf", "خروجی اکسل", "پی دی اف").any(lower::contains) -> Intent.CREATE_REPORT
             listOf("پیدا کن", "جستجو", "جست‌وجو", "بگرد", "در بیار", "درآور").any(lower::contains) -> Intent.FIND_RECORDS
             listOf("ثبت هزینه", "هزینه ثبت کن", "ثبت خرید", "خرید ثبت کن").any(lower::contains) -> Intent.CREATE_EXPENSE_DRAFT
+            lower.contains("خرید") && listOf("ثبت کن", "ثبت شود", "ثبتش کن").any(lower::contains) -> Intent.CREATE_EXPENSE_DRAFT
             listOf("ثبت پرداخت", "پرداخت به", "پرداخت کن", "واریز به", "واریز کن").any(lower::contains) -> Intent.CREATE_PAYMENT_DRAFT
             else -> Intent.UNKNOWN
         }
