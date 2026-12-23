@@ -36,7 +36,7 @@ data class CreativeScriptPlan(
 )
 
 object CreativeScriptPlanner {
-    private val headingPattern = Regex("(?m)^\\s*(?:صحنه|سکانس|scene)\\s*\\d*\\s*[:：-]\\s*(.+)$", RegexOption.IGNORE_CASE)
+    private val headingPattern = Regex("(?m)^\\s*(?:صحنه|سکانس|scene)\\s*[0-9۰-۹٠-٩]*\\s*[:：-]\\s*(.+)$", RegexOption.IGNORE_CASE)
 
     fun compile(brief: CreativeScriptBrief): CreativeScriptPlan {
         require(brief.title.isNotBlank()) { "عنوان فیلم خالی است." }
