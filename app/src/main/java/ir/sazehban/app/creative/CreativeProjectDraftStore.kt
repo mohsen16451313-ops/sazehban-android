@@ -122,7 +122,6 @@ class CreativeProjectDraftStore(
 
     suspend fun save(draft: CreativeProjectDraft) {
         draft.validate(File(context.filesDir, "media_exports"))
-        val key = stringPreferencesKey(keyFor(draft.projectId))
         val encoded = encode(draft)
         require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_DRAFT_BYTES) {
             "حجم پیش‌نویس از سقف ۵۱۲ کیلوبایت بیشتر است؛ تصاویر یا متن را کاهش دهید."
@@ -136,6 +135,9 @@ class CreativeProjectDraftStore(
         if (stored != null) {
             require(stored.organizationId == organizationId && stored.projectId == projectId) {
                 "مالکیت پیش‌نویس با سازمان و پروژه جاری مطابقت ندارد."
+            }
+            require(stored.schemaVersion in 1..SCHEMA_VERSION) {
+                "نسخه ثبت‌شده پیش‌نویس رسانه‌ای پشتیبانی نمی‌شود."
             }
             return decode(stored.payloadJson).also {
                 require(it.projectId == projectId) { "شناسه پروژه ذخیره‌شده با درخواست مطابقت ندارد." }
