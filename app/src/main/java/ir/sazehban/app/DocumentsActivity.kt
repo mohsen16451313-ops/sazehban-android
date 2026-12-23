@@ -43,6 +43,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ir.sazehban.app.data.ReceiptInvoiceExtractor
 import ir.sazehban.app.data.ScannedDocumentDraftEntity
+import ir.sazehban.app.data.SazehbanDatabase
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import com.googlecode.tesseract.android.TessBaseAPI
