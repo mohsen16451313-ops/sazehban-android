@@ -339,7 +339,7 @@ private fun AiAssistantScreen(projectName: String) {
                                             SazehbanDatabase.get(context).aiResponseFeedback().insert(
                                                 AiResponseFeedbackEntity(
                                                     id = java.util.UUID.randomUUID().toString(),
-                                                    projectId = lastAnsweredProject.ifBlank { "general" },
+                                                    projectId = feedbackProjectId(lastAnsweredProject),
                                                     requestText = lastAnsweredPrompt.take(4000),
                                                     responseDigest = digest,
                                                     rating = "USEFUL",
@@ -363,7 +363,7 @@ private fun AiAssistantScreen(projectName: String) {
                                             SazehbanDatabase.get(context).aiResponseFeedback().insert(
                                                 AiResponseFeedbackEntity(
                                                     id = java.util.UUID.randomUUID().toString(),
-                                                    projectId = lastAnsweredProject.ifBlank { "general" },
+                                                    projectId = feedbackProjectId(lastAnsweredProject),
                                                     requestText = lastAnsweredPrompt.take(4000),
                                                     responseDigest = digest,
                                                     rating = "NEEDS_IMPROVEMENT",
@@ -404,6 +404,15 @@ private fun AiAssistantScreen(projectName: String) {
         Text(status, color = if(status.contains("ناموفق") || status.contains("نیست") || status.contains("لازم") || status.contains("معتبر")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
         Text("محدودیت رسانه: موتور استدلال داخلی فعلاً متن، تحلیل و طرح سناریو را پشتیبانی می‌کند؛ تولید مولد تصویر و انیمیشن ویدئویی هنوز به موتور داخلی جداگانه نیاز دارد. خواندن صوتی فعلاً از سرویس گفتار نصب‌شده روی Android استفاده می‌کند.", style = MaterialTheme.typography.bodySmall)
     }
+}
+
+
+private fun feedbackProjectId(name: String): String {
+    val normalized = name.trim().lowercase(Locale.ROOT)
+    if (normalized.isBlank()) return "general"
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(normalized.toByteArray(Charsets.UTF_8))
+    return digest.take(16).joinToString("") { "%02x".format(Locale.ROOT, it) }
 }
 
 private fun normalizeAssistantInput(value: String): String {
