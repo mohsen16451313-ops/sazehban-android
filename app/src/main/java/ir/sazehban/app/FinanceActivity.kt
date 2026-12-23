@@ -326,6 +326,8 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     }
 
     var tab by remember(project) { mutableIntStateOf(0) }
+    var showContractForm by remember(project) { mutableStateOf(false) }
+    var showExpenseForm by remember(project) { mutableStateOf(false) }
     var contractorName by remember(project) { mutableStateOf("") }; var trade by remember(project) { mutableStateOf("") }; var contractTotal by remember(project) { mutableStateOf("") }
     var selectedContract by remember(project) { mutableStateOf<Long?>(null) }; var payAmount by remember(project) { mutableStateOf("") }; var payNote by remember(project) { mutableStateOf("") }
     var paymentRecorder by remember(project) { mutableStateOf("") }
@@ -481,8 +483,12 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
         }
         when(tab){
             0->{
-                Text(tr("تعریف استادکار / پیمانکار"),style=MaterialTheme.typography.titleMedium)
-                OutlinedTextField(contractorName,{contractorName=it},label={Text(tr("نام استادکار"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={ stopOrSpeak("contractor") }){Text(if (isListening && voiceTarget == "contractor") "■" else tr("🎙"))}})
+                TextButton(onClick = { showContractForm = !showContractForm }) {
+                    Text(if (showContractForm) "بستن فرم تعریف استادکار" else "＋ تعریف استادکار / پیمانکار")
+                }
+                if (showContractForm) {
+                    Text(tr("تعریف استادکار / پیمانکار"),style=MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(contractorName,{contractorName=it},label={Text(tr("نام استادکار"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={ stopOrSpeak("contractor") }){Text(if (isListening && voiceTarget == "contractor") "■" else tr("🎙"))}})
                 OutlinedTextField(trade,{trade=it},label={Text(tr("تخصص / شرح کار"))},modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(contractTotal,{contractTotal=financeFormatInput(it)},label={Text(tr("مبلغ کل قرارداد (ریال)"))},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
                 Button(onClick={
@@ -517,7 +523,8 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                         }
                     }
                 },modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پیش‌نویس استادکار"))}
-                Divider()
+                }
+                                Divider()
                 Text(tr("ثبت هر مرحله پرداخت"),style=MaterialTheme.typography.titleMedium)
                 filteredContracts.forEach{c->Card{Column(Modifier.fillMaxWidth().padding(10.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);val contractPaid = payments.filter { it.contractorId == c.id && it.settled }.fold(BigInteger.ZERO) { sum, item -> sum.add(BigInteger.valueOf(item.amount)) }; val contractBalance = BigInteger.valueOf(c.total).subtract(contractPaid); Text(tr("قرارداد: ")+financeMoney(c.total)+" ریال | پرداخت‌شده: "+financeMoney(contractPaid)+" | "+(if(contractBalance.signum()>=0) tr("مانده: ") + financeMoney(contractBalance) + " ریال" else tr("اضافه‌پرداخت: ") + financeMoney(contractBalance.negate()) + " ریال"))
                     Row{TextButton(onClick={selectedContract=c.id}){Text(if(selectedContract==c.id)tr("انتخاب شد") else tr("ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}
@@ -563,6 +570,10 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
                 Text(tr("جمع پرداخت‌های این پروژه: ")+financeMoney(totalPaid)+" ریال")
             }
             1->{
+                TextButton(onClick = { showExpenseForm = !showExpenseForm }) {
+                    Text(if (showExpenseForm) "بستن فرم ثبت هزینه" else "＋ ثبت هزینه جدید")
+                }
+                if (showExpenseForm) {
                 Text(tr("ثبت هزینه توسط کارمند"),style=MaterialTheme.typography.titleMedium)
                 Text(tr("پروژه فعال: $project"))
                 OutlinedTextField(employeeName,{employeeName=it},label={Text(tr("نام ثبت‌کننده"))},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={stopOrSpeak("employee")}){Text(tr("🎙"))}})
@@ -634,6 +645,7 @@ Text(tr("ریز پرداخت‌ها"),style=MaterialTheme.typography.titleMedium
             else->{
                 Text(tr("گردش تأیید هزینه‌ها"),style=MaterialTheme.typography.titleMedium)
                 Text(tr("حسابدار ابتدا بررسی می‌کند؛ سپس مدیر تأیید نهایی می‌دهد."))
+                }
                 OutlinedTextField(expenseSearch,{expenseSearch=it},label={Text(tr("جست‌وجوی هزینه با شرح، نام، مبلغ یا تاریخ"))},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={if(expenseSearch.isNotBlank()) TextButton(onClick={expenseSearch=""}){Text("پاک")}})
 filteredExpenses.forEach{e->Card{Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text(e.title+" — "+financeMoney(e.amount)+" ریال",style=MaterialTheme.typography.titleSmall)
