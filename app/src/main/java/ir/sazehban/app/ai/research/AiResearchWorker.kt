@@ -57,6 +57,7 @@ class AiResearchWorker(context: Context, params: WorkerParameters) : CoroutineWo
     private fun fetch(source: AiResearchSourceEntity): FetchResponse {
         val parsed = URL(source.url)
         require(parsed.protocol.equals("https", ignoreCase = true)) { "فقط نشانی HTTPS مجاز است." }
+        require(parsed.port == -1 || parsed.port == 443) { "برای دریافت امن فقط پورت استاندارد HTTPS مجاز است." }
         require(parsed.userInfo == null && parsed.host.isNotBlank()) { "نشانی منبع معتبر نیست." }
         require(!isPrivateHost(parsed.host)) { "نشانی محلی یا شبکه خصوصی مجاز نیست." }
 
