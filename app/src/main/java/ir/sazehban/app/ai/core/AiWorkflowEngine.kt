@@ -202,7 +202,7 @@ object AiWorkflowEngine {
 
     /** Stops new dispatch. In-flight workers become CANCELLED when they report back. */
     fun requestCancel(snapshot: AiWorkflowSnapshot): AiWorkflowSnapshot {
-        if (snapshot.cancelRequested) return snapshot
+        if (snapshot.cancelRequested || isTerminal(snapshot)) return snapshot
         val updated = snapshot.tasks.map { task ->
             if (task.status == AiWorkflowTaskStatus.PENDING) task.copy(status = AiWorkflowTaskStatus.CANCELLED)
             else task
