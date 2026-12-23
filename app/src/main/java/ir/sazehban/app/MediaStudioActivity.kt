@@ -55,6 +55,14 @@ class MediaStudioActivity : ComponentActivity() {
 }
 
 private fun hasPersistedReadAccess(context: android.content.Context, uri: Uri): Boolean {
+    if (uri.scheme == "file") {
+        return runCatching {
+            val root = File(context.filesDir, "media_exports").canonicalFile
+            val candidate = File(uri.path ?: "").canonicalFile
+            candidate.path.startsWith(root.path + File.separator) &&
+                candidate.isFile && candidate.canRead()
+        }.getOrDefault(false)
+    }
     if (uri.scheme != "content") return false
     val granted = context.contentResolver.persistedUriPermissions.any {
         it.uri == uri && it.isReadPermission
@@ -193,7 +201,7 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
                     scenario = scenario,
                     narration = narration,
                     imageUris = images.map(Uri::toString),
-                    audioUri = audioUri?.takeIf { it.scheme == "content" }?.toString(),
+                    audioUri = audioUri?.takeIf { hasPersistedReadAccess(context, it) }?.toString(),
                     secondsPerImage = secondsPerImage,
                     loopAudio = loopAudio,
                     updatedAt = System.currentTimeMillis(),
@@ -304,7 +312,7 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
             status = "موتور گفتار گوشی هنوز آماده نیست."
             return
         }
-        val directory = File(context.cacheDir, "media_exports").apply { mkdirs() }
+        val directory = File(context.filesDir, "media_exports").apply { mkdirs() }
         val target = File(directory, "narration_${System.currentTimeMillis()}.wav")
         val utteranceId = "sazehban-narration-${System.currentTimeMillis()}"
         val languageStatus = engine.setLanguage(Locale("fa", "IR"))
@@ -331,10 +339,10 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
             }
             @Deprecated("Deprecated in Android")
             override fun onError(id: String?) {
-                mainHandler.post { status = "موتور گفتار نتوانست فایل گویندگی را تولید کند." }
+                mainHandler.post { target.delete(); status = "موتور گفتار نتوانست فایل گویندگی را تولید کند." }
             }
             override fun onError(id: String?, errorCode: Int) {
-                mainHandler.post { status = "خطای تولید گویندگی: کد " + errorCode }
+                mainHandler.post { target.delete(); status = "خطای تولید گویندگی: کد " + errorCode }
             }
         })
         val result = engine.synthesizeToFile(text, Bundle(), target, utteranceId)
@@ -352,7 +360,7 @@ private fun MediaStudioScreen(projectName: String, projectId: String) {
             status = "${inaccessibleImages.size} تصویر دیگر قابل دسترسی نیست؛ آن‌ها را دوباره از حافظه انتخاب کنید."
             return
         }
-        if (audioUri != null && audioUri?.scheme == "content" && !hasPersistedReadAccess(context, audioUri!!)) {
+        if (audioUri != null && !hasPersistedReadAccess(context, audioUri!!)) {
             status = "فایل صوتی دیگر قابل دسترسی نیست؛ آن را دوباره انتخاب کنید."
             return
         }
