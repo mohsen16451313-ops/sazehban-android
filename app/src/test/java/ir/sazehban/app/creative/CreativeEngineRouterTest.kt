@@ -76,4 +76,18 @@ class CreativeEngineRouterTest {
         assertEquals("iran-gpu", result.selected?.engineId)
         assertTrue(result.rejectionReasons.containsKey("local-lite"))
     }
+
+    @Test fun lowBatteryDefersHeavyLocalModel() {
+        val lowBattery = device.copy(batteryPercent = 8, charging = false)
+        val result = CreativeEngineRouter.select(request(), lowBattery, listOf(local, server))
+        assertEquals("iran-gpu", result.selected?.engineId)
+        assertTrue(result.rejectionReasons["local-lite"]!!.contains("باتری"))
+    }
+
+    @Test fun genericLanguageCapabilityMatchesRegionalLocale() {
+        val genericPersian = local.copy(supportedLocales = setOf("fa"))
+        val result = CreativeEngineRouter.select(request(), device, listOf(genericPersian))
+        assertEquals("local-lite", result.selected?.engineId)
+    }
+
 }
