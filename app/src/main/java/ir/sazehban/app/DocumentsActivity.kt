@@ -680,8 +680,14 @@ private fun ProjectDocumentsScreen(project: String) {
                     val index = documents.indexOfFirst { it.id == doc.id }
                     if (index >= 0) documents[index] = updated
                     saveProjectDocuments(context, project, documents)
+                    documentScope.launch {
+                        val dao = SazehbanDatabase.get(context).scannedDocumentDrafts()
+                        dao.updateStatus(doc.id, "local-default-organization", accountingProjectKeyForDocuments(project),
+                            "REVIEWED_NO_LEDGER_ENTRY", System.currentTimeMillis())
+                        pendingScannedDrafts = dao.pendingReview("local-default-organization", accountingProjectKeyForDocuments(project))
+                    }
                     reviewDocument = null
-                    notice = "متن و دسته‌بندی در پرونده همین پروژه ذخیره شد."
+                    notice = "متن و دسته‌بندی ذخیره شد؛ بازبینی سند پایان یافت و هیچ پرداختی ثبت نشد."
                 }) { Text("تأیید و ذخیره") }
             },
             dismissButton = { TextButton(onClick = { reviewDocument = null }) { Text("انصراف") } }
@@ -805,7 +811,17 @@ if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
                                     invoiceReviewDraft = scanned
                                 }) { Text("بازبینی و ثبت پیش‌نویس") }
                             } else {
-                                Text("نیازمند بازبینی", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                TextButton(onClick = {
+                                    val doc = documents.firstOrNull { it.id == scanned.documentId }
+                                    if (doc != null) {
+                                        reviewedText = doc.extractedText
+                                        reviewedName = doc.name
+                                        reviewedCategory = doc.category
+                                        reviewDocument = doc
+                                    } else {
+                                        notice = "فایل سند در فهرست پروژه پیدا نشد؛ اصل سند حذف نشده است."
+                                    }
+                                }) { Text("بازبینی متن") }
                             }
                         }
                     }
