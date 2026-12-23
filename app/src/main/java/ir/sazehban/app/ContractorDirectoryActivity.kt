@@ -681,6 +681,21 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 item{
                     Card{Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
                         Text("پرونده مالی استادکار: "+c.name,style=MaterialTheme.typography.titleMedium)
+                        val contractTotalSummary = linkedContracts.filter { it.currency == "IRR" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.totalAmount) }
+                        val approvedPaymentSummary = linkedPayments.filter { it.currency == "IRR" && it.approvalState in setOf("APPROVED", "PAID") }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amount) }
+                        val legacyPaymentSummary = linkedPayments.filter { it.currency == "IRR" && it.approvalState == "LEGACY_LOCAL_UNVERIFIED" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amount) }
+                        val draftReceiptSummary = linkedReceipts.filter { it.reviewState == "DRAFT_REVIEW" }.fold(BigInteger.ZERO) { sum, item -> sum + BigInteger.valueOf(item.amountRial) }
+                        Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant),shape=MaterialTheme.shapes.large) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                Text("خلاصه گردش حساب",style=MaterialTheme.typography.titleSmall)
+                                Text("مجموع قراردادها: "+String.format(Locale.US,"%,d",contractTotalSummary)+" ریال")
+                                Text("پرداخت تأییدشده: "+String.format(Locale.US,"%,d",approvedPaymentSummary)+" ریال")
+                                Text("مانده بر اساس پرداخت تأییدشده: "+String.format(Locale.US,"%,d",contractTotalSummary-approvedPaymentSummary)+" ریال")
+                                Text("سوابق قدیمی تأییدنشده: "+String.format(Locale.US,"%,d",legacyPaymentSummary)+" ریال")
+                                Text("فیش‌های پیش‌نویس (جدا از پرداخت): "+String.format(Locale.US,"%,d",draftReceiptSummary)+" ریال")
+                                Text("فیش‌های پیش‌نویس در مانده قطعی کسر نمی‌شوند.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         Text("ثبت قرارداد و نسخه‌های آن",style=MaterialTheme.typography.titleSmall)
                         OutlinedTextField(contractTitle,{contractTitle=it},label={Text("عنوان قرارداد / موضوع کار")},modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(contractAmount,{contractAmount=it},label={Text("مبلغ کل قرارداد به ریال")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
