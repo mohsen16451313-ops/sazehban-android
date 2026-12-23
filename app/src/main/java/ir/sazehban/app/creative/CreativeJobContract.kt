@@ -115,14 +115,20 @@ data class CreativeJobRequest(
         require(locale.matches(Regex("[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*"))) {
             "کد زبان معتبر نیست."
         }
-        require(idempotencyKey.length in 16..128) { "کلید جلوگیری از job تکراری معتبر نیست." }
+        require(idempotencyKey.matches(Regex("[A-Za-z0-9._:-]{16,128}"))) {
+            "کلید جلوگیری از job تکراری معتبر نیست."
+        }
         require(prompt == null || prompt.length <= 30_000)
+        require(inputs.size <= 100) { "حداکثر ۱۰۰ دارایی ورودی برای هر job مجاز است." }
         target?.validate()
         inputs.forEach(CreativeAssetReference::validate)
         require(inputs.map { it.assetId }.distinct().size == inputs.size) {
             "شناسه دارایی ورودی تکراری است."
         }
         require(continuityAssetIds.all { id -> id.isNotBlank() })
+        require(continuityAssetIds.distinct().size == continuityAssetIds.size) {
+            "شناسه دارایی‌های پیوستگی نباید تکراری باشد."
+        }
         require(privacyMode != CreativePrivacyMode.PRIVATE_ONLY) {
             "پروژه Private-only فقط باید روی دستگاه پردازش شود و نباید job سروری بسازد."
         }
@@ -130,19 +136,26 @@ data class CreativeJobRequest(
             "ارسال به سرور بدون تأیید روشن کاربر مجاز نیست."
         }
         when (workflow) {
-            CreativeWorkflow.SCRIPT_TO_STORYBOARD,
-            CreativeWorkflow.TEXT_TO_VIDEO -> require(!prompt.isNullOrBlank()) {
-                "برای این گردش‌کار متن سناریو یا prompt لازم است."
+            CreativeWorkflow.SCRIPT_TO_STORYBOARD -> require(!prompt.isNullOrBlank()) {
+                "برای ساخت استوری‌بورد، متن سناریو لازم است."
+            }
+            CreativeWorkflow.TEXT_TO_VIDEO -> {
+                require(!prompt.isNullOrBlank()) { "برای تولید ویدئو از متن، سناریو لازم است." }
+                require(target != null) { "ابعاد و مدت خروجی ویدئویی باید مشخص باشد." }
             }
             CreativeWorkflow.IMAGE_TO_VIDEO,
-            CreativeWorkflow.CHARACTER_ANIMATION -> require(inputs.any {
-                it.role == CreativeAssetRole.REFERENCE || it.role == CreativeAssetRole.SOURCE
-            }) { "برای این گردش‌کار تصویر یا دارایی مرجع لازم است." }
+            CreativeWorkflow.CHARACTER_ANIMATION -> {
+                require(inputs.any {
+                    it.role == CreativeAssetRole.REFERENCE || it.role == CreativeAssetRole.SOURCE
+                }) { "برای این گردش‌کار تصویر یا دارایی مرجع لازم است." }
+                require(target != null) { "ابعاد و مدت خروجی ویدئویی باید مشخص باشد." }
+            }
             CreativeWorkflow.AUDIO_PRODUCTION -> require(
                 prompt?.isNotBlank() == true || inputs.any { it.role == CreativeAssetRole.AUDIO }
             ) { "برای تولید صوت، متن یا ورودی صوتی لازم است." }
-            CreativeWorkflow.FINAL_RENDER -> require(inputs.isNotEmpty()) {
-                "برای رندر نهایی، دست‌کم یک دارایی لازم است."
+            CreativeWorkflow.FINAL_RENDER -> {
+                require(inputs.isNotEmpty()) { "برای رندر نهایی، دست‌کم یک دارایی لازم است." }
+                require(target != null) { "هدف خروجی رندر نهایی باید مشخص باشد." }
             }
         }
     }
