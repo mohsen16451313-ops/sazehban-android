@@ -7,7 +7,7 @@ import java.util.Locale
  * It extracts only explicit values; it never creates or posts a financial record.
  */
 object PersianVoiceCommandParser {
-    enum class Intent { CREATE_EXPENSE_DRAFT, CREATE_PAYMENT_DRAFT, REGISTER_BANK_RECEIPT_DRAFT, FIND_RECORDS, CREATE_REPORT, UNKNOWN }
+    enum class Intent { CREATE_EXPENSE_DRAFT, CREATE_PAYMENT_DRAFT, REGISTER_BANK_RECEIPT_DRAFT, REGISTER_PURCHASE_INVOICE_DRAFT, FIND_RECORDS, CREATE_REPORT, UNKNOWN }
     enum class Currency { IRR, TOMAN, USD, AED }
 
     data class ParsedCommand(
@@ -27,6 +27,7 @@ object PersianVoiceCommandParser {
         val lower = normalized.lowercase(Locale.ROOT)
         val intent = when {
             listOf("فیش بانکی", "رسید بانکی", "فیش واریز").any(lower::contains) -> Intent.REGISTER_BANK_RECEIPT_DRAFT
+            listOf("فاکتور خرید", "ثبت فاکتور", "فاکتور").any(lower::contains) -> Intent.REGISTER_PURCHASE_INVOICE_DRAFT
             listOf("گزارش", "خروجی pdf", "خروجی اکسل", "پی دی اف").any(lower::contains) -> Intent.CREATE_REPORT
             listOf("پیدا کن", "جستجو", "جست‌وجو", "بگرد", "در بیار", "درآور").any(lower::contains) -> Intent.FIND_RECORDS
             listOf("ثبت هزینه", "هزینه", "خرید").any(lower::contains) -> Intent.CREATE_EXPENSE_DRAFT
