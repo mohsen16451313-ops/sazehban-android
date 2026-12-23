@@ -39,6 +39,9 @@ import java.net.URL
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import ir.sazehban.app.data.ReceiptInvoiceExtractor
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import com.googlecode.tesseract.android.TessBaseAPI
@@ -190,6 +193,54 @@ private data class ProjectDocument(
     val category: String, val addedAt: Long, val storedPath: String = "", val extractedText: String = ""
 )
 
+
+
+/** Reads every page locally. OCR output is only a review aid and never proves payment. */
+private suspend fun recognizeDocumentText(
+    context: Context,
+    file: File,
+    mimeType: String,
+    persianArabicReady: Boolean
+): String = withContext(Dispatchers.IO) {
+    if (mimeType == "application/pdf" && persianArabicReady) return@withContext recognizePersianArabicPdf(context, file)
+    if (mimeType.startsWith("image/") && persianArabicReady) return@withContext recognizePersianArabic(context, file)
+    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    try {
+        suspend fun recognize(image: InputImage): String =
+            kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+                recognizer.process(image)
+                    .addOnSuccessListener { value -> if (continuation.isActive) continuation.resume(value.text.trim()) }
+                    .addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWith(Result.failure(error)) }
+            }
+        if (mimeType.startsWith("image/")) return@withContext recognize(InputImage.fromFilePath(context, providerUri(context, file)))
+        require(mimeType == "application/pdf") { "قالب فایل برای OCR پشتیبانی نمی‌شود." }
+        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer = PdfRenderer(descriptor)
+        try {
+            require(renderer.pageCount in 1..30) { "تعداد صفحات PDF باید بین ۱ تا ۳۰ باشد." }
+            val output = StringBuilder()
+            for (index in 0 until renderer.pageCount) {
+                val page = renderer.openPage(index)
+                try {
+                    val scale = minOf(1.0, 2200.0 / maxOf(page.width, page.height).toDouble())
+                    val bitmap = android.graphics.Bitmap.createBitmap(
+                        (page.width * scale).toInt().coerceAtLeast(1),
+                        (page.height * scale).toInt().coerceAtLeast(1),
+                        android.graphics.Bitmap.Config.ARGB_8888
+                    )
+                    try {
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val pageText = recognize(InputImage.fromBitmap(bitmap, 0))
+                        if (pageText.isNotBlank()) output.append("\n--- صفحه ").append(index + 1).append(" ---\n").append(pageText)
+                        check(output.length <= 60_000) { "متن استخراج‌شده بیش از حد مجاز است." }
+                    } finally { bitmap.recycle() }
+                } finally { page.close() }
+            }
+            output.toString().trim()
+        } finally { renderer.close(); descriptor.close() }
+    } finally { recognizer.close() }
+}
+
 private fun documentStoreKey(project: String): String {
     val encoded = android.util.Base64.encodeToString(project.trim().toByteArray(Charsets.UTF_8),
         android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
@@ -282,6 +333,7 @@ private fun ProjectDocumentsScreen(project: String) {
     var ocrModelsReady by remember { mutableStateOf(tesseractModelsReady(context)) }
     var ocrModelBusy by remember { mutableStateOf(false) }
     val documentScope = rememberCoroutineScope()
+    val ocrQueueMutex = remember { Mutex() }
     var reviewDocument by remember { mutableStateOf<ProjectDocument?>(null) }
     var reviewedText by remember { mutableStateOf("") }
     var reviewedName by remember { mutableStateOf("") }
@@ -291,9 +343,34 @@ private fun ProjectDocumentsScreen(project: String) {
 
     fun addStoredFile(file: File, mime: String, displayName: String, selectedCategory: String = category) {
         val relative = file.relativeTo(context.filesDir).path
-        documents.add(0, ProjectDocument(java.util.UUID.randomUUID().toString(), displayName, "",
-            mime, selectedCategory.trim().ifBlank { "سایر" }, System.currentTimeMillis(), relative))
+        val document = ProjectDocument(java.util.UUID.randomUUID().toString(), displayName, "",
+            mime, selectedCategory.trim().ifBlank { "سایر" }, System.currentTimeMillis(), relative)
+        documents.add(0, document)
         saveProjectDocuments(context, project, documents)
+        if (mime == "application/pdf" || mime.startsWith("image/")) {
+            documentScope.launch {
+                ocrQueueMutex.withLock {
+                    ocrBusyId = document.id
+                    val result = runCatching { recognizeDocumentText(context, file, mime, ocrModelsReady) }
+                    ocrBusyId = null
+                    val raw = result.getOrNull().orEmpty()
+                    val index = documents.indexOfFirst { it.id == document.id }
+                    if (result.isSuccess && raw.isNotBlank() && index >= 0) {
+                        val detected = ReceiptInvoiceExtractor.classifyDocument(raw)
+                        documents[index] = documents[index].copy(
+                            category = detected ?: documents[index].category,
+                            extractedText = raw
+                        )
+                        saveProjectDocuments(context, project, documents)
+                        notice = "سند «" + displayName + "» ذخیره و همه صفحات آن خوانده شد؛ نتیجه برای بازبینی آماده است."
+                    } else if (result.isFailure) {
+                        notice = "سند ذخیره شد، اما خواندن خودکار کامل نشد. فایل اصلی محفوظ است؛ " + result.exceptionOrNull()?.message.orEmpty()
+                    } else {
+                        notice = "سند ذخیره شد؛ متن قابل خواندن پیدا نشد. فایل اصلی محفوظ است."
+                    }
+                }
+            }
+        }
     }
     fun chosenName(extension: String): String {
         val base = safeFileName(documentName.ifBlank { "سند_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}" })
