@@ -1,0 +1,110 @@
+package ir.sazehban.app.ai.runtime
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.os.StatFs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.Locale
+
+data class InstalledLocalAiModel(
+    val descriptor: SazehbanLocalModelDescriptor,
+    val file: File,
+    val sha256: String,
+    val sizeBytes: Long
+)
+
+/** Imports a user-selected model into private storage; no cloud inference is used. */
+class SazehbanLocalModelInstaller(context: Context) {
+    private val appContext = context.applicationContext
+    private val modelDirectory = File(appContext.filesDir, "local-ai-models")
+    private val preferences = appContext.getSharedPreferences("sazehban_local_ai_model", Context.MODE_PRIVATE)
+
+    fun installedModel(): InstalledLocalAiModel? {
+        val id = preferences.getString("model_id", null) ?: return null
+        val descriptor = SazehbanLocalModelCatalog.findById(id) ?: return null
+        val file = File(modelDirectory, descriptor.fileName)
+        if (!file.isFile || file.length() !in descriptor.minFileBytes..descriptor.maxFileBytes) return null
+        val digest = preferences.getString("sha256", null).orEmpty()
+        if (digest.length != 64) return null
+        return InstalledLocalAiModel(descriptor, file, digest, file.length())
+    }
+
+    suspend fun importModel(uri: Uri): InstalledLocalAiModel = withContext(Dispatchers.IO) {
+        val displayName = appContext.contentResolver.query(
+            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }.orEmpty()
+        val descriptor = SazehbanLocalModelCatalog.models.firstOrNull { it.fileName == displayName }
+            ?: throw IllegalArgumentException("این فایل در فهرست مدل‌های رسمی پشتیبانی‌شده نیست.")
+
+        val availableBytes = StatFs(appContext.filesDir.absolutePath).availableBytes
+        require(availableBytes >= descriptor.minFileBytes + 100_000_000L) {
+            "فضای خالی کافی برای واردکردن این مدل وجود ندارد."
+        }
+        modelDirectory.mkdirs()
+        val destination = File(modelDirectory, descriptor.fileName)
+        val temporary = File(modelDirectory, descriptor.fileName + ".importing")
+        val backup = File(modelDirectory, descriptor.fileName + ".previous")
+        temporary.delete()
+        backup.delete()
+
+        val digest = MessageDigest.getInstance("SHA-256")
+        var copied = 0L
+        try {
+            appContext.contentResolver.openInputStream(uri).use { input ->
+                requireNotNull(input) { "خواندن فایل مدل ممکن نشد." }
+                FileOutputStream(temporary).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        copied += count
+                        require(copied <= descriptor.maxFileBytes) { "حجم فایل از اندازه مدل انتخاب‌شده بیشتر است." }
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+            }
+            require(copied in descriptor.minFileBytes..descriptor.maxFileBytes) {
+                "حجم فایل با مدل انتخاب‌شده سازگار نیست؛ احتمالاً فایل ناقص است."
+            }
+
+            val hash = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
+            if (destination.exists()) require(destination.renameTo(backup)) {
+                "نگهداری نسخه قبلی مدل برای جایگزینی امن ناموفق بود."
+            }
+            if (!temporary.renameTo(destination)) {
+                if (backup.exists()) backup.renameTo(destination)
+                throw IllegalStateException("انتقال مدل به حافظه خصوصی برنامه ناموفق بود.")
+            }
+            backup.delete()
+            preferences.edit()
+                .putString("model_id", descriptor.id)
+                .putString("sha256", hash)
+                .putLong("size_bytes", copied)
+                .putLong("installed_at", System.currentTimeMillis())
+                .apply()
+            InstalledLocalAiModel(descriptor, destination, hash, copied)
+        } catch (error: Exception) {
+            temporary.delete()
+            if (!destination.exists() && backup.exists()) backup.renameTo(destination)
+            throw error
+        }
+    }
+
+    fun statusText(): String {
+        val model = installedModel()
+        return if (model != null) {
+            "${model.descriptor.displayName} نصب است؛ پردازش مولد روی همین دستگاه انجام می‌شود."
+        } else {
+            "مدل زبانی مولد نصب نشده است؛ موتور قواعدی و تحلیل محلی همچنان فعال است."
+        }
+    }
+}

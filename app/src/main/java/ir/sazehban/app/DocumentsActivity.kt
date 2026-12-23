@@ -2,6 +2,7 @@ package ir.sazehban.app
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.content.Intent
@@ -140,22 +141,101 @@ private fun sha256(file: File): String {
     return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
+/**
+ * Produces a grayscale, contrast-normalized candidate while preserving the original.
+ * OCR runs against both candidates and keeps the result with the strongest engine confidence.
+ */
+private fun prepareOcrBitmap(source: android.graphics.Bitmap): android.graphics.Bitmap {
+    val longest = maxOf(source.width, source.height)
+    val scale = minOf(1.6, 2600.0 / longest.toDouble()).coerceAtLeast(1.0)
+    val width = (source.width * scale).toInt().coerceAtLeast(1)
+    val height = (source.height * scale).toInt().coerceAtLeast(1)
+    val scaled = if (width != source.width || height != source.height) {
+        android.graphics.Bitmap.createScaledBitmap(source, width, height, true)
+    } else source
+    val pixels = IntArray(width * height)
+    scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+    val histogram = IntArray(256)
+    val luminance = IntArray(pixels.size)
+    for (i in pixels.indices) {
+        val color = pixels[i]
+        val gray = ((Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000)
+        luminance[i] = gray
+        histogram[gray]++
+    }
+    val total = pixels.size
+    val lowTarget = (total * 0.02).toInt()
+    val highTarget = (total * 0.98).toInt()
+    var cumulative = 0
+    var low = 0
+    var high = 255
+    for (i in histogram.indices) {
+        cumulative += histogram[i]
+        if (cumulative >= lowTarget) { low = i; break }
+    }
+    cumulative = 0
+    for (i in histogram.indices) {
+        cumulative += histogram[i]
+        if (cumulative >= highTarget) { high = i; break }
+    }
+    val range = (high - low).coerceAtLeast(32)
+    for (i in pixels.indices) {
+        val value = (((luminance[i] - low) * 255) / range).coerceIn(0, 255)
+        pixels[i] = Color.rgb(value, value, value)
+    }
+    val result = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+    result.setPixels(pixels, 0, width, 0, 0, width, height)
+    if (scaled !== source) scaled.recycle()
+    return result
+}
+
+private fun recognizeBestTesseractCandidate(
+    engine: TessBaseAPI,
+    source: android.graphics.Bitmap
+): String {
+    val enhanced = prepareOcrBitmap(source)
+    try {
+        var bestText = ""
+        var bestScore = Float.NEGATIVE_INFINITY
+        // Single-block is often better for receipts; AUTO is retained as a fallback for mixed layouts.
+        for (candidate in listOf(source, enhanced)) {
+            for (pageMode in listOf(6, 3)) {
+                engine.setPageSegMode(pageMode)
+                engine.setImage(candidate)
+                val text = engine.getUTF8Text().orEmpty().trim()
+                val confidence = engine.meanConfidence().toFloat()
+                val score = confidence + minOf(text.length, 2000) * 0.005f
+                if (text.isNotBlank() && score > bestScore) {
+                    bestScore = score
+                    bestText = text
+                }
+            }
+        }
+        return bestText
+    } finally {
+        enhanced.recycle()
+    }
+}
+
 private fun recognizePersianArabic(context: Context, imageFile: File): String {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(imageFile.absolutePath, bounds)
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "ابعاد تصویر معتبر نیست." }
     var sampleSize = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 2400) sampleSize *= 2
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 2600) sampleSize *= 2
     val bitmap = BitmapFactory.decodeFile(
         imageFile.absolutePath,
-        BitmapFactory.Options().apply { inSampleSize = sampleSize; inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
+        BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        }
     ) ?: error("تصویر برای OCR قابل بازکردن نیست.")
     val engine = TessBaseAPI()
     try {
         check(engine.init(tesseractRoot(context).absolutePath, "fas+ara")) {
             "موتور فارسی و عربی آماده نشد؛ مدل‌های زبانی را دوباره دریافت کنید."
         }
-        engine.setImage(bitmap)
-        return engine.getUTF8Text().orEmpty().trim()
+        return recognizeBestTesseractCandidate(engine, bitmap)
     } finally {
         engine.recycle()
         bitmap.recycle()
@@ -168,23 +248,34 @@ private fun recognizePersianArabicPdf(context: Context, pdfFile: File): String {
     val engine = TessBaseAPI()
     try {
         require(renderer.pageCount in 1..30) { "تعداد صفحات PDF باید بین ۱ تا ۳۰ باشد؛ فایل را به بخش‌های کوچک‌تر تقسیم کنید." }
-        check(engine.init(tesseractRoot(context).absolutePath, "fas+ara")) { "موتور فارسی و عربی آماده نشد؛ مدل‌های زبانی را دریافت کنید." }
+        check(engine.init(tesseractRoot(context).absolutePath, "fas+ara")) {
+            "موتور فارسی و عربی آماده نشد؛ مدل‌های زبانی را دریافت کنید."
+        }
         val output = StringBuilder()
         for (index in 0 until renderer.pageCount) {
             val page = renderer.openPage(index)
             try {
-                val scale = minOf(1.0, 2200.0 / maxOf(page.width, page.height).toDouble())
+                val scale = minOf(1.5, 2600.0 / maxOf(page.width, page.height).toDouble())
                 val width = (page.width * scale).toInt().coerceAtLeast(1)
                 val height = (page.height * scale).toInt().coerceAtLeast(1)
-                val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                val bitmap = android.graphics.Bitmap.createBitmap(
+                    width, height, android.graphics.Bitmap.Config.ARGB_8888
+                )
                 try {
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    engine.setImage(bitmap)
-                    val pageText = engine.getUTF8Text().orEmpty().trim()
-                    if (pageText.isNotBlank()) output.append("\n--- صفحه ").append(index + 1).append(" ---\n").append(pageText)
-                    check(output.length <= 60_000) { "متن استخراج‌شده بیش از حد مجاز است؛ PDF را به بخش‌های کوچک‌تر تقسیم کنید." }
-                } finally { bitmap.recycle() }
-            } finally { page.close() }
+                    val pageText = recognizeBestTesseractCandidate(engine, bitmap)
+                    if (pageText.isNotBlank()) {
+                        output.append("\n--- صفحه ").append(index + 1).append(" ---\n").append(pageText)
+                    }
+                    check(output.length <= 60_000) {
+                        "متن استخراج‌شده بیش از حد مجاز است؛ PDF را به بخش‌های کوچک‌تر تقسیم کنید."
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            } finally {
+                page.close()
+            }
         }
         return output.toString().trim()
     } finally {
@@ -193,6 +284,7 @@ private fun recognizePersianArabicPdf(context: Context, pdfFile: File): String {
         descriptor.close()
     }
 }
+
 private data class ProjectDocument(
     val id: String, val name: String, val uri: String, val mimeType: String,
     val category: String, val addedAt: Long, val storedPath: String = "", val extractedText: String = ""
