@@ -2,9 +2,6 @@ package ir.sazehban.app
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,6 +25,8 @@ import ir.sazehban.app.creative.Media3ExportWorker
 import ir.sazehban.app.data.CreativeMediaExportEntity
 import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
 import ir.sazehban.app.data.SazehbanDatabase
+import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
+import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
 import org.json.JSONArray
 import java.util.UUID
 import androidx.media3.common.C
@@ -47,7 +46,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
-import java.util.Locale
 
 class MediaStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,8 +77,10 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var exporting by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var outputFile by remember { mutableStateOf<File?>(null) }
-    var ttsReady by remember { mutableStateOf(false) }
-    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
+    val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
+    var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel() != null) }
+    var speechModelStatus by remember { mutableStateOf(speechInstaller.statusText()) }
     var exportWorkId by remember { mutableStateOf<UUID?>(null) }
     var pendingDelete by remember { mutableStateOf<CreativeMediaExportEntity?>(null) }
 
@@ -149,15 +149,22 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         onDispose { liveData.removeObserver(observer) }
     }
 
-    DisposableEffect(context) {
-        val engine = TextToSpeech(context) { result ->
-            ttsReady = result == TextToSpeech.SUCCESS
-        }
-        ttsEngine = engine
-        onDispose {
-            engine.stop()
-            engine.shutdown()
-            ttsEngine = null
+    val speechModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri != null) {
+            scope.launch {
+                speechModelStatus = "در حال واردکردن مدل گفتار به حافظه خصوصی سازه‌بان…"
+                runCatching { speechInstaller.importModelFolder(treeUri) }
+                    .onSuccess {
+                        speechModelReady = true
+                        speechModelStatus = speechInstaller.statusText()
+                        status = "مدل گفتار فارسی محلی با موفقیت نصب شد؛ از این پس بدون موتور گفتار گوشی اجرا می‌شود."
+                    }
+                    .onFailure {
+                        speechModelReady = false
+                        speechModelStatus = it.message ?: "ورود مدل گفتار ناموفق بود."
+                        status = speechModelStatus
+                    }
+            }
         }
     }
 
@@ -222,43 +229,26 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             status = "ابتدا متن گویندگی را وارد کنید."
             return
         }
-        val engine = ttsEngine
-        if (!ttsReady || engine == null) {
-            status = "موتور گفتار گوشی هنوز آماده نیست."
+        val installed = speechInstaller.installedModel()
+        if (installed == null) {
+            speechModelReady = false
+            speechModelStatus = speechInstaller.statusText()
+            status = "برای گویندگی آفلاین، ابتدا پوشه مدل فارسی را وارد کنید."
             return
         }
         val directory = File(context.filesDir, "media_exports").apply { mkdirs() }
         val target = File(directory, "narration_${System.currentTimeMillis()}.wav")
-        val utteranceId = "sazehban-narration-${System.currentTimeMillis()}"
-        val languageStatus = engine.setLanguage(Locale("fa", "IR"))
-        if (languageStatus == TextToSpeech.LANG_MISSING_DATA ||
-            languageStatus == TextToSpeech.LANG_NOT_SUPPORTED
-        ) {
-            status = "صدای فارسی روی موتور گفتار دستگاه نصب یا پشتیبانی نمی‌شود."
-            return
+        scope.launch {
+            status = "در حال تولید گفتار فارسی با مدل عصبی داخلی سازه‌بان…"
+            runCatching {
+                speechRuntime.synthesizeToWav(installed, text, target)
+            }.onSuccess {
+                audioUri = Uri.fromFile(it)
+                status = "گویندگی فارسی با مدل محلی تولید و به پروژه اضافه شد."
+            }.onFailure {
+                status = "تولید گویندگی ناموفق بود: ${it.message ?: "خطای موتور صوتی"}"
+            }
         }
-        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) {
-                status = "در حال تولید فایل گویندگی با موتور گفتار دستگاه…"
-            }
-            override fun onDone(id: String?) {
-                if (id == utteranceId && target.exists() && target.length() > 1024L) {
-                    audioUri = Uri.fromFile(target)
-                    status = "فایل گویندگی ساخته شد و به‌عنوان صدای ویدئو انتخاب شد."
-                } else {
-                    status = "ساخت فایل گویندگی کامل نشد."
-                }
-            }
-            @Deprecated("Deprecated in Android")
-            override fun onError(id: String?) {
-                status = "موتور گفتار نتوانست فایل گویندگی را تولید کند."
-            }
-            override fun onError(id: String?, errorCode: Int) {
-                status = "خطای تولید گویندگی: کد $errorCode"
-            }
-        })
-        val result = engine.synthesizeToFile(text, Bundle(), target, utteranceId)
-        if (result != TextToSpeech.SUCCESS) status = "شروع تولید فایل گویندگی ناموفق بود."
     }
 
     fun exportVideo() {
@@ -390,8 +380,12 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     label = { Text("متن گویندگی فارسی") },
                     placeholder = { Text("متن روایت یا توضیح ویدئو را بنویسید…") }
                 )
-                Button(onClick = { createNarrationFile() }, enabled = !exporting && ttsReady && narration.isNotBlank()) {
-                    Text("تبدیل متن به فایل صوتی")
+                OutlinedButton(onClick = { speechModelPicker.launch(null) }, enabled = !exporting) {
+                    Text(if (speechModelReady) "تغییر مدل صدای فارسی" else "واردکردن پوشه مدل صدای فارسی")
+                }
+                Text(speechModelStatus, style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { createNarrationFile() }, enabled = !exporting && speechModelReady && narration.isNotBlank()) {
+                    Text("تولید گویندگی آفلاین")
                 }
                 OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }, enabled = !exporting) {
                     Text("انتخاب فایل صوتی یا موسیقی")
@@ -406,7 +400,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     Text("تکرار صدای پس‌زمینه تا پایان ویدئو (مناسب موسیقی)")
                 }
                 Text(
-                    "پشتیبانی فارسی و کیفیت صدا به موتور TTS و بسته زبان نصب‌شده روی گوشی وابسته است. برای موسیقی، فقط از فایل‌هایی استفاده کنید که اجازه استفاده از آن‌ها را دارید.",
+                    "گویندگی با مدل عصبی فارسی درون سازه‌بان و بدون سرویس ابری انجام می‌شود. برای موسیقی، فقط از فایل‌هایی استفاده کنید که اجازه استفاده از آن‌ها را دارید.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
