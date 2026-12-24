@@ -75,9 +75,12 @@ data class CreativeTaskOutput(
     val metadata: Map<String, String> = emptyMap()
 ) {
     fun validate() {
-        require(outputReference.isNotBlank())
+        require(outputReference.isNotBlank() && outputReference.length <= 2_048)
         require(qualityScore in 0..100)
         require(metadata.size <= 100)
+        require(metadata.all { (key, value) ->
+            key.isNotBlank() && key.length <= 128 && value.length <= 2_048
+        }) { "metadata خروجی از محدوده مجاز فراتر رفته است." }
     }
 }
 
