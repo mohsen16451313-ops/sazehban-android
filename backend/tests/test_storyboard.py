@@ -34,3 +34,10 @@ def test_storyboard_bounds_number_of_shots_and_keeps_total_duration():
 def test_storyboard_rejects_duration_over_limit():
     with pytest.raises(ValueError):
         create_storyboard("سناریوی آزمایشی", duration_seconds=31)
+
+
+
+def test_short_single_sentence_still_creates_three_cinematic_shots():
+    result = create_storyboard("یک نمای سینمایی از شیراز", duration_seconds=9)
+    assert len(result.shots) == 3
+    assert sum(shot.duration_seconds for shot in result.shots) == 9
