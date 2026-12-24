@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
-from pathlib import Path
 from app.media.local_diffusion import local_video_models_ready
 
 from fastapi import APIRouter, Depends, Request
@@ -49,11 +47,7 @@ def engine_status(settings: Settings) -> dict:
         "local_media": {
             "media_video": {
                 "engine": "sazehban_local_diffusion",
-                "status": "ready" if local_video_models_ready() and shutil.which("ffmpeg") and any(Path(p).is_file() for p in (
-                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                    "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-                    "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
-                )) else "dependencies_missing",
+                "status": "ready" if local_video_models_ready() else "dependencies_missing",
                 "api_key_required": False,
             }
         },
