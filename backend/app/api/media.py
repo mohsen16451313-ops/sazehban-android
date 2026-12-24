@@ -20,6 +20,7 @@ class VideoRenderRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=4000)
     duration_seconds: int = Field(default=12, ge=6, le=30)
     narration_text: str | None = Field(default=None, max_length=5000)
+    narration_requested: bool = False
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=100)
 
 
@@ -49,6 +50,7 @@ async def enqueue_video(
         "prompt": prompt,
         "duration_seconds": body.duration_seconds,
         "narration_text": body.narration_text.strip()[:5000] if body.narration_text else None,
+        "narration_requested": body.narration_requested,
         "requested_by": str(principal.user_id),
     }
     async with database.connection(principal.organization_id) as connection:
@@ -64,7 +66,8 @@ async def enqueue_video(
         if existing:
             if (existing["payload"].get("prompt") != prompt or
                 existing["payload"].get("duration_seconds") != body.duration_seconds or
-                existing["payload"].get("narration_text") != payload["narration_text"]):
+                existing["payload"].get("narration_text") != payload["narration_text"] or
+                existing["payload"].get("narration_requested", False) != body.narration_requested):
                 raise HTTPException(status_code=409, detail="کلید تکرار برای درخواست دیگری استفاده شده است.")
             return {"job_id": str(existing["id"]), "status": existing["status"],
                     "idempotent_replay": True}
