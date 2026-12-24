@@ -305,9 +305,11 @@ private fun AiAssistantScreen(projectName: String) {
         // Consume the submitted text immediately. Keep the normalized request in
         // the coroutine/history; the composer must not retain and resend it.
         prompt = ""
-        status = installedModel == null
-            ? "در حال تحلیل محلی؛ مدل زبانی مولد نصب نیست و پاسخ مکالمه‌ای عمومی در دسترس نیست…"
-            : "مدل زبانی محلی در حال آماده‌سازی پاسخ است…"
+        status = if (installedModel == null) {
+            "در حال تحلیل محلی؛ مدل زبانی مولد نصب نیست و پاسخ مکالمه‌ای عمومی در دسترس نیست…"
+        } else {
+            "مدل زبانی محلی در حال آماده‌سازی پاسخ است…"
+        }
         answer = ""
         feedbackCorrection = ""
         feedbackStatus = ""
