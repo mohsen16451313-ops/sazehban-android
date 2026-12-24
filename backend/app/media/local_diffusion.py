@@ -6,94 +6,138 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from app.media.storyboard import Storyboard, create_storyboard
+
 
 class LocalModelUnavailable(RuntimeError):
-    pass
+    """Raised when the offline inference runtime is not installed."""
 
 
 def local_video_models_ready() -> bool:
     image_value = os.getenv("SAZEHBAN_IMAGE_MODEL_PATH", "").strip()
     video_value = os.getenv("SAZEHBAN_VIDEO_MODEL_PATH", "").strip()
-    if not image_value or not video_value:
+    if not image_value or not video_value or not shutil.which("ffmpeg"):
         return False
-    image_path = Path(image_value)
-    video_path = Path(video_value)
-    return bool(image_path.is_dir() and video_path.is_dir() and shutil.which("ffmpeg"))
+    if not Path(image_value).is_dir() or not Path(video_value).is_dir():
+        return False
+    try:
+        import importlib.util
+        return all(importlib.util.find_spec(name) is not None for name in ("torch", "diffusers"))
+    except (ImportError, ValueError):
+        return False
 
 
-def generate_local_video(prompt: str, duration_seconds: int = 6) -> bytes:
-    """Generate a short image-conditioned AI video using locally stored weights.
+def _run(command: list[str], timeout: int = 300) -> None:
+    result = subprocess.run(command, capture_output=True, timeout=timeout, check=False)
+    if result.returncode:
+        # Keep model paths and prompt text out of client-visible errors.
+        raise RuntimeError("Local media processing command failed")
 
-    Model loading is offline-only. No API keys, remote inference, or model
-    downloads are performed by this function.
+
+def generate_local_video(prompt: str, duration_seconds: int = 12) -> bytes:
+    """Offline multi-shot text-to-video pipeline using locally stored model weights.
+
+    Each storyboard shot is rendered as a keyframe with SDXL, animated with
+    Stable Video Diffusion, then assembled into one H.264 MP4. No network calls
+    or model downloads occur at inference time.
     """
     image_value = os.getenv("SAZEHBAN_IMAGE_MODEL_PATH", "").strip()
     video_value = os.getenv("SAZEHBAN_VIDEO_MODEL_PATH", "").strip()
     if not image_value or not video_value:
         raise LocalModelUnavailable("Local image/video model paths are not configured")
-    image_path = Path(image_value)
-    video_path = Path(video_value)
+    image_path, video_path = Path(image_value), Path(video_value)
     ffmpeg = shutil.which("ffmpeg")
     if not image_path.is_dir() or not video_path.is_dir() or not ffmpeg:
         raise LocalModelUnavailable("Local image/video model weights or FFmpeg are missing")
-
     try:
         import torch
         from diffusers import StableDiffusionXLPipeline, StableVideoDiffusionPipeline
     except ImportError as exc:
         raise LocalModelUnavailable("Install the optional local-media dependencies") from exc
-
     if not torch.cuda.is_available():
         raise LocalModelUnavailable("A CUDA-capable NVIDIA GPU is required for local video inference")
 
+    storyboard: Storyboard = create_storyboard(prompt, duration_seconds)
+    # Models are loaded once per job, not once per shot.
     dtype = torch.float16
-    with tempfile.TemporaryDirectory(prefix="sazehban-ai-video-") as directory:
+    with tempfile.TemporaryDirectory(prefix="sazehban-offline-video-") as directory:
         root = Path(directory)
+        frames_root = root / "frames"
+        frames_root.mkdir()
+        image_pipe = None
+        video_pipe = None
         try:
             image_pipe = StableDiffusionXLPipeline.from_pretrained(
                 str(image_path), torch_dtype=dtype, local_files_only=True,
                 use_safetensors=True,
             )
             image_pipe.enable_model_cpu_offload()
-            image = image_pipe(
-                prompt=prompt[:1500], negative_prompt="blurry, distorted, low quality",
-                width=1024, height=576, num_inference_steps=25,
-                generator=torch.Generator(device="cuda").manual_seed(20261225),
-            ).images[0]
-            del image_pipe
-            torch.cuda.empty_cache()
-
             video_pipe = StableVideoDiffusionPipeline.from_pretrained(
                 str(video_path), torch_dtype=dtype, local_files_only=True,
                 variant="fp16",
             )
             video_pipe.enable_model_cpu_offload()
-            frames = video_pipe(
-                image, num_frames=14, decode_chunk_size=2,
-                generator=torch.Generator(device="cuda").manual_seed(20261225),
-                motion_bucket_id=127, noise_aug_strength=0.08,
-            ).frames[0]
-            frames_dir = root / "frames"
-            frames_dir.mkdir()
-            for index, frame in enumerate(frames):
-                frame.save(frames_dir / f"frame-{index:04d}.png")
-            del video_pipe
-            torch.cuda.empty_cache()
+
+            for shot in storyboard.shots:
+                shot_prompt = (
+                    f"{prompt[:900]}. Cinematic shot {shot.index}: "
+                    f"{shot.description}. Consistent visual identity, coherent "
+                    "cinematography, realistic lighting, detailed environment."
+                )
+                keyframe = image_pipe(
+                    prompt=shot_prompt,
+                    negative_prompt="text, subtitles, watermark, blurry, deformed, low quality",
+                    width=1024, height=576, num_inference_steps=25,
+                    generator=torch.Generator(device="cuda").manual_seed(20261225 + shot.index),
+                ).images[0]
+                frames = video_pipe(
+                    keyframe, num_frames=14, decode_chunk_size=2,
+                    generator=torch.Generator(device="cuda").manual_seed(20261225 + shot.index),
+                    motion_bucket_id=127, noise_aug_strength=0.08,
+                ).frames[0]
+                shot_dir = frames_root / f"shot-{shot.index:02d}"
+                shot_dir.mkdir()
+                for frame_index, frame in enumerate(frames):
+                    frame.save(shot_dir / f"frame-{frame_index:04d}.png")
+                del keyframe, frames
+                torch.cuda.empty_cache()
         except LocalModelUnavailable:
             raise
         except Exception as exc:
             raise RuntimeError("Local diffusion inference failed") from exc
+        finally:
+            if video_pipe is not None:
+                del video_pipe
+            if image_pipe is not None:
+                del image_pipe
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
 
-        output = root / "sazehban-generated.mp4"
-        result = subprocess.run(
-            [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-             "-framerate", "7", "-i", str(frames_dir / "frame-%04d.png"),
-             "-vf", f"minterpolate=fps=24,tpad=stop_mode=clone:stop_duration={max(2, min(duration_seconds, 6))}",
-             "-t", str(max(2, min(duration_seconds, 6))),
-             "-c:v", "libx264", "-pix_fmt", "yuv420p",
-             "-movflags", "+faststart", str(output)],
-            capture_output=True, timeout=120, check=False,
+        clips: list[Path] = []
+        for shot in storyboard.shots:
+            shot_dir = frames_root / f"shot-{shot.index:02d}"
+            clip = root / f"shot-{shot.index:02d}.mp4"
+            _run([
+                ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                "-framerate", "7", "-i", str(shot_dir / "frame-%04d.png"),
+                "-vf", "minterpolate=fps=24,scale=1280:720:flags=lanczos,format=yuv420p",
+                "-t", str(shot.duration_seconds), "-an",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "19",
+                "-movflags", "+faststart", str(clip),
+            ], timeout=180)
+            clips.append(clip)
+
+        manifest = root / "concat.txt"
+        manifest.write_text(
+            "".join("file '" + clip.as_posix() + "'\n" for clip in clips),
+            encoding="utf-8",
         )
-        if result.returncode != 0 or not output.is_file():
-            raise RuntimeError("FFmpeg could not encode the locally generated frames")
+        output = root / "sazehban-generated.mp4"
+        _run([
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "concat", "-safe", "0", "-i", str(manifest),
+            "-c", "copy", "-movflags", "+faststart", str(output),
+        ], timeout=180)
+        if not output.is_file() or output.stat().st_size < 1024:
+            raise RuntimeError("Local MP4 output is missing or invalid")
         return output.read_bytes()
