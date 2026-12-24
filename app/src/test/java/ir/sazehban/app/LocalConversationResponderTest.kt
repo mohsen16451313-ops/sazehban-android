@@ -37,6 +37,26 @@ class LocalConversationResponderTest {
         assertTrue(reply.contains("اطلاعات خصوصی"))
     }
 
+    @Test fun onboardingContinuesAcrossThreeUserTurns() {
+        val start = LocalConversationResponder.reply("من رو ابتدا بشناس")
+        val role = LocalConversationResponder.reply(
+            "مدیر پروژه هستم",
+            listOf("ASSISTANT" to start!!)
+        )
+        assertTrue(role!!.contains("چه نوع پروژه‌هایی"))
+        val projects = LocalConversationResponder.reply(
+            "پروژه‌های مسکونی و تجاری",
+            listOf("ASSISTANT" to start, "USER" to "مدیر پروژه هستم", "ASSISTANT" to role)
+        )
+        assertTrue(projects!!.contains("انتظار داری"))
+        val goals = LocalConversationResponder.reply(
+            "برنامه‌ریزی و کنترل هزینه",
+            listOf("ASSISTANT" to start, "USER" to "مدیر پروژه هستم", "ASSISTANT" to role,
+                "USER" to "پروژه‌های مسکونی و تجاری", "ASSISTANT" to projects)
+        )
+        assertTrue(goals!!.contains("پروفایل دائمی"))
+    }
+
     @Test fun explainsCurrentKnowledgeWithoutPretendingToKnowTheUser() {
         val reply = LocalConversationResponder.reply("تو منو می‌شناسی؟")
         assertNotNull(reply)
