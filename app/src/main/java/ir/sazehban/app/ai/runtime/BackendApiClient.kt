@@ -312,7 +312,7 @@ object BackendApiClient {
         var status = "queued"
         var expectedHash = ""
         var expectedSize = -1L
-        repeat(900) {
+        for (attempt in 0 until 900) {
             delay(2_000)
             val snapshot = execute(
                 endpoint(base, "api/v1/media/video/jobs/$jobId"), "GET", null, token
@@ -324,7 +324,7 @@ object BackendApiClient {
                 if (expectedHash.length != 64 || expectedSize <= 0L) {
                     throw IOException("اطلاعات فایل نهایی معتبر نیست.")
                 }
-                return@repeat
+                break
             }
             if (status == "failed" || status == "cancelled") {
                 throw IOException(snapshot.optString("error").takeIf { it.isNotBlank() }
@@ -333,6 +333,7 @@ object BackendApiClient {
             if (status != "queued" && status != "running") {
                 throw IOException("وضعیت پردازش ویدئو نامعتبر است.")
             }
+            if (attempt == 899) status = "timeout"
         }
         if (status != "succeeded") {
             throw IOException("زمان انتظار تولید ویدئو به پایان رسید؛ شناسه پیگیری: $jobId")
