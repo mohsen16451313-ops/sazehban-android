@@ -161,4 +161,36 @@ class CreativeOrchestratorTest {
         }
     }
 
+
+    @Test fun closeInterruptsActiveWorkersAndReturnsCancelledResult() {
+        val started = CountDownLatch(1)
+        val engine = object : CreativeTaskEngine {
+            override val engineId = "engine"
+            override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
+                started.countDown()
+                CountDownLatch(1).await()
+                return CreativeTaskOutput("must-not-complete", 1)
+            }
+        }
+        val orchestrator = CreativeOrchestrator(budget, listOf(engine), MemoryCheckpoint())
+        var result: CreativeOrchestrationResult? = null
+        val worker = Thread {
+            result = orchestrator.execute("project-close", listOf(task("close-worker")))
+        }
+        worker.start()
+        try {
+            assertTrue("engine did not start", started.await(2, TimeUnit.SECONDS))
+            orchestrator.close()
+            worker.join(3_000)
+            assertFalse("execute must finish after close", worker.isAlive)
+            assertNotNull(result)
+            assertTrue(result!!.cancelled)
+            assertFalse(result!!.successful)
+            assertTrue(result!!.skippedTaskIds.contains("close-worker"))
+        } finally {
+            orchestrator.close()
+            worker.join(1_000)
+        }
+    }
+
 }
