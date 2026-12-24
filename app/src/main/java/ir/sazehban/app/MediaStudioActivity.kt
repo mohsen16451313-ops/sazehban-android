@@ -594,8 +594,8 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
 
 
 /** Resolve only a managed export in this app's private media_exports directory. */
-private fun managedExportFile(context: android.content.Context, item: CreativeMediaExportEntity): File? =
-    runCatching {
+private fun managedExportFile(context: android.content.Context, item: CreativeMediaExportEntity): File? {
+    return runCatching {
         val reference = item.outputReference ?: return null
         val uri = Uri.parse(reference)
         if (uri.scheme != "file") return null
@@ -603,6 +603,7 @@ private fun managedExportFile(context: android.content.Context, item: CreativeMe
         val expectedDirectory = File(context.filesDir, "media_exports").canonicalFile
         file.takeIf { it.parentFile == expectedDirectory }
     }.getOrNull()
+}
 
 /** Recompute the persisted digest before trusting a recovered private media file. */
 private fun verifiedExportFile(context: android.content.Context, item: CreativeMediaExportEntity): File? {
