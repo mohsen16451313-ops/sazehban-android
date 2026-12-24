@@ -27,7 +27,7 @@ object CreativeCapabilityRouter {
         contractVersion: Int = 1
     ): CreativeTaskEngine {
         require(routeId.matches(Regex("[A-Za-z0-9._:-]{1,128}")))
-        require(capability.matches(Regex("[A-Za-z0-9._:-]{1,96}")))
+        require(capability.matches(Regex("[A-Za-z0-9._:-]{1,90}")))
         val routeCapability = "route.$capability"
         val routed = object : CreativeTaskEngine {
             override val engineId: String = routeId
