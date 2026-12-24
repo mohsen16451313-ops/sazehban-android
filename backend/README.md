@@ -38,7 +38,9 @@ organizational AI product is production-complete.
 - `POST /api/v1/ai/chat` (202; returns a queue job ID)
 - `GET /api/v1/jobs/{job_id}`
 - `GET /api/v1/engines` (safe provider status; no secret values)
-- `POST /api/v1/media/video/render` (authenticated offline image-to-video generation; returns an MP4)
+- `POST /api/v1/media/video/jobs` (202; enqueue tenant-scoped local GPU render with idempotency key)
+- `GET /api/v1/media/video/jobs/{job_id}` (progress, terminal state and checksum metadata)
+- `GET /api/v1/media/video/jobs/{job_id}/download` (authenticated MP4 download)
 - `GET /api/v1/audit?limit=50&before_id=...` (permission-gated audit history)
 - `GET /api/v1/accounting/accounts`, `POST /api/v1/accounting/accounts`
 - `POST /api/v1/accounting/journal-entries`, `GET /api/v1/accounting/journal-entries`
@@ -62,7 +64,7 @@ organizational AI product is production-complete.
 1. Copy `.env.example` to `.env`. Generate the two database passwords
    independently with `openssl rand -hex 32` (hex avoids URL-encoding issues),
    and replace every placeholder. Never commit `.env`.
-2. Run `docker compose up --build -d` from this directory. The role bootstrap,
+2. Run `docker compose --profile gpu up --build -d (the GPU profile starts the dedicated NVIDIA worker)` from this directory. The role bootstrap,
    ordered SQL migrations, API and worker start in dependency order.
 3. Put a TLS reverse proxy in front of the API. Compose binds API and PostgreSQL
    ports to loopback; do not expose plain HTTP publicly.
@@ -76,7 +78,7 @@ or multi-region topology.
 ## Run locally
 1. Create PostgreSQL 16 database and apply SQL files in lexical order:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0001_platform_ai.sql`
-   through `0006_sales_inventory_hardening.sql`.
+   through `0007_media_jobs.sql`.
 2. Run `deploy/create_app_role.sql` as migration administrator. The runtime
    role must not own tables, be superuser, or have BYPASSRLS.
 3. Copy `.env.example` to a protected environment file and replace every
@@ -96,7 +98,7 @@ when throughput requires it.
 
 ## Important limits
 - External provider calls are disabled by default. Text/code chat adapters remain separate from the local media renderer.
-- The local diffusion engine uses SDXL to create a keyframe and Stable Video Diffusion to animate it. Install optional dependencies with `pip install -e ".[media]"`, install FFmpeg with libx264, and place compatible model weights on the server. Set `SAZEHBAN_IMAGE_MODEL_PATH` and `SAZEHBAN_VIDEO_MODEL_PATH` to those local directories. The inference path is offline-only and requires an NVIDIA CUDA GPU. The pipeline plans 3–5 shots, generates one SDXL keyframe per shot, animates each with Stable Video Diffusion, then assembles an MP4. Speech, music, lip-sync, continuity memory across shots and a dedicated asynchronous GPU worker remain separate development stages.
+- The local diffusion engine uses SDXL to create keyframes and Stable Video Diffusion to animate them. The CPU chat worker and CUDA media worker are separate; start the latter with Compose profile `gpu`. Install optional dependencies with `pip install -e ".[media]"`, install FFmpeg with libx264, and place compatible model weights on the server. Set `SAZEHBAN_IMAGE_MODEL_PATH` and `SAZEHBAN_VIDEO_MODEL_PATH` to those local directories. The inference path is offline-only and requires an NVIDIA CUDA GPU. The pipeline plans 3–5 shots, generates one SDXL keyframe per shot, animates each with Stable Video Diffusion, then assembles an MP4. The PostgreSQL queue stores tenant-scoped job state and retry metadata; a dedicated CUDA worker renews its lease during inference and writes MP4 files atomically to the shared media volume. The API serves only authenticated, tenant-checked downloads and exposes a SHA-256 checksum. Speech, music and lip-sync still require their own local voice/audio models and are not represented as available until provisioned.
 - Cost estimates are preflight estimates. Actual provider usage is checked
   against the hard request cap after the response; a provider that bills beyond
   the cap is audited and its result is not returned.
@@ -117,5 +119,5 @@ when throughput requires it.
   success transaction can cause a retried provider call; provider-side
   idempotency is not guaranteed.
 - The application role is deliberately separate from the migration owner.
-  Readiness remains false until the 0004, 0005 and 0006 migrations are applied.
+  Readiness remains false until all migrations through 0007 are applied.
 - Do not expose `/docs` publicly. API docs are disabled by default.
