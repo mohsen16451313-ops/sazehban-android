@@ -329,7 +329,7 @@ object BackendApiClient {
                     put(MediaStore.Video.Media.IS_PENDING, 1)
                 }
             }
-            val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             val uri = resolver.insert(collection, values)
                 ?: throw IOException("ذخیره‌سازی ویدئو در حافظه دستگاه ممکن نشد.")
             try {
