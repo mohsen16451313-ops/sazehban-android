@@ -81,7 +81,7 @@ FOR EACH ROW EXECUTE FUNCTION reject_audit_mutation();
 
 -- Correct trigger return semantics for INSERT/UPDATE/DELETE.
 CREATE OR REPLACE FUNCTION prevent_posted_journal_line_mutation()
-RETURNS TRIGGER LANGUAGE plpgsql AS $
+RETURNS TRIGGER LANGUAGE plpgsql AS $fn$
 BEGIN
     IF TG_OP IN ('UPDATE','DELETE') AND EXISTS (
         SELECT 1 FROM journal_entries
@@ -97,4 +97,4 @@ BEGIN
     END IF;
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
-END $;
+END $fn$;

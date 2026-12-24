@@ -30,14 +30,14 @@ CREATE TABLE journal_entries (
 );
 
 CREATE OR REPLACE FUNCTION prevent_posted_journal_header_mutation()
-RETURNS TRIGGER LANGUAGE plpgsql AS $
+RETURNS TRIGGER LANGUAGE plpgsql AS $fn$
 BEGIN
     IF OLD.status = 'posted' THEN
         RAISE EXCEPTION 'Posted journal headers are immutable; create a reversal entry';
     END IF;
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
-END $;
+END $fn$;
 
 CREATE TRIGGER journal_entries_immutable
 BEFORE UPDATE OR DELETE ON journal_entries
@@ -58,7 +58,7 @@ CREATE TABLE journal_lines (
 );
 
 CREATE OR REPLACE FUNCTION enforce_posted_journal_balance()
-RETURNS TRIGGER LANGUAGE plpgsql AS $
+RETURNS TRIGGER LANGUAGE plpgsql AS $fn$
 DECLARE
     debit_total NUMERIC;
     credit_total NUMERIC;
@@ -93,7 +93,7 @@ BEGIN
         END IF;
     END IF;
     RETURN NULL;
-END $;
+END $fn$;
 
 CREATE CONSTRAINT TRIGGER journal_balance_on_post
 AFTER INSERT OR UPDATE ON journal_entries
@@ -101,7 +101,7 @@ DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION enforce_posted_journal_balance();
 
 CREATE OR REPLACE FUNCTION prevent_posted_journal_line_mutation()
-RETURNS TRIGGER LANGUAGE plpgsql AS $
+RETURNS TRIGGER LANGUAGE plpgsql AS $fn$
 BEGIN
     IF TG_OP IN ('UPDATE','DELETE') AND EXISTS (
         SELECT 1 FROM journal_entries
@@ -117,7 +117,7 @@ BEGIN
     END IF;
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
-END $;
+END $fn$;
 
 CREATE TRIGGER journal_lines_immutable
 BEFORE INSERT OR UPDATE OR DELETE ON journal_lines
