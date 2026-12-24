@@ -96,7 +96,7 @@ when throughput requires it.
 
 ## Important limits
 - External provider calls are disabled by default. Text/code chat adapters remain separate from the local media renderer.
-- The local diffusion engine uses SDXL to create a keyframe and Stable Video Diffusion to animate it. Install optional dependencies with `pip install -e ".[media]"`, install FFmpeg with libx264, and place compatible model weights on the server. Set `SAZEHBAN_IMAGE_MODEL_PATH` and `SAZEHBAN_VIDEO_MODEL_PATH` to those local directories. The inference path is offline-only and requires an NVIDIA CUDA GPU. This first generation slice does not yet generate speech or music; those are separate local model stages.
+- The local diffusion engine uses SDXL to create a keyframe and Stable Video Diffusion to animate it. Install optional dependencies with `pip install -e ".[media]"`, install FFmpeg with libx264, and place compatible model weights on the server. Set `SAZEHBAN_IMAGE_MODEL_PATH` and `SAZEHBAN_VIDEO_MODEL_PATH` to those local directories. The inference path is offline-only and requires an NVIDIA CUDA GPU. The pipeline plans 3–5 shots, generates one SDXL keyframe per shot, animates each with Stable Video Diffusion, then assembles an MP4. Speech, music, lip-sync, continuity memory across shots and a dedicated asynchronous GPU worker remain separate development stages.
 - Cost estimates are preflight estimates. Actual provider usage is checked
   against the hard request cap after the response; a provider that bills beyond
   the cap is audited and its result is not returned.
