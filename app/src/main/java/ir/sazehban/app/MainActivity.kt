@@ -226,17 +226,28 @@ private fun SazehbanApp() {
     LaunchedEffect(Unit) {
         runCatching {
             withContext(Dispatchers.IO) {
-                LegacyProjectIndexMigration.migrateOnce(prefs, SazehbanDatabase.get(context))
+                val database = SazehbanDatabase.get(context)
+                LegacyProjectIndexMigration.migrateOnce(prefs, database)
+                database.projects().activeProjects(LegacyProjectIndexMigration.ORGANIZATION_ID)
             }
+        }.onSuccess { storedProjects ->
+            // Room is the authoritative project index after the one-time legacy import.
+            projects.clear()
+            projects.addAll(storedProjects.map { it.name })
+            if (storedProjects.none { it.name.equals(project, ignoreCase = true) }) {
+                project = storedProjects.firstOrNull()?.name ?: "پروژه نمونه"
+            }
+            prefs.edit().putString("project_name", project).apply()
         }.onFailure { failure ->
+            // Keep the legacy in-memory list visible; never erase it on migration failure.
             projectMessage = "انتقال فهرست پروژه‌های قدیمی به پایگاه داده انجام نشد؛ اطلاعات قبلی حفظ شده است. ${failure.message.orEmpty()}"
         }
     }
     var showRenameProjectDialog by remember { mutableStateOf(false) }
     var renameProjectName by remember { mutableStateOf(project) }
+    // The project index is stored in Room. Keep only the selected project name as UI state.
     fun persistProjects() {
-        prefs.edit().putString("projects_list", JSONArray(projects).toString())
-            .putString("project_name", project).apply()
+        prefs.edit().putString("project_name", project).apply()
     }
     fun renameActiveProject(newNameInput: String) {
         val oldName = project.trim()
@@ -342,8 +353,7 @@ private fun SazehbanApp() {
                 val index = projects.indexOf(oldName)
                 if (index >= 0) projects[index] = newName else projects.add(newName)
                 project = newName
-                editor.putString("projects_list", JSONArray(projects).toString())
-                    .putString("project_name", newName).apply()
+                editor.putString("project_name", newName).apply()
                 projectMessage = "نام پروژه تغییر کرد و اطلاعات مالی و خرید در پایگاه داده نیز به نام جدید منتقل شد."
             } catch (e: Exception) {
                 projectMessage = e.message ?: "تغییر نام انجام نشد؛ اطلاعات قبلی دست‌نخورده باقی ماند."
@@ -509,12 +519,30 @@ private fun SazehbanApp() {
                         TextButton(onClick = {
                             if (target == project) {
                                 projectMessage = "برای حذف از فهرست، ابتدا پروژه دیگری را فعال کنید."
+                                projectToRemove = null
                             } else {
-                                projects.remove(target)
-                                persistProjects()
-                                projectMessage = "پروژه از فهرست خارج شد؛ اطلاعات آن حفظ شده است."
+                                projectToRemove = null
+                                projectRenameScope.launch {
+                                    val archived = runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            SazehbanDatabase.get(context).projects().archiveByNameForOrganization(
+                                                LegacyProjectIndexMigration.ORGANIZATION_ID,
+                                                target,
+                                                System.currentTimeMillis()
+                                            ) == 1
+                                        }
+                                    }.getOrElse { failure ->
+                                        projectMessage = "خروج پروژه از فهرست انجام نشد: ${failure.message.orEmpty()}"
+                                        false
+                                    }
+                                    if (archived) {
+                                        projects.remove(target)
+                                        projectMessage = "پروژه از فهرست فعال خارج شد؛ اطلاعات و اسناد آن در پایگاه داده حفظ شدند."
+                                    } else if (projectMessage.isBlank()) {
+                                        projectMessage = "پروژه در فهرست فعال پیدا نشد؛ اطلاعات آن حذف نشده است."
+                                    }
+                                }
                             }
-                            projectToRemove = null
                         }) { Text(tr("تأیید حذف از فهرست")) }
                     },
                     dismissButton = {
@@ -908,7 +936,7 @@ private fun SazehbanApp() {
                                                 TextButton(onClick = { projectToRemove = savedProject }) { Text(tr("حذف")) }
                                                 TextButton(onClick = {
                                                     project = savedProject
-                                                    prefs.edit().putString("project_name", savedProject).apply()
+                                                    persistProjects()
                                                     val scopedExpenses = prefs.getString(projectDataKey("expenses", savedProject), null)
                                                     val scopedContracts = prefs.getString(projectDataKey("contractor_contracts", savedProject), null)
                                                     expenses.clear()
