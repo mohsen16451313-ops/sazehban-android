@@ -14,12 +14,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class DatabaseMigration17To18Test {
+class DatabaseMigration17To19Test {
 
     @Test
-    fun migrationPreservesExistingDataAndCheckpointIsIdempotentAcrossDatabaseReopen() = runBlocking {
+    fun migrationPreservesExistingDataAndCreativeStateAcrossDatabaseReopen() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val databaseName = "migration-17-18-checkpoint-test.db"
+        val databaseName = "migration-17-19-creative-test.db"
         context.deleteDatabase(databaseName)
 
         val current = Room.databaseBuilder(context, SazehbanDatabase::class.java, databaseName).build()
@@ -44,13 +44,14 @@ class DatabaseMigration17To18Test {
         )
         try {
             raw.execSQL("DROP TABLE IF EXISTS creative_task_checkpoints")
+            raw.execSQL("DROP TABLE IF EXISTS creative_engine_health")
             raw.version = 17
         } finally {
             raw.close()
         }
 
         val migrated = Room.databaseBuilder(context, SazehbanDatabase::class.java, databaseName)
-            .addMigrations(SazehbanDatabase.MIGRATION_17_18)
+            .addMigrations(SazehbanDatabase.MIGRATION_17_18, SazehbanDatabase.MIGRATION_18_19)
             .build()
         try {
             val sql = migrated.openHelper.writableDatabase
@@ -68,6 +69,24 @@ class DatabaseMigration17To18Test {
             tableCursor.use {
                 assertTrue(it.moveToFirst())
                 assertEquals(1, it.getInt(0))
+            }
+
+            val healthTableCursor = sql.query(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'creative_engine_health'"
+            )
+            healthTableCursor.use {
+                assertTrue(it.moveToFirst())
+                assertEquals(1, it.getInt(0))
+            }
+
+            // Persist aggregate-only engine observations from a worker thread.
+            withContext(Dispatchers.IO) {
+                val health = ir.sazehban.app.creative.CreativeEngineHealthMonitor(
+                    RoomCreativeEngineHealthStore(migrated)
+                )
+                health.recordFailure("provider-image", 500L)
+                health.recordSuccess("provider-image", 100L, 91)
+                assertEquals(2L, health.snapshot().single().attempts)
             }
 
             val dao = migrated.creativeTaskCheckpoints()
@@ -139,6 +158,18 @@ class DatabaseMigration17To18Test {
             .addMigrations(SazehbanDatabase.MIGRATION_17_18)
             .build()
         try {
+            val restoredHealth = withContext(Dispatchers.IO) {
+                ir.sazehban.app.creative.CreativeEngineHealthMonitor(
+                    RoomCreativeEngineHealthStore(reopened)
+                ).snapshot().single()
+            }
+            assertEquals("provider-image", restoredHealth.engineId)
+            assertEquals(2L, restoredHealth.attempts)
+            assertEquals(1L, restoredHealth.successes)
+            assertEquals(1L, restoredHealth.failures)
+            assertEquals(420.0, restoredHealth.averageLatencyMs, 0.001)
+            assertEquals(91.0, restoredHealth.averageQuality, 0.001)
+
             val restored = withContext(Dispatchers.IO) {
                 RoomCreativeOrchestrationCheckpoint(reopened, "creative-org").completed(
                     "creative-checkpoint-project",
