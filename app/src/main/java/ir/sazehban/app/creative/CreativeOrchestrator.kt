@@ -92,6 +92,15 @@ interface CreativeOrchestrationCheckpoint {
     fun markFailed(projectId: String, taskId: String, reason: String, retryable: Boolean)
 }
 
+/**
+ * The engine produced a valid output, but durable checkpoint persistence failed.
+ * This must not be counted as an engine/provider failure or retried as generation.
+ */
+class CreativeCheckpointPersistenceException(
+    message: String,
+    cause: Throwable
+) : Exception(message, cause)
+
 data class CreativeTaskFailure(
     val taskId: String,
     val reason: String,
@@ -287,6 +296,17 @@ class CreativeOrchestrator(
                         skipped.add(task.taskId)
                         continue
                     }
+                    if (cause is CreativeCheckpointPersistenceException) {
+                        // Generation succeeded. Only durable persistence failed:
+                        // do not penalize the engine, open its circuit, or call markFailed
+                        // against the same persistence backend that just failed.
+                        consecutiveFailures[task.engineId] = 0
+                        openCircuitsUntil.remove(task.engineId)
+                        halfOpenProbes.remove(task.engineId)
+                        val message = cause.message?.take(500) ?: "ذخیره checkpoint ناموفق بود."
+                        failures += CreativeTaskFailure(task.taskId, message, 1)
+                        continue
+                    }
                     halfOpenProbes.remove(task.engineId)
                     val count = consecutiveFailures.getOrDefault(task.engineId, 0) + 1
                     consecutiveFailures[task.engineId] = count
@@ -365,7 +385,7 @@ class CreativeOrchestrator(
             try {
                 checkpoint.markCompleted(projectId, task.taskId, task.idempotencyKey, output)
             } catch (error: Exception) {
-                throw IllegalStateException(
+                throw CreativeCheckpointPersistenceException(
                     "خروجی موتور تولید شد اما ثبت checkpoint ناموفق بود؛ تلاش بعدی باید همان کلید idempotency را استفاده کند.",
                     error
                 )
