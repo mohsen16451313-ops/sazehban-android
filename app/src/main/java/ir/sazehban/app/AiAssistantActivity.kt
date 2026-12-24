@@ -324,7 +324,8 @@ private fun AiAssistantScreen(projectName: String) {
         // no generative model by default; do not route "سلام" through a project
         // workflow and present a domain-analysis report as a chat reply.
         if (previousQuestion == null) {
-            val conversationalReply = LocalConversationResponder.reply(normalizedText)
+            val conversationContext = chatMessages.takeLast(12).map { it.role to it.content }
+            val conversationalReply = LocalConversationResponder.reply(normalizedText, conversationContext)
             if (conversationalReply != null) {
                 busy = true
                 prompt = ""
