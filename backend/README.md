@@ -78,7 +78,7 @@ or multi-region topology.
 ## Run locally
 1. Create PostgreSQL 16 database and apply SQL files in lexical order:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0001_platform_ai.sql`
-   through `0007_media_jobs.sql`.
+   through `0008_worker_heartbeats.sql`.
 2. Run `deploy/create_app_role.sql` as migration administrator. The runtime
    role must not own tables, be superuser, or have BYPASSRLS.
 3. Copy `.env.example` to a protected environment file and replace every
@@ -120,5 +120,5 @@ when throughput requires it.
   success transaction can cause a retried provider call; provider-side
   idempotency is not guaranteed.
 - The application role is deliberately separate from the migration owner.
-  Readiness remains false until all migrations through 0007 are applied.
+  Readiness remains false until all migrations through 0008 are applied.
 - Do not expose `/docs` publicly. API docs are disabled by default.
