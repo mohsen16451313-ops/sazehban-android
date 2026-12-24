@@ -101,7 +101,7 @@ class SazehbanLocalModelInstaller(context: Context) {
 
     /** Removes only the explicitly installed local model; user chat and project data are untouched. */
     fun removeInstalledModel(): Boolean {
-        val descriptor = preferences.getString("model_id", null)?.let(SazehbanLocalModelCatalog::findById)
+        val descriptor = preferences.getString("model_id", null)?.let { SazehbanLocalModelCatalog.findById(it) }
         if (descriptor == null) {
             return preferences.edit()
                 .remove("model_id").remove("sha256").remove("size_bytes").remove("installed_at")
