@@ -62,8 +62,10 @@ internal object LocalConversationResponder {
 
     private fun isGettingToKnowRequest(text: String): Boolean {
         val asksToKnow = text.contains("منو بشناس") || text.contains("من را بشناس") ||
+            text.contains("من رو بشناس") || text.contains("من رو بشناسی") ||
             text.contains("منو بشناسی") || text.contains("من را بشناسی") ||
-            text.contains("با من آشنا") || text.contains("اول منو") || text.contains("اول من را")
+            text.contains("با من آشنا") || text.contains("اول منو") ||
+            text.contains("اول من را") || text.contains("اول من رو")
         return asksToKnow && (text.contains("ابتدا") || text.contains("اول") ||
             text.contains("میخوام") || text.contains("می خواهم") || text.contains("باید"))
     }
