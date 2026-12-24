@@ -12,6 +12,7 @@ internal object LocalConversationResponder {
         val normalized = input
             .replace('ي', 'ی')
             .replace('ك', 'ک')
+            .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
             .replace(Regex("[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]"), "")
             .lowercase(Locale.ROOT)
             .replace(Regex("[؟?!،,.؛:]+"), " ")
