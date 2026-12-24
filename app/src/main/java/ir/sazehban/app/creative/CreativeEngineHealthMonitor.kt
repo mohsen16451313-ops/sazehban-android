@@ -38,7 +38,7 @@ class CreativeEngineHealthMonitor {
             val value = stats.getOrPut(engineId) { MutableStats() }
             value.attempts++
             value.successes++
-            value.averageLatencyMs = ewma(value.averageLatencyMs, latencyMs.toDouble(), value.successes)
+            value.averageLatencyMs = ewma(value.averageLatencyMs, latencyMs.toDouble(), value.attempts)
             value.averageQuality = ewma(value.averageQuality, qualityScore.toDouble(), value.successes)
         }
     }
