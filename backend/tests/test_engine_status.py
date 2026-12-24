@@ -4,7 +4,7 @@ from app.api.engines import engine_status
 from app.core.config import ProviderConfig, Settings
 
 
-def make_settings(enabled: bool):
+def make_settings(enabled: bool, tasks: tuple[str, ...] = ("text", "code")):
     return Settings(
         database_url=None, jwt_secret="x" * 40, bootstrap_token=None,
         jwt_issuer="test", jwt_audience="test-client", jwt_ttl_minutes=30,
@@ -14,7 +14,7 @@ def make_settings(enabled: bool):
         providers=(ProviderConfig(
             provider_key="primary", base_url="https://api.example.com/v1",
             model="example-model", api_key_env="SAZEHBAN_TEST_PROVIDER_KEY",
-            priority=10, tasks=("text", "code"),
+            priority=10, tasks=tasks,
             input_cost_minor_per_1k=1, output_cost_minor_per_1k=2,
         ),),
     )
@@ -42,3 +42,16 @@ def test_engine_status_reports_ready_only_when_policy_and_credential_are_enabled
     assert result["router_status"] == "ready"
     assert result["providers"][0]["status"] == "ready"
     assert result["providers"][0]["credential_ready"] is True
+
+
+def test_code_only_provider_does_not_unlock_text_chat(monkeypatch):
+    monkeypatch.setenv("SAZEHBAN_TEST_PROVIDER_KEY", "not-a-real-secret")
+    result = engine_status(make_settings(True, tasks=("code",)))
+    assert result["providers"][0]["status"] == "ready"
+    assert result["router_status"] == "not_ready"
+
+
+def test_text_provider_unlocks_chat_even_when_other_tasks_are_unavailable(monkeypatch):
+    monkeypatch.setenv("SAZEHBAN_TEST_PROVIDER_KEY", "not-a-real-secret")
+    result = engine_status(make_settings(True, tasks=("text",)))
+    assert result["router_status"] == "ready"
