@@ -1,6 +1,12 @@
 package ir.sazehban.app.creative
 
 import android.content.Context
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.work.ForegroundInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -26,6 +32,7 @@ import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -46,6 +53,14 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
         val organizationId = inputData.getString(KEY_ORGANIZATION_ID) ?: return Result.failure()
         val requestId = inputData.getString(KEY_REQUEST_ID) ?: return Result.failure()
         if (!requestId.matches(Regex("[a-f0-9]{32}"))) return Result.failure()
+        try {
+            // Promote before opening media inputs; Android may otherwise stop a long export.
+            setForegroundAsync(createForegroundInfo(applicationContext, UUID.fromString(requestId.replace(Regex("([a-f0-9]{8})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{12})"), "$1-$2-$3-$4-$5")))).get(15, TimeUnit.SECONDS)
+        } catch (error: Exception) {
+            return Result.failure(androidx.work.Data.Builder()
+                .putString(KEY_FAILURE_REASON, "شروع اجرای پیش‌زمینه رسانه ناموفق بود: ${error.message}".take(1_000))
+                .build())
+        }
         val requestFile = requestFile(applicationContext, requestId)
         val request = runCatching {
             require(requestFile.isFile && requestFile.length() in 2L..(128L * 1024L))
@@ -131,6 +146,46 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
     }
 
     companion object {
+        private const val CHANNEL_ID = "sazehban_media_exports"
+        private const val NOTIFICATION_ID = 73021
+
+        private fun createForegroundInfo(context: Context, requestId: UUID): ForegroundInfo {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID,
+                        "پردازش رسانه سازه‌بان",
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply { description = "نمایش وضعیت تدوین ویدئو در پس‌زمینه" }
+                )
+            }
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_menu_slideshow)
+                .setContentTitle("سازه‌بان · ساخت ویدئو")
+                .setContentText("تدوین رسانه در پس‌زمینه در حال اجراست.")
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setProgress(0, 0, true)
+                .addAction(
+                    android.R.drawable.ic_menu_close_clear_cancel,
+                    "لغو پردازش",
+                    createCancelPendingIntent()
+                )
+                .build()
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ForegroundInfo(
+                    NOTIFICATION_ID + (requestId.hashCode() and 0x7fff),
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                ForegroundInfo(NOTIFICATION_ID + (requestId.hashCode() and 0x7fff), notification)
+            }
+        }
+
         private fun requestFile(context: Context, requestId: String): File =
             File(File(context.filesDir, "media_requests"), "$requestId.json")
 
