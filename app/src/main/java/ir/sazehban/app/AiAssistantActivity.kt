@@ -111,6 +111,7 @@ private fun AiAssistantScreen(projectName: String) {
     var recentSessions by remember { mutableStateOf<List<AiChatSession>>(emptyList()) }
     var showHistory by remember { mutableStateOf(false) }
     var showQuickMenu by remember { mutableStateOf(false) }
+    var showComposerMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
 
@@ -772,7 +773,31 @@ private fun AiAssistantScreen(projectName: String) {
                 enabled = !busy && prompt.isNotBlank(),
                 modifier = Modifier.size(50.dp)
             ) { Text(if (busy) "…" else "➤") }
-            IconButton(onClick = { showQuickMenu = true }) { Text("＋", style = MaterialTheme.typography.titleLarge) }
+            Box {
+                IconButton(onClick = { showComposerMenu = true }) { Text("＋", style = MaterialTheme.typography.titleLarge) }
+                DropdownMenu(expanded = showComposerMenu, onDismissRequest = { showComposerMenu = false }) {
+                    DropdownMenuItem(text = { Text("گفت‌وگوی جدید") }, onClick = {
+                        prompt = ""
+                        answer = ""
+                        lastAnsweredPrompt = ""
+                        feedbackCorrection = ""
+                        feedbackStatus = ""
+                        feedbackSaved = false
+                        workforceExecutionText = ""
+                        pendingClarificationQuestion = null
+                        pendingClarificationRequest = ""
+                        currentSessionId = null
+                        chatMessages = emptyList()
+                        showHistory = false
+                        status = "گفتگوی تازه آماده است؛ گفتگوهای قبلی در تاریخچه باقی می‌مانند."
+                        showComposerMenu = false
+                    })
+                    DropdownMenuItem(text = { Text("ورودی صوتی") }, onClick = {
+                        showComposerMenu = false
+                        startSpeechInput()
+                    })
+                }
+            }
         }
     }
     }
