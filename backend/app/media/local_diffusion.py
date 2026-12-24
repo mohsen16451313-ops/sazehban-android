@@ -8,7 +8,7 @@ from pathlib import Path
 from collections.abc import Callable
 
 from app.media.storyboard import Storyboard, create_storyboard
-from app.media.audio import generate_original_ambient_score, synthesize_persian_narration
+from app.media.audio import LocalAudioUnavailable, generate_original_ambient_score, synthesize_persian_narration
 
 
 class LocalModelUnavailable(RuntimeError):
