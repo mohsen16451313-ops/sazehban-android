@@ -53,6 +53,7 @@ async def claim_one(database: Database, organization_id: UUID, worker_id: str,
             """, (worker_id, organization_id, row["id"])
         )
         row["attempts"] += 1
+        row["worker_id"] = worker_id
         return row
 
 
@@ -107,6 +108,18 @@ async def _fail_job(database, job, error_code: str, settings, action: str):
     logger.warning("Job %s failed (%s), retry=%s", job_id, error_code, retry)
 
 
+async def _renew_media_lease(database: Database, job: dict):
+    while True:
+        await asyncio.sleep(45)
+        async with database.connection(job["organization_id"]) as connection:
+            await connection.execute(
+                """UPDATE background_jobs SET locked_at=now()
+                   WHERE organization_id=%s AND id=%s AND status='running'
+                     AND worker_id=%s""",
+                (job["organization_id"], job["id"], job["worker_id"]),
+            )
+
+
 async def process_media_video(database: Database, job: dict, settings):
     org_id, job_id, payload = job["organization_id"], job["id"], job["payload"]
     media_root = Path(os.getenv("SAZEHBAN_MEDIA_ROOT", "/var/lib/sazehban/media")).resolve()
@@ -115,6 +128,7 @@ async def process_media_video(database: Database, job: dict, settings):
     if media_root not in destination.parents:
         await _fail_job(database, job, "INVALID_MEDIA_PATH", settings, "MEDIA_VIDEO_FAILED")
         return
+    lease_task = asyncio.create_task(_renew_media_lease(database, job))
     try:
         await asyncio.to_thread(
             generate_local_video, payload["prompt"],
@@ -157,6 +171,9 @@ async def process_media_video(database: Database, job: dict, settings):
         destination.unlink(missing_ok=True)
         code = getattr(exc, "code", type(exc).__name__.upper())
         await _fail_job(database, job, code, settings, "MEDIA_VIDEO_FAILED")
+    finally:
+        lease_task.cancel()
+        await asyncio.gather(lease_task, return_exceptions=True)
 
 
 async def process_chat_job(database: Database, job: dict, settings):
