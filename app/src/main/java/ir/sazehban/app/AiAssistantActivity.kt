@@ -110,6 +110,7 @@ private fun AiAssistantScreen(projectName: String) {
     var chatMessages by remember { mutableStateOf<List<AiChatMessage>>(emptyList()) }
     var recentSessions by remember { mutableStateOf<List<AiChatSession>>(emptyList()) }
     var showHistory by remember { mutableStateOf(false) }
+    var showQuickMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
 
@@ -401,7 +402,8 @@ private fun AiAssistantScreen(projectName: String) {
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -409,13 +411,22 @@ private fun AiAssistantScreen(projectName: String) {
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("سازه‌بان", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                Text("دستیار اجرایی پروژه", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("دستیار هوشمند پروژه", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("پروژه: " + projectName.ifBlank { "انتخاب نشده" }, style = MaterialTheme.typography.labelMedium)
             }
-            Row {
-                TextButton(onClick = { showHistory = !showHistory }) { Text("گفتگوها") }
-                TextButton(onClick = { context.startActivity(Intent(context, AiKnowledgeActivity::class.java)) }) {
-                    Text("مرکز دانش")
+            Box {
+                FilledTonalIconButton(onClick = { showQuickMenu = true }) { Text("☰") }
+                DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
+                    DropdownMenuItem(text = { Text("گفتگوهای قبلی") }, onClick = { showHistory = !showHistory; showQuickMenu = false })
+                    DropdownMenuItem(text = { Text("مرکز دانش") }, onClick = {
+                        showQuickMenu = false
+                        context.startActivity(Intent(context, AiKnowledgeActivity::class.java))
+                    })
+                    DropdownMenuItem(text = { Text("تنظیمات و مدل‌ها") }, onClick = { showAdvancedTools = true; showQuickMenu = false })
+                    DropdownMenuItem(text = { Text("گالری ظاهر و تم‌ها") }, onClick = {
+                        showQuickMenu = false
+                        context.startActivity(Intent(context, UnifiedAiStudioActivity::class.java).putExtra("project_name", projectName))
+                    })
                 }
             }
         }
@@ -485,15 +496,7 @@ private fun AiAssistantScreen(projectName: String) {
             SazehbanChatMessage("دستیار سازه‌بان", "در حال تحلیل درخواست و بررسی اطلاعات مجاز پروژه…", isUser = false)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("درخواست شما", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    value = prompt,
-                    onValueChange = { prompt = it },
-                    label = { Text(if (pendingClarificationQuestion != null) "پاسخ به سؤال دستیار" else "چه کاری برایتان انجام دهم؟") },
-                    placeholder = { Text(if (pendingClarificationQuestion != null) "پاسخ کوتاه را بنویسید یا با صدا بگویید…" else "مثلاً هزینه‌های پروژه را تحلیل کن…") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = if (pendingClarificationQuestion != null) 1 else 3
-                )
+                // کادر اصلی نوشتن در نوار ثابت پایین صفحه قرار دارد.
                 pendingClarificationQuestion?.let { question ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -644,32 +647,7 @@ private fun AiAssistantScreen(projectName: String) {
                     }
                     Text("با فعال‌سازی، موتور داخلی اطلاعات مجاز همین پروژه را فقط از پایگاه داده محلی می‌خواند.", style = MaterialTheme.typography.bodySmall)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        enabled = !busy && prompt.isNotBlank(),
-                        onClick = { runRequest(prompt.trim()) },
-                        modifier = Modifier.weight(1f)
-                    ) { Text(if (busy) "در حال تحلیل محلی…" else if (pendingClarificationQuestion != null) "ارسال پاسخ" else "ارسال درخواست") }
-                    OutlinedButton(
-                        enabled = !busy && (prompt.isNotBlank() || chatMessages.isNotEmpty() || answer.isNotBlank()),
-                        onClick = {
-                            prompt = ""
-                            answer = ""
-                            lastAnsweredPrompt = ""
-                            feedbackCorrection = ""
-                            feedbackStatus = ""
-                            feedbackSaved = false
-                            workforceExecutionText = ""
-                            pendingClarificationQuestion = null
-                            pendingClarificationRequest = ""
-                            currentSessionId = null
-                            chatMessages = emptyList()
-                            showHistory = false
-                            status = "گفتگوی تازه آماده است؛ گفتگوهای قبلی در تاریخچه باقی می‌مانند."
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("گفت‌وگوی جدید") }
-                }
+                // ارسال از نوار ثابت پایین صفحه انجام می‌شود.
                 Text("هسته تحلیل متن و داده روی دستگاه اجرا می‌شود. تشخیص گفتار و خواندن صوتی در این نسخه هنوز از سرویس گفتار Android استفاده می‌کنند و جایگزینی آن‌ها با مدل‌های آفلاینِ تعبیه‌شده مرحله بعدی است.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (answer.isNotBlank()) {
                     if (workforceExecutionText.isNotBlank()) {
@@ -767,6 +745,36 @@ private fun AiAssistantScreen(projectName: String) {
         }
         Text(status, color = if(status.contains("ناموفق") || status.contains("نیست") || status.contains("لازم") || status.contains("معتبر")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
         Text("محدودیت رسانه: موتور استدلال داخلی فعلاً متن، تحلیل و طرح سناریو را پشتیبانی می‌کند؛ تولید مولد تصویر و انیمیشن ویدئویی هنوز به موتور داخلی جداگانه نیاز دارد. خواندن صوتی فعلاً از سرویس گفتار نصب‌شده روی Android استفاده می‌کند.", style = MaterialTheme.typography.bodySmall)
+    }
+    Surface(
+        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding(),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 5.dp,
+        shadowElevation = 5.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilledTonalIconButton(onClick = { startSpeechInput() }, enabled = !busy) { Text("🎙") }
+            OutlinedTextField(
+                value = prompt,
+                onValueChange = { prompt = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text(if (pendingClarificationQuestion != null) "پاسخ خود را بنویسید…" else "پیام خود را برای سازه‌بان بنویسید…") },
+                maxLines = 4,
+                minLines = 1,
+                shape = RoundedCornerShape(24.dp)
+            )
+            FilledIconButton(
+                onClick = { runRequest(prompt.trim()) },
+                enabled = !busy && prompt.isNotBlank(),
+                modifier = Modifier.size(50.dp)
+            ) { Text(if (busy) "…" else "➤") }
+            IconButton(onClick = { showQuickMenu = true }) { Text("＋", style = MaterialTheme.typography.titleLarge) }
+        }
+    }
     }
 }
 
