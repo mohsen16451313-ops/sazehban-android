@@ -108,6 +108,17 @@ async def _fail_job(database, job, error_code: str, settings, action: str, retry
     logger.warning("Job %s failed (%s), retry=%s", job_id, error_code, retry)
 
 
+async def _update_media_progress(database: Database, job: dict, percent: int):
+    async with database.connection(job["organization_id"]) as connection:
+        await connection.execute(
+            """UPDATE background_jobs
+               SET progress_percent=GREATEST(progress_percent,%s),locked_at=now()
+               WHERE organization_id=%s AND id=%s AND status='running'
+                 AND worker_id=%s""",
+            (max(5, min(95, percent)), job["organization_id"], job["id"], job["worker_id"]),
+        )
+
+
 async def _renew_media_lease(database: Database, job: dict):
     while True:
         await asyncio.sleep(45)
@@ -129,10 +140,18 @@ async def process_media_video(database: Database, job: dict, settings):
         await _fail_job(database, job, "INVALID_MEDIA_PATH", settings, "MEDIA_VIDEO_FAILED")
         return
     lease_task = asyncio.create_task(_renew_media_lease(database, job))
+    loop = asyncio.get_running_loop()
+    def report_progress(percent: int):
+        try:
+            asyncio.run_coroutine_threadsafe(
+                _update_media_progress(database, job, percent), loop
+            ).result(timeout=15)
+        except Exception:
+            logger.warning("Could not update progress for media job %s", job_id)
     try:
         await asyncio.to_thread(
             generate_local_video, payload["prompt"],
-            int(payload.get("duration_seconds", 12)), destination
+            int(payload.get("duration_seconds", 12)), destination, report_progress
         )
         if not destination.is_file() or destination.stat().st_size < 1024:
             raise RuntimeError("MEDIA_OUTPUT_INVALID")
