@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -17,7 +18,7 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
 
         rows = connection.execute(
             """
-            SELECT c.relname, c.relrowsecurity
+            SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
             FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'public'
@@ -28,8 +29,7 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
               )
             """
         ).fetchall()
-
-        secured = {name for name, enabled in rows if enabled}
+        secured = {name for name, enabled, forced in rows if enabled and forced}
         assert {
             "engine_providers", "engine_runs", "accounts",
             "journal_entries", "journal_lines", "sales_invoices",
@@ -40,7 +40,111 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
             """
             SELECT COUNT(*) FROM pg_trigger
             WHERE NOT tgisinternal
-              AND tgname IN ('journal_lines_immutable', 'audit_logs_no_update_delete')
+              AND tgname IN (
+                'journal_lines_immutable',
+                'journal_entries_immutable',
+                'audit_logs_no_update_delete'
+              )
             """
         ).fetchone()[0]
-        assert trigger_count == 2
+        assert trigger_count == 3
+
+        org_a, org_b = str(uuid4()), str(uuid4())
+        creator, approver = str(uuid4()), str(uuid4())
+        account_a, account_b = str(uuid4()), str(uuid4())
+        account_c, account_d = str(uuid4()), str(uuid4())
+        connection.execute(
+            "INSERT INTO organizations(id,name,slug) VALUES (%s,'A',%s),(%s,'B',%s)",
+            (org_a, "org-a-" + org_a[:8], org_b, "org-b-" + org_b[:8]),
+        )
+        connection.execute(
+            "INSERT INTO users(id,email,display_name) VALUES (%s,%s,'Creator'),(%s,%s,'Approver')",
+            (creator, "creator-" + creator[:8] + "@test.invalid",
+             approver, "approver-" + approver[:8] + "@test.invalid"),
+        )
+        for org_id, first, second in (
+            (org_a, account_a, account_b), (org_b, account_c, account_d)
+        ):
+            connection.execute(
+                """
+                INSERT INTO accounts(id,organization_id,code,name,account_type)
+                VALUES (%s,%s,'100','Cash','asset'),(%s,%s,'400','Revenue','revenue')
+                """,
+                (first, org_id, second, org_id),
+            )
+
+        connection.execute("CREATE ROLE sazehban_app_test NOLOGIN")
+        connection.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sazehban_app_test")
+        connection.execute("SET ROLE sazehban_app_test")
+        connection.execute("SELECT set_config('app.organization_id', %s, false)", (org_a,))
+        visible = connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
+        assert visible == 2
+
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(
+                """
+                INSERT INTO accounts(organization_id,code,name,account_type)
+                VALUES (%s,'999','Cross tenant','asset')
+                """,
+                (org_b,),
+            )
+
+        journal_id = str(uuid4())
+        connection.execute(
+            """
+            INSERT INTO journal_entries(
+              id,organization_id,entry_number,entry_date,description,currency_code,
+              created_by,approved_by
+            ) VALUES (%s,%s,1,CURRENT_DATE,'Balanced test','EUR',%s,%s)
+            """,
+            (journal_id, org_a, creator, approver),
+        )
+        connection.execute(
+            """
+            INSERT INTO journal_lines(organization_id,entry_id,account_id,debit_minor,currency_code)
+            VALUES (%s,%s,%s,1000,'EUR')
+            """,
+            (org_a, journal_id, account_a),
+        )
+        connection.execute(
+            """
+            INSERT INTO journal_lines(organization_id,entry_id,account_id,credit_minor,currency_code)
+            VALUES (%s,%s,%s,1000,'EUR')
+            """,
+            (org_a, journal_id, account_b),
+        )
+        connection.execute(
+            "UPDATE journal_entries SET status='posted',posted_at=now() WHERE id=%s",
+            (journal_id,),
+        )
+
+        with pytest.raises(psycopg.errors.RaiseException):
+            connection.execute(
+                "UPDATE journal_entries SET description='tampered' WHERE id=%s",
+                (journal_id,),
+            )
+
+        bad_journal = str(uuid4())
+        connection.execute(
+            """
+            INSERT INTO journal_entries(
+              id,organization_id,entry_number,entry_date,description,currency_code,
+              created_by,approved_by
+            ) VALUES (%s,%s,2,CURRENT_DATE,'Unbalanced test','EUR',%s,%s)
+            """,
+            (bad_journal, org_a, creator, approver),
+        )
+        connection.execute(
+            """
+            INSERT INTO journal_lines(organization_id,entry_id,account_id,debit_minor,currency_code)
+            VALUES (%s,%s,%s,1000,'EUR')
+            """,
+            (org_a, bad_journal, account_a),
+        )
+        with pytest.raises(psycopg.errors.RaiseException):
+            connection.execute(
+                "UPDATE journal_entries SET status='posted',posted_at=now() WHERE id=%s",
+                (bad_journal,),
+            )
+        connection.execute("RESET ROLE")
+        connection.execute("DROP ROLE sazehban_app_test")

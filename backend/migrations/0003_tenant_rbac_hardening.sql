@@ -9,6 +9,7 @@ END $$;
 
 ALTER TABLE engine_providers ALTER COLUMN organization_id SET NOT NULL;
 ALTER TABLE engine_providers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE engine_providers FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON engine_providers
 USING (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid)
 WITH CHECK (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid);
@@ -49,16 +50,19 @@ CREATE TABLE membership_roles (
 );
 
 ALTER TABLE organization_roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organization_roles FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON organization_roles
 USING (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid)
 WITH CHECK (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid);
 
 ALTER TABLE organization_role_permissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organization_role_permissions FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON organization_role_permissions
 USING (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid)
 WITH CHECK (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid);
 
 ALTER TABLE membership_roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE membership_roles FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON membership_roles
 USING (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid)
 WITH CHECK (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid);
@@ -77,26 +81,20 @@ FOR EACH ROW EXECUTE FUNCTION reject_audit_mutation();
 
 -- Correct trigger return semantics for INSERT/UPDATE/DELETE.
 CREATE OR REPLACE FUNCTION prevent_posted_journal_line_mutation()
-RETURNS TRIGGER LANGUAGE plpgsql AS $$
-DECLARE
-    target_org UUID;
-    target_id UUID;
+RETURNS TRIGGER LANGUAGE plpgsql AS $
 BEGIN
-    IF TG_OP = 'DELETE' THEN
-        target_org := OLD.organization_id;
-        target_id := OLD.entry_id;
-    ELSE
-        target_org := NEW.organization_id;
-        target_id := NEW.entry_id;
-    END IF;
-    IF EXISTS (
+    IF TG_OP IN ('UPDATE','DELETE') AND EXISTS (
         SELECT 1 FROM journal_entries
-        WHERE organization_id = target_org AND id = target_id AND status = 'posted'
+        WHERE organization_id = OLD.organization_id AND id = OLD.entry_id AND status = 'posted'
     ) THEN
-        RAISE EXCEPTION 'Posted journal lines are immutable; use a reversal entry';
+        RAISE EXCEPTION 'Posted journal lines are immutable; create a reversal entry';
     END IF;
-    IF TG_OP = 'DELETE' THEN
-        RETURN OLD;
+    IF TG_OP IN ('INSERT','UPDATE') AND EXISTS (
+        SELECT 1 FROM journal_entries
+        WHERE organization_id = NEW.organization_id AND id = NEW.entry_id AND status = 'posted'
+    ) THEN
+        RAISE EXCEPTION 'Posted journal lines are immutable; create a reversal entry';
     END IF;
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
-END $$;
+END $;
