@@ -50,6 +50,7 @@ class DatabaseMigration15To16Test {
         try {
             rawDatabase.execSQL("DROP TABLE IF EXISTS ai_chat_messages")
             rawDatabase.execSQL("DROP TABLE IF EXISTS ai_chat_sessions")
+            rawDatabase.execSQL("DROP TABLE IF EXISTS creative_task_checkpoints")
             rawDatabase.version = 15
         } finally {
             rawDatabase.close()
@@ -58,7 +59,8 @@ class DatabaseMigration15To16Test {
         val migratedDatabase = Room.databaseBuilder(context, SazehbanDatabase::class.java, databaseName)
             .addMigrations(
                 SazehbanDatabase.MIGRATION_15_16,
-                SazehbanDatabase.MIGRATION_16_17
+                SazehbanDatabase.MIGRATION_16_17,
+                SazehbanDatabase.MIGRATION_17_18
             )
             .build()
 
