@@ -8,6 +8,7 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
+import android.util.Base64
 
 internal data class LegacyExpenseRecord(
     val title: String,
@@ -101,25 +102,25 @@ internal object LegacyExpenseMigration {
         val marker = KEY_PREFIX + projectId(projectName)
         if (preferences.getBoolean(marker, false)) return 0
 
-        val scopedKey = "expenses_project_" + projectId(projectName)
+        val encodedProject = Base64.encodeToString(
+            projectName.trim().toByteArray(Charsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+        val scopedKey = "expenses_project_$encodedProject"
         val raw = preferences.getString(scopedKey, null)
             ?: preferences.getString(GLOBAL_KEY, null)
         val records = parse(raw, projectName)
-        val rowsByProject = records.groupBy { it.projectName }
         var insertedCount = 0
 
         database.withTransaction {
-            rowsByProject.forEach { (targetProjectName, projectRecords) ->
-                projectRecords.forEach { record ->
-                    val originalIndex = records.indexOf(record)
-                    val entity = toEntity(
-                        record = record,
-                        organizationId = organizationId,
-                        stableId = stableExpenseId(projectName, originalIndex, record)
-                    )
-                    if (database.finance().insertExpenseIfAbsent(entity) != -1L) {
-                        insertedCount++
-                    }
+            records.forEachIndexed { index, record ->
+                val entity = toEntity(
+                    record = record,
+                    organizationId = organizationId,
+                    stableId = stableExpenseId(projectName, index, record)
+                )
+                if (database.finance().insertExpenseIfAbsent(entity) != -1L) {
+                    insertedCount++
                 }
             }
         }
