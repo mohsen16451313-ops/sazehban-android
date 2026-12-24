@@ -4,7 +4,9 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -103,6 +105,30 @@ class DatabaseMigration17To18Test {
                 conflictingReplayRejected = true
             }
             assertTrue("یک کلید idempotency نباید به دو خروجی متفاوت متصل شود.", conflictingReplayRejected)
+
+            // Exercise the production synchronous bridge only from a worker thread.
+            val bridge = RoomCreativeOrchestrationCheckpoint(migrated, "creative-org")
+            val bridgeOutput = ir.sazehban.app.creative.CreativeTaskOutput(
+                outputReference = "media://assets/bridge-scene.mp4",
+                qualityScore = 87,
+                metadata = mapOf("language" to "fa", "format" to "mp4")
+            )
+            withContext(Dispatchers.IO) {
+                bridge.markCompleted(
+                    "creative-checkpoint-project",
+                    "bridge-scene",
+                    "creative-bridge-key-0002",
+                    bridgeOutput
+                )
+                assertEquals(
+                    bridgeOutput,
+                    bridge.completed(
+                        "creative-checkpoint-project",
+                        "bridge-scene",
+                        "creative-bridge-key-0002"
+                    )
+                )
+            }
         } finally {
             migrated.close()
             context.deleteDatabase(databaseName)
