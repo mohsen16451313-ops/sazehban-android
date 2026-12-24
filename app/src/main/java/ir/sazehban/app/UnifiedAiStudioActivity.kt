@@ -2,6 +2,13 @@ package ir.sazehban.app
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -55,6 +62,8 @@ private fun UnifiedAiStudioScreen(
     onOpenMedia: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var selectedPanel by remember { mutableStateOf<String?>(null) }
     Column(
         Modifier.fillMaxSize().background(colors.background).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -120,37 +129,43 @@ private fun UnifiedAiStudioScreen(
                 EngineStatusRow(
                     title = "موتور تحلیل محلی",
                     status = "متصل درون‌برنامه‌ای",
-                    detail = "قواعد فارسی، تقسیم درخواست و بازیابی شواهد محلی؛ بدون مدل زبانی مولد عمومی."
+                    detail = "قواعد فارسی، تقسیم درخواست و بازیابی شواهد محلی؛ بدون مدل زبانی مولد عمومی.",
+                    onSettings = { selectedPanel = "local" }
                 )
                 HorizontalDivider(color = colors.outlineVariant)
                 EngineStatusRow(
                     title = "مدل زبانی مولد محلی",
                     status = if (localModelStatus.contains("نصب است")) "فایل مدل ثبت شده" else "نصب نشده",
-                    detail = localModelStatus + "؛ بررسی نهایی سلامت و سازگاری هنگام بارگذاری مدل انجام می‌شود."
+                    detail = localModelStatus + "؛ بررسی نهایی سلامت و سازگاری هنگام بارگذاری مدل انجام می‌شود.",
+                    onSettings = { selectedPanel = "model" }
                 )
                 HorizontalDivider(color = colors.outlineVariant)
                 EngineStatusRow(
                     title = "حافظه تجربه اصلاحی",
                     status = "متصل به تحلیل محلی",
-                    detail = "اصلاحات صریح کاربر را در محدوده همان پروژه بازیابی می‌کند؛ بازخورد تأییدنشده به‌عنوان حقیقت قطعی استفاده نمی‌شود."
+                    detail = "اصلاحات صریح کاربر را در محدوده همان پروژه بازیابی می‌کند؛ بازخورد تأییدنشده به‌عنوان حقیقت قطعی استفاده نمی‌شود.",
+                    onSettings = { selectedPanel = "memory" }
                 )
                 HorizontalDivider(color = colors.outlineVariant)
                 EngineStatusRow(
                     title = "موتور تدوین رسانه",
                     status = "مسیر محلی موجود",
-                    detail = "تبدیل تصویر و صدای انتخابی به MP4 با Media3؛ تولید مولد ویدئو نیست."
+                    detail = "تبدیل تصویر و صدای انتخابی به MP4 با Media3؛ تولید مولد ویدئو نیست.",
+                    onSettings = { selectedPanel = "media" }
                 )
                 HorizontalDivider(color = colors.outlineVariant)
                 EngineStatusRow(
                     title = "مدل‌های مولد بیرونی",
                     status = "هنوز متصل نشده",
-                    detail = "تصویر، ویدئو و صدای مولد به ارائه‌دهنده، کلید معتبر و آزمون اتصال نیاز دارند."
+                    detail = "تصویر، ویدئو و صدای مولد به ارائه‌دهنده، کلید معتبر و آزمون اتصال نیاز دارند.",
+                    onSettings = { selectedPanel = "external" }
                 )
                 HorizontalDivider(color = colors.outlineVariant)
                 EngineStatusRow(
                     title = "تخصص‌های اجرایی مستقل",
                     status = "در حال توسعه",
-                    detail = "تقسیم کار و مسیریابی نقش‌ها وجود دارد؛ هر تخصص تا اتصال adapter و آزمون، موتور اجرایی محسوب نمی‌شود."
+                    detail = "تقسیم کار و مسیریابی نقش‌ها وجود دارد؛ هر تخصص تا اتصال adapter و آزمون، موتور اجرایی محسوب نمی‌شود.",
+                    onSettings = { selectedPanel = "specialists" }
                 )
                 Text(
                     "وضعیت‌ها بر اساس قابلیت‌های موجود در همین نسخه نمایش داده می‌شوند؛ مورد برنامه‌ریزی‌شده به‌عنوان قابلیت آماده معرفی نمی‌شود.",
@@ -204,6 +219,29 @@ private fun UnifiedAiStudioScreen(
             }
         }
     }
+    if (selectedPanel != null) {
+        val title = when (selectedPanel) {
+            "model" -> "مدیریت مدل زبانی محلی"
+            "local" -> "موتور تحلیل محلی"
+            "memory" -> "حافظه تجربه اصلاحی"
+            "media" -> "موتور تدوین رسانه"
+            "external" -> "مدل‌های مولد بیرونی"
+            else -> "تخصص‌های اجرایی"
+        }
+        AlertDialog(
+            onDismissRequest = { selectedPanel = null },
+            title = { Text(title) },
+            text = { Text(when (selectedPanel) {
+                "model" -> localModelStatus + " فایل مدل جدا از APK است؛ مدیریت و انتخاب فایل در محیط دستیار انجام می‌شود."
+                "local" -> "موتور قواعد فارسی و بازیابی شواهد است؛ مدل مولد عمومی نیست."
+                "memory" -> "اصلاحات پروژه‌ای بازیابی می‌شوند؛ مدیریت کامل تأیید و رد درس‌ها هنوز ارائه نشده است."
+                "media" -> "تدوین تصویر و صدا به MP4 فعال است؛ تولید مولد ویدئو فعال نیست."
+                "external" -> "اتصال مدل مولد بیرونی در این نسخه تأیید نشده است."
+                else -> "نقش‌ها تعریف شده‌اند؛ اتصال adapter و آزمون اجرایی هر تخصص هنوز لازم است."
+            }) },
+            confirmButton = { TextButton(onClick = { selectedPanel = null }) { Text("بستن") } }
+        )
+    }
 }
 
 
@@ -237,7 +275,7 @@ private fun PersianGeometryMark(modifier: Modifier = Modifier) {
     }
 }
 @Composable
-private fun EngineStatusRow(title: String, status: String, detail: String) {
+private fun EngineStatusRow(title: String, status: String, detail: String), onSettings: () -> Unit {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
@@ -246,13 +284,11 @@ private fun EngineStatusRow(title: String, status: String, detail: String) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(50)) {
-                Text(
-                    status,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(50)) {
+                    Text(status, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
+                TextButton(onClick = onSettings) { Text("⚙") }
             }
         }
         Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
