@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
+import os
 import re
+from functools import lru_cache
+from pathlib import Path
 from dataclasses import dataclass
 
 
@@ -25,6 +29,85 @@ def _clean(value: str, limit: int) -> str:
     return re.sub(r"\s+", " ", value).strip()[:limit]
 
 
+
+
+
+def local_storyboard_model_ready() -> bool:
+    value = os.getenv("SAZEHBAN_STORY_MODEL_PATH", "").strip()
+    if not value:
+        return False
+    path = Path(value)
+    return path.is_dir() and (path / "config.json").is_file()
+
+
+@lru_cache(maxsize=1)
+def _load_local_story_model(model_path: str):
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    import torch
+
+    tokenizer = AutoTokenizer.from_pretrained(model_path, local_files_only=True)
+    model = AutoModelForCausalLM.from_pretrained(
+        model_path, local_files_only=True, trust_remote_code=False,
+        torch_dtype="auto", low_cpu_mem_usage=True, device_map="cpu",
+    )
+    model.eval()
+    return tokenizer, model, torch
+
+
+def _local_llm_shots(brief: str, duration_seconds: int) -> tuple[Shot, ...] | None:
+    model_path = os.getenv("SAZEHBAN_STORY_MODEL_PATH", "").strip()
+    if not model_path or not local_storyboard_model_ready():
+        return None
+    try:
+        tokenizer, model, torch = _load_local_story_model(str(Path(model_path).resolve()))
+        prompt = (
+            "Create a cinematic storyboard for this video brief. Return only valid JSON "
+            "with a 'shots' array of 3 to 5 objects. Each object must have 'title' and "
+            "'description'. Keep characters, wardrobe, locations and visual style consistent. "
+            "Do not add facts not present in the brief. Persian descriptions are preferred.\n"
+            f"Duration: {duration_seconds} seconds. Brief: {brief}"
+        )
+        messages = [
+            {"role": "system", "content": "You are a precise film storyboard planner. Output JSON only."},
+            {"role": "user", "content": prompt},
+        ]
+        if hasattr(tokenizer, "apply_chat_template"):
+            inputs = tokenizer.apply_chat_template(
+                messages, add_generation_prompt=True, return_tensors="pt"
+            )
+        else:
+            inputs = tokenizer(prompt, return_tensors="pt").input_ids
+        with torch.inference_mode():
+            generated = model.generate(
+                inputs, max_new_tokens=700, do_sample=False,
+                pad_token_id=tokenizer.eos_token_id,
+            )
+        text = tokenizer.decode(generated[0][inputs.shape[-1]:], skip_special_tokens=True)
+        match = re.search(r"\{.*\}", text, flags=re.DOTALL)
+        if not match:
+            return None
+        parsed = json.loads(match.group(0))
+        values = parsed.get("shots")
+        if not isinstance(values, list) or not 3 <= len(values) <= 5:
+            return None
+        titles = ("آغاز", "گسترش", "اوج", "جزئیات", "پایان")
+        base, remainder = divmod(duration_seconds, len(values))
+        shots = []
+        for index, item in enumerate(values):
+            if not isinstance(item, dict):
+                return None
+            title = _clean(str(item.get("title", titles[index])), 80)
+            description = _clean(str(item.get("description", "")), 500)
+            if not description:
+                return None
+            shots.append(Shot(index + 1, title or titles[index], description,
+                              base + (1 if index < remainder else 0)))
+        return tuple(shots)
+    except Exception:
+        # A local model is an enhancement, not a reason to block safe deterministic rendering.
+        return None
+
+
 def create_storyboard(prompt: str, duration_seconds: int = 12) -> Storyboard:
     """Turn a natural-language brief into a bounded, reproducible shot plan.
 
@@ -44,12 +127,16 @@ def create_storyboard(prompt: str, duration_seconds: int = 12) -> Storyboard:
     if not sentences:
         sentences = [brief]
 
-    selected = sentences[:min(5, max(3, len(sentences)))]
-    titles = ("آغاز", "گسترش", "اوج", "جزئیات", "پایان")
-    base, remainder = divmod(duration_seconds, len(selected))
-    shots = tuple(
-        Shot(i + 1, titles[i], _clean(sentence, 220), base + (1 if i < remainder else 0))
-        for i, sentence in enumerate(selected)
-    )
+    model_shots = _local_llm_shots(brief, duration_seconds)
+    if model_shots is not None:
+        shots = model_shots
+    else:
+        selected = sentences[:min(5, max(3, len(sentences)))]
+        titles = ("آغاز", "گسترش", "اوج", "جزئیات", "پایان")
+        base, remainder = divmod(duration_seconds, len(selected))
+        shots = tuple(
+            Shot(i + 1, titles[i], _clean(sentence, 220), base + (1 if i < remainder else 0))
+            for i, sentence in enumerate(selected)
+        )
     return Storyboard(title=_clean(brief, 90), shots=shots,
                       total_seconds=sum(shot.duration_seconds for shot in shots))
