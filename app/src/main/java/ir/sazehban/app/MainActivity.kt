@@ -532,8 +532,9 @@ private fun SazehbanApp() {
                             selected = false,
                             onClick = {
                                 context.startActivity(
-                                    Intent(context, UnifiedAiStudioActivity::class.java)
-                                        .putExtra("project_name", project)
+                                    ProjectIdentity.fromProjectName(project).attachTo(
+                                            Intent(context, UnifiedAiStudioActivity::class.java)
+                                        )
                                 )
                             },
                             icon = { Text("✦", style = MaterialTheme.typography.titleLarge, color = Teal) },
