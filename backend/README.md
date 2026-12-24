@@ -15,6 +15,7 @@ organizational AI product is production-complete.
 - OpenAI-compatible text/code provider adapter; credentials are read from server
   environment variables and are never sent to the Android client.
 - Engine usage metadata and append-only audit events.
+- Safe engine-status endpoint and permission-gated paginated audit history.
 
 ## API
 - `GET /health/live`
@@ -26,6 +27,8 @@ organizational AI product is production-complete.
 - `GET /api/v1/conversations/{conversation_id}/messages`
 - `POST /api/v1/ai/chat` (202; returns a queue job ID)
 - `GET /api/v1/jobs/{job_id}`
+- `GET /api/v1/engines` (safe provider status; no secret values)
+- `GET /api/v1/audit?limit=50&before_id=...` (permission-gated audit history)
 
 ## Run locally
 1. Create PostgreSQL 16 database and apply SQL files in lexical order:

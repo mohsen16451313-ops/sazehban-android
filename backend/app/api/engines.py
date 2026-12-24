@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+import os
+
+from fastapi import APIRouter, Depends, Request
+
+from app.api.dependencies import require_permissions
+from app.core.config import Settings
+from app.core.security import Principal
+
+router = APIRouter(prefix="/api/v1", tags=["engines"])
+
+
+def engine_status(settings: Settings) -> dict:
+    providers = []
+    for provider in sorted(settings.providers, key=lambda item: item.priority):
+        credential_ready = bool(os.getenv(provider.api_key_env, ""))
+        if not settings.external_ai_enabled:
+            state = "policy_disabled"
+        elif not provider.enabled:
+            state = "disabled"
+        elif not credential_ready:
+            state = "credential_missing"
+        else:
+            state = "ready"
+        providers.append({
+            "provider_key": provider.provider_key,
+            "model": provider.model,
+            "tasks": list(provider.tasks),
+            "priority": provider.priority,
+            "enabled": provider.enabled,
+            "credential_ready": credential_ready,
+            "status": state,
+        })
+    return {
+        "external_processing_enabled": settings.external_ai_enabled,
+        "router_status": "ready" if any(p["status"] == "ready" for p in providers)
+                         else "not_ready",
+        "supported_tasks": ["text", "code"],
+        "planned_tasks": ["media_image", "media_video", "media_audio", "math"],
+        "providers": providers,
+    }
+
+
+@router.get("/engines")
+async def list_engines(
+    request: Request,
+    principal: Principal = Depends(require_permissions("chat.use")),
+) -> dict:
+    return engine_status(request.app.state.settings)

@@ -8,6 +8,8 @@ from fastapi import FastAPI
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.health import router as health_router
+from app.api.engines import router as engines_router
+from app.api.audit import router as audit_router
 from app.core.config import Settings, get_settings
 from app.core.database import Database
 
@@ -42,6 +44,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(health_router)
     application.include_router(auth_router)
     application.include_router(chat_router)
+    application.include_router(engines_router)
+    application.include_router(audit_router)
     return application
 
 
