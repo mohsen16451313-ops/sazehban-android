@@ -56,7 +56,10 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
             AiExperienceMemory.retrieve(
                 normalized,
                 AiExperienceMemory.projectScope(projectName),
-                database.aiResponseFeedback().recent(100)
+                database.aiResponseFeedback().recentForProject(
+                    AiExperienceMemory.projectScope(projectName),
+                    500
+                )
             )
         }.getOrDefault(emptyList())
         val queryTerms = tokens(normalized).filter { it.length > 1 }.toSet()
