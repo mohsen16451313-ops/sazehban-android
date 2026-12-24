@@ -17,7 +17,7 @@ Compose پوشه مدل‌ها را فقط‌خواندنی در `/models` به 
 
 از `bash scripts/install_persian_piper_voice.sh` در پوشه backend برای نصب صدای فارسی Piper استفاده کنید. مدل `fa_IR-amir-medium` در مخزن صدای Piper با مجوز MIT منتشر شده است. فایل model card و انتساب سازنده را حفظ کنید.
 
-مقدار `SAZEHBAN_TTS_MODEL_PATH` باید به فایل `/models/tts/fa_IR-amir-medium.onnx` اشاره کند و فایل `.onnx.json` نیز باید کنار آن باشد. گفتار فارسی فقط وقتی فعال می‌شود که مدل و پیکربندی محلی حاضر باشند. منبع: https://huggingface.co/rhasspy/piper-voices
+مقدار `SAZEHBAN_TTS_MODEL_PATH` باید به فایل `/models/tts/fa_IR-amir-medium.onnx` اشاره کند و فایل `.onnx.json` نیز باید کنار آن باشد. اسکریپت نصب، سه صدای فارسی amir، ganji و gyro را آماده می‌کند. با تنظیم `SAZEHBAN_TTS_VOICE_MAP` می‌توان برای گوینده‌های نام‌گذاری‌شده صدای جدا تعیین کرد؛ متن را به شکل `راوی: ...` و `کوروش: ...` در خط‌های جدا بفرستید. منبع: https://huggingface.co/rhasspy/piper-voices
 
 ## داستان‌پردازی محلی
 
