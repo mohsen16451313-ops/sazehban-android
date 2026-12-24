@@ -1,5 +1,6 @@
 package ir.sazehban.app.ai.runtime
 
+import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.k2fsa.sherpa.onnx.GenerationConfig
@@ -14,7 +15,28 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.Locale
 
+data class PersianSpeechVoice(
+    val id: String,
+    val displayName: String,
+    val modelFileName: String
+)
+
+object PersianSpeechVoices {
+    const val DEFAULT_ID = "amir"
+    val all = listOf(
+        PersianSpeechVoice("amir", "امیر", "fa_IR-amir-medium.onnx"),
+        PersianSpeechVoice("ganji", "گنجی", "fa_IR-ganji-medium.onnx"),
+        PersianSpeechVoice("ganji_adabi", "گنجی ادبی", "fa_IR-ganji_adabi-medium.onnx"),
+        PersianSpeechVoice("gyro", "ژیرو", "fa_IR-gyro-medium.onnx"),
+        PersianSpeechVoice("reza_ibrahim", "رضا ابراهیم", "fa_IR-reza_ibrahim-medium.onnx")
+    )
+    fun find(id: String): PersianSpeechVoice =
+        all.firstOrNull { it.id == id } ?: all.first { it.id == DEFAULT_ID }
+}
+
 data class InstalledPersianSpeechModel(
+    val voiceId: String,
+    val voiceName: String,
     val directory: File,
     val modelFile: File,
     val tokensFile: File,
@@ -22,26 +44,38 @@ data class InstalledPersianSpeechModel(
     val sha256: String
 )
 
-/**
- * Imports an extracted Persian VITS model folder into app-private storage.
- * The speech engine never calls Android TextToSpeech or an external server.
- */
 class SazehbanSpeechModelInstaller(context: Context) {
     private val appContext = context.applicationContext
-    private val target = File(appContext.filesDir, "sazehban-speech/fa_IR-amir-medium")
+    private val root = File(appContext.filesDir, "sazehban-speech")
 
-    fun installedModel(): InstalledPersianSpeechModel? {
-        val model = File(target, "fa_IR-amir-medium.onnx")
-        val tokens = File(target, "tokens.txt")
-        val phonemeData = File(target, "espeak-ng-data")
+    private fun directoryFor(voice: PersianSpeechVoice) =
+        File(root, voice.modelFileName.removeSuffix(".onnx"))
+
+    fun installedModel(voiceId: String = PersianSpeechVoices.DEFAULT_ID): InstalledPersianSpeechModel? {
+        val voice = PersianSpeechVoices.find(voiceId)
+        val directory = directoryFor(voice)
+        val model = File(directory, voice.modelFileName)
+        val tokens = File(directory, "tokens.txt")
+        val phonemeData = File(directory, "espeak-ng-data")
         if (!model.isFile || model.length() < 10_000_000L ||
             !tokens.isFile || tokens.length() < 100L || !phonemeData.isDirectory
         ) return null
-        return InstalledPersianSpeechModel(target, model, tokens, phonemeData, sha256(model))
+        return InstalledPersianSpeechModel(
+            voice.id, voice.displayName, directory, model, tokens, phonemeData, sha256(model)
+        )
     }
 
-    suspend fun importModelFolder(treeUri: Uri): InstalledPersianSpeechModel = withContext(Dispatchers.IO) {
-        val staging = File(target.parentFile, target.name + ".importing")
+    fun installedModels(): List<InstalledPersianSpeechModel> =
+        PersianSpeechVoices.all.mapNotNull { installedModel(it.id) }
+
+    suspend fun importModelFolder(
+        treeUri: Uri,
+        voiceId: String = PersianSpeechVoices.DEFAULT_ID
+    ): InstalledPersianSpeechModel = withContext(Dispatchers.IO) {
+        val voice = PersianSpeechVoices.find(voiceId)
+        val target = directoryFor(voice)
+        require(root.mkdirs() || root.isDirectory) { "ساخت پوشه مدل‌های گفتار ناموفق بود." }
+        val staging = File(root, target.name + ".importing")
         deleteRecursively(staging)
         require(staging.mkdirs()) { "ساخت پوشه موقت مدل گفتار ناموفق بود." }
         var totalBytes = 0L
@@ -98,34 +132,37 @@ class SazehbanSpeechModelInstaller(context: Context) {
             val rootId = DocumentsContract.getTreeDocumentId(treeUri)
             val rootUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
             copyDirectory(rootUri, staging, 0)
-            val model = File(staging, "fa_IR-amir-medium.onnx")
+            val model = File(staging, voice.modelFileName)
             val tokens = File(staging, "tokens.txt")
             val phonemeData = File(staging, "espeak-ng-data")
             require(model.isFile && model.length() in 10_000_000L..180_000_000L) {
-                "فایل fa_IR-amir-medium.onnx در پوشه انتخاب‌شده نیست یا اندازه آن نامعتبر است."
+                "فایل \${voice.modelFileName} در پوشه انتخاب‌شده نیست یا اندازه آن نامعتبر است."
             }
             require(tokens.isFile && tokens.length() >= 100L && phonemeData.isDirectory) {
-                "فایل tokens.txt یا پوشه espeak-ng-data پیدا نشد؛ پوشه مدل را کامل انتخاب کنید."
+                "فایل tokens.txt یا پوشه espeak-ng-data پیدا نشد؛ پوشه کامل مدل را انتخاب کنید."
             }
-            val old = File(target.parentFile, target.name + ".previous")
+            val old = File(root, target.name + ".previous")
             deleteRecursively(old)
-            if (target.exists()) require(target.renameTo(old)) { "نگهداری نسخه قبلی مدل ناموفق بود." }
+            if (target.exists()) require(target.renameTo(old)) { "نگهداری نسخه قبلی صدا ناموفق بود." }
             if (!staging.renameTo(target)) {
                 if (old.exists()) old.renameTo(target)
-                error("انتقال مدل به حافظه خصوصی سازه‌بان ناموفق بود.")
+                error("انتقال مدل صدا به حافظه خصوصی سازه‌بان ناموفق بود.")
             }
             deleteRecursively(old)
-            requireNotNull(installedModel()) { "اعتبارسنجی نهایی مدل گفتار ناموفق بود." }
+            requireNotNull(installedModel(voice.id)) { "اعتبارسنجی نهایی صدای انتخاب‌شده ناموفق بود." }
         } catch (error: Exception) {
             deleteRecursively(staging)
             throw error
         }
     }
 
-    fun statusText(): String = if (installedModel() != null) {
-        "مدل گفتار فارسی داخل حافظه خصوصی سازه‌بان نصب و آماده اجراست؛ بدون اینترنت."
-    } else {
-        "مدل گفتار فارسی هنوز وارد نشده است؛ موتور گفتار دستگاه استفاده نمی‌شود."
+    fun statusText(voiceId: String = PersianSpeechVoices.DEFAULT_ID): String {
+        val voice = PersianSpeechVoices.find(voiceId)
+        return if (installedModel(voice.id) != null) {
+            "صدای \${voice.displayName} در حافظه خصوصی سازه‌بان نصب و آماده اجراست؛ بدون اینترنت."
+        } else {
+            "مدل صدای \${voice.displayName} هنوز وارد نشده است؛ موتور گفتار دستگاه استفاده نمی‌شود."
+        }
     }
 
     private fun sha256(file: File): String {
@@ -147,7 +184,6 @@ class SazehbanSpeechModelInstaller(context: Context) {
     }
 }
 
-/** Persian text cleanup shared by assistant speech and media narration. */
 object PersianSpeechTextNormalizer {
     fun normalize(input: String): String = buildString(input.length) {
         input.forEach { ch ->
@@ -165,10 +201,6 @@ object PersianSpeechTextNormalizer {
         .trim()
 }
 
-/**
- * Neural VITS inference is local. DSP post-processing is intentionally kept
- * separate from phoneme generation so it can be benchmarked and tuned safely.
- */
 class SazehbanLocalSpeechRuntime {
     suspend fun synthesizeToWav(
         model: InstalledPersianSpeechModel,
