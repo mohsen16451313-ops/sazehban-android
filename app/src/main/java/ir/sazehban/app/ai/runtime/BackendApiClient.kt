@@ -233,12 +233,12 @@ object BackendApiClient {
             "اتصال برقرار است؛ هنوز هیچ موتور متنی فعالی در سرور تنظیم نشده است."
         } else {
             buildString {
-                append("وضعیت مسیریاب: ").append(result.optString("router_status")).append('\\n')
+                append("وضعیت مسیریاب: ").append(result.optString("router_status")).append('\n')
                 for (i in 0 until providers.length()) {
                     val item = providers.optJSONObject(i) ?: continue
                     append(item.optString("provider_key"))
                         .append(" — ").append(item.optString("status"))
-                        .append(" — ").append(item.optString("model")).append('\\n')
+                        .append(" — ").append(item.optString("model")).append('\n')
                 }
             }.trim()
         }
