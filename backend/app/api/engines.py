@@ -51,6 +51,8 @@ def engine_status(settings: Settings) -> dict:
                 "status": "ready" if local_video_models_ready() and importlib.util.find_spec("torch") and importlib.util.find_spec("diffusers") else "dependencies_missing",
                 "api_key_required": False,
                 "requires_cuda": True,
+                "supports_storyboard": True,
+                "maximum_duration_seconds": 30,
             }
         },
         "providers": providers,
