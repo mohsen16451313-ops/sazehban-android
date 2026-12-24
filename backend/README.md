@@ -1,23 +1,65 @@
-# Sazehban Backend — bootstrap
+# Sazehban Backend
 
-This directory begins the central backend. It is not a claim that a production
-service is already deployed.
+This is the first executable backend slice, not a declaration that the entire
+organizational AI product is production-complete.
 
-Implemented in this slice:
-- Provider-neutral task routing with tenant eligibility, priority, cost preflight,
-  bounded concurrency, explicit retryable fallback and metadata-only audit events.
-- Hash-bound upgrade proposal state machine with sandbox, owner-verifier,
-  repository and audit adapter contracts.
-- FastAPI liveness/readiness endpoints.
-- Unit tests for routing budgets/fallback and upgrade approval/hash integrity.
+## Implemented
+- FastAPI application with liveness and fail-closed readiness endpoints.
+- One-time organization bootstrap protected by a constant-time compared secret.
+- Argon2id password hashing and short-lived HS256 access tokens.
+- Per-request active-membership lookup and database-backed permission checks.
+- Tenant context set with transaction-local `app.organization_id` for PostgreSQL RLS.
+- Conversation create/list/history APIs and idempotent asynchronous chat enqueue.
+- Durable PostgreSQL queue with `FOR UPDATE SKIP LOCKED`, lease recovery,
+  bounded retries and backoff.
+- OpenAI-compatible text/code provider adapter; credentials are read from server
+  environment variables and are never sent to the Android client.
+- Engine usage metadata and append-only audit events.
 
-Not yet implemented:
-- PostgreSQL persistence, migrations, tenant Row-Level Security and backups.
-- Production authentication, RBAC and cryptographic owner approval.
-- Redis-backed durable queue and worker deployment.
-- Real provider adapters and encrypted credential vault.
-- Isolated container sandbox implementation and Git hosting adapter.
-- Accounting, inventory and sales endpoints.
+## API
+- `GET /health/live`
+- `GET /health/ready`
+- `POST /api/v1/auth/bootstrap` (one time; requires `X-Bootstrap-Token`)
+- `POST /api/v1/auth/login`
+- `GET /api/v1/auth/me`
+- `GET/POST /api/v1/conversations`
+- `GET /api/v1/conversations/{conversation_id}/messages`
+- `POST /api/v1/ai/chat` (202; returns a queue job ID)
+- `GET /api/v1/jobs/{job_id}`
 
-The readiness endpoint intentionally reports bootstrap-only until database and
-queue adapters are configured. Never expose provider credentials to Android.
+## Run locally
+1. Create PostgreSQL 16 database and apply SQL files in lexical order:
+   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0001_platform_ai.sql`
+   through `0004_api_runtime.sql`.
+2. Run `deploy/create_app_role.sql` as migration administrator. The runtime
+   role must not own tables, be superuser, or have BYPASSRLS.
+3. Copy `.env.example` to a protected environment file and replace every
+   placeholder. Configure at least one provider and its separate API-key env var.
+4. Install: `pip install -e ".[dev]"`.
+5. Start API: `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
+6. Start a separate worker: `python -m app.worker`.
+7. Call bootstrap exactly once using the bootstrap header; then disable
+   `SAZEHBAN_BOOTSTRAP_TOKEN` and restart the API.
+
+The queue uses PostgreSQL in this slice. This avoids a Redis dependency while
+preserving a worker boundary; Redis can be introduced behind the queue interface
+when throughput requires it.
+
+## Important limits
+- Provider adapters in this slice support OpenAI-compatible text/code chat only.
+  Image/video/audio generation, mathematics execution, tools, streaming and
+  provider credential management UI are not implemented.
+- Cost estimates are preflight estimates. Actual provider usage is checked
+  against the hard request cap after the response; a provider that bills beyond
+  the cap is audited and its result is not returned.
+- Chat prompts and responses are stored in the organization's PostgreSQL
+  database. Use encrypted disks/backups and restrict database access.
+- Bootstrap creates the first owner and organization only. Invitations,
+  membership administration, password reset, refresh/revocation, MFA and
+  production key rotation remain future work.
+- The worker is at-least-once. A crash after provider execution but before the
+  success transaction can cause a retried provider call; provider-side
+  idempotency is not guaranteed.
+- The application role is deliberately separate from the migration owner.
+  Readiness remains false until the 0004 migration is applied.
+- Do not expose `/docs` publicly. API docs are disabled by default.

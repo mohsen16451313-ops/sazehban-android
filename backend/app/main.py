@@ -1,19 +1,48 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+import os
+
 from fastapi import FastAPI
 
-app = FastAPI(
-    title="Sazehban Organization AI API",
-    version="0.1.0",
-    description="Backend bootstrap. Authenticated business APIs are enabled only after security and persistence adapters are configured.",
-    docs_url="/docs",
-    redoc_url=None,
-)
+from app.api.auth import router as auth_router
+from app.api.chat import router as chat_router
+from app.api.health import router as health_router
+from app.core.config import Settings, get_settings
+from app.core.database import Database
 
 
-@app.get("/health/live", tags=["health"])
-async def liveness() -> dict[str, str]:
-    return {"status": "alive", "service": "sazehban-backend"}
+def create_app(settings: Settings | None = None) -> FastAPI:
+    configured = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        database = None
+        if configured.database_url:
+            database = Database(configured.database_url)
+            await database.open()
+        application.state.database = database
+        application.state.settings = configured
+        try:
+            yield
+        finally:
+            if database is not None:
+                await database.close()
+
+    docs_enabled = os.getenv("SAZEHBAN_ENABLE_API_DOCS", "false").lower() == "true"
+    application = FastAPI(
+        title="Sazehban Organization AI API",
+        version="0.2.0",
+        description="Tenant-aware API for Sazehban AI conversations and business services.",
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if docs_enabled else None,
+        lifespan=lifespan,
+    )
+    application.include_router(health_router)
+    application.include_router(auth_router)
+    application.include_router(chat_router)
+    return application
 
 
-@app.get("/health/ready", tags=["health"])
-async def readiness() -> dict[str, str]:
-    return {"status": "bootstrap-only", "database": "not-configured", "queue": "not-configured"}
+app = create_app()
