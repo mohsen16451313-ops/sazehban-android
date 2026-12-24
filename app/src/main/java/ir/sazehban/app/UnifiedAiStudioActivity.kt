@@ -41,23 +41,9 @@ import ir.sazehban.app.ai.runtime.SazehbanLocalModelCatalog
 class UnifiedAiStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val projectIdentity = ProjectIdentity.fromIntent(intent)
-        val project = projectIdentity.projectName
-        val localModelStatus = SazehbanLocalModelInstaller(applicationContext).statusText()
-        setContent {
-            SazehbanTheme {
-                UnifiedAiStudioScreen(
-                    projectName = project,
-                    localModelStatus = localModelStatus,
-                    onOpenAssistant = {
-                        startActivity(Intent(this, AiAssistantActivity::class.java).putExtra("project_name", project))
-                    },
-                    onOpenMedia = {
-                        startActivity(projectIdentity.attachTo(Intent(this, MediaStudioActivity::class.java)))
-                    }
-                )
-            }
-        }
+        val project = ProjectIdentity.fromIntent(intent).projectName
+        startActivity(Intent(this, AiAssistantActivity::class.java).putExtra("project_name", project))
+        finish()
     }
 }
 
