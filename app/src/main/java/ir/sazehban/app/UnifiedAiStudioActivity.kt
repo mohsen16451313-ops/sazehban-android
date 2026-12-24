@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelInstaller
+import ir.sazehban.app.ai.runtime.SazehbanLocalModelCatalog
 
 class UnifiedAiStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
