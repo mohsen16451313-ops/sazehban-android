@@ -356,7 +356,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     Text("پروژه فعال: $projectName", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Text(
-                    "با تصاویر، حرکت دوربین، گویندگی و موسیقی، یک ویدئوی MP4 متحرک بسازید؛ پردازش روی همین گوشی انجام می‌شود.",
+                    "از تصاویر انتخابی، حرکت دوربین روی تصویر، گویندگی و موسیقی یک فایل MP4 تدوین کنید. این ابزار تدوین محلی است؛ تولید تصویر تازه یا انیمیشن مولد شخصیت در این نسخه فعال نیست.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
