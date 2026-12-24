@@ -269,6 +269,7 @@ object BackendApiClient {
             .put("content", content)
             .put("task_type", "text")
             .put("idempotency_key", UUID.randomUUID().toString())
+            .put("narration_requested", narrationRequested || !narrationText.isNullOrBlank())
             .apply { narrationText?.takeIf { it.isNotBlank() }?.let { put("narration_text", it.take(5000)) } }
         if (!conversationId.isNullOrBlank()) body.put("conversation_id", conversationId)
         val result = execute(
@@ -295,6 +296,7 @@ object BackendApiClient {
         prompt: String,
         durationSeconds: Int = 12,
         narrationText: String? = null,
+        narrationRequested: Boolean = false,
         onProgress: (Int) -> Unit = {}
     ): Uri = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "شرح فیلم خالی است." }
