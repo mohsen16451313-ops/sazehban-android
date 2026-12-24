@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
 import ir.sazehban.app.ai.core.PersianVoiceCommandParser
 import ir.sazehban.app.ai.core.AssistantClarificationPlanner
 import ir.sazehban.app.ai.core.SazehbanLocalAnalysisAgentAdapter
@@ -551,8 +554,13 @@ private fun AiAssistantScreen(projectName: String) {
         }
     }
 
+    val chatScrollState = rememberScrollState()
+    LaunchedEffect(chatMessages.size, busy, answer) {
+        chatScrollState.animateScrollTo(chatScrollState.maxValue)
+    }
+
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(chatScrollState).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -987,7 +995,11 @@ private fun AiAssistantScreen(projectName: String) {
                 placeholder = { Text(if (pendingClarificationQuestion != null) "پاسخ خود را بنویسید…" else "پیام خود را برای سازه‌بان بنویسید…") },
                 maxLines = 4,
                 minLines = 1,
-                shape = RoundedCornerShape(24.dp)
+                shape = RoundedCornerShape(24.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = {
+                    if (!busy && prompt.isNotBlank()) runRequest(prompt.trim())
+                })
             )
             FilledIconButton(
                 onClick = { runRequest(prompt.trim()) },
