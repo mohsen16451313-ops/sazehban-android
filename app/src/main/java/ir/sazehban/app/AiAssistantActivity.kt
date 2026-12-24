@@ -260,8 +260,25 @@ private fun AiAssistantScreen(projectName: String) {
 
         // Video requests are routed to the local-diffusion endpoint only when
         // the authenticated self-hosted backend is explicitly enabled.
-        val asksForVideo = Regex("(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ).{0,24}(بساز|تولید کن|درست کن)|(بساز|تولید کن|درست کن).{0,24}(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ)")
+        val asksForVideo = Regex("(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ).{0,80}(بساز|تولید کن|درست کن)|(بساز|تولید کن|درست کن).{0,80}(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ)")
             .containsMatchIn(normalizedText)
+        if (asksForVideo && !BackendSecureStore.isRemoteEnabled(context)) {
+            busy = true
+            prompt = ""
+            val message = "برای تولید واقعی فیلم، اتصال امن به سرور مستقل سازه‌بان باید از بخش اتصال سازمانی فعال باشد. در حالت آفلاین، برنامه وانمود نمی‌کند که ویدئویی ساخته شده است."
+            answer = message
+            status = message
+            scope.launch {
+                try {
+                    val sessionId = ensureChatSession(normalizedText)
+                    persistChatMessage(sessionId, "USER", normalizedText)
+                    persistChatMessage(sessionId, "ASSISTANT", message)
+                } finally {
+                    busy = false
+                }
+            }
+            return
+        }
         if (asksForVideo && BackendSecureStore.isRemoteEnabled(context)) {
             busy = true
             prompt = ""
@@ -750,6 +767,7 @@ private fun AiAssistantScreen(projectName: String) {
                         pendingClarificationQuestion = null
                         pendingClarificationRequest = ""
                         currentSessionId = null
+                        generatedVideoUri = null
                         chatMessages = emptyList()
                         showHistory = false
                         status = "گفتگوی تازه آماده است؛ گفتگوهای قبلی در تاریخچه باقی می‌مانند."
