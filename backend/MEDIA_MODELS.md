@@ -9,14 +9,19 @@
 - `sdxl/` — مدل کامل SDXL با `model_index.json`
 - `stable-video-diffusion/` — مدل کامل SVD با `model_index.json`
 - `tts/` — مدل و پیکربندی صدای فارسی Piper
+- `storyboard-instruct/` — مدل محلی Qwen2.5-1.5B-Instruct برای طرح‌ریزی صحنه‌ها
 
 Compose پوشه مدل‌ها را فقط‌خواندنی در `/models` به GPU worker متصل می‌کند. فایل‌های حجیم مدل را commit نکنید و داخل APK قرار ندهید.
 
 ## گفتار فارسی
 
-از `scripts/install_persian_piper_voice.sh` در پوشه backend برای نصب صدای فارسی Piper استفاده کنید. مدل `fa_IR-amir-medium` در مخزن صدای Piper با مجوز MIT منتشر شده است. فایل model card و انتساب سازنده را حفظ کنید.
+از `bash scripts/install_persian_piper_voice.sh` در پوشه backend برای نصب صدای فارسی Piper استفاده کنید. مدل `fa_IR-amir-medium` در مخزن صدای Piper با مجوز MIT منتشر شده است. فایل model card و انتساب سازنده را حفظ کنید.
 
 مقدار `SAZEHBAN_TTS_MODEL_PATH` باید به فایل `/models/tts/fa_IR-amir-medium.onnx` اشاره کند و فایل `.onnx.json` نیز باید کنار آن باشد. گفتار فارسی فقط وقتی فعال می‌شود که مدل و پیکربندی محلی حاضر باشند. منبع: https://huggingface.co/rhasspy/piper-voices
+
+## داستان‌پردازی محلی
+
+با اجرای `bash scripts/install_storyboard_model.sh` مدل Qwen2.5-1.5B-Instruct در پوشه `storyboard-instruct` نصب می‌شود. مسیر `SAZEHBAN_STORY_MODEL_PATH=/models/storyboard-instruct` باید تنظیم شود. برنامه وزن‌ها را فقط از دیسک محلی می‌خواند و در نبود مدل، به طرح‌ریز قطعی ساده بازمی‌گردد. مدل روی CPU بارگذاری می‌شود تا حافظه GPU برای تولید تصویر و ویدئو باقی بماند. مجوز مدل Apache-2.0 است؛ model card را بررسی کنید.
 
 ## مدل تصویر و ویدئو
 
