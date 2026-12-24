@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Durable, UI-queryable lifecycle for generated media files.
@@ -56,6 +57,9 @@ interface CreativeMediaExportDao {
 
     @Query("SELECT * FROM creative_media_exports WHERE organizationId = :organizationId AND projectId = :projectId ORDER BY createdAt DESC LIMIT :limit")
     suspend fun recent(organizationId: String, projectId: String, limit: Int = 100): List<CreativeMediaExportEntity>
+
+    @Query("SELECT * FROM creative_media_exports WHERE organizationId = :organizationId AND projectId = :projectId ORDER BY createdAt DESC LIMIT :limit")
+    fun observeRecent(organizationId: String, projectId: String, limit: Int = 100): Flow<List<CreativeMediaExportEntity>>
 
     @Query("""
         UPDATE creative_media_exports
@@ -189,6 +193,9 @@ class CreativeMediaExportHistoryRepository(database: SazehbanDatabase) {
 
     suspend fun recent(organizationId: String, projectId: String, limit: Int = 100) =
         dao.recent(organizationId, projectId, limit.coerceIn(1, 500))
+
+    fun observeRecent(organizationId: String, projectId: String, limit: Int = 100): Flow<List<CreativeMediaExportEntity>> =
+        dao.observeRecent(organizationId, projectId, limit.coerceIn(1, 500))
 
     suspend fun markAccessed(requestId: String, organizationId: String, projectId: String, now: Long) =
         dao.markAccessed(requestId, organizationId, projectId, now)

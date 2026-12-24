@@ -25,6 +25,9 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.lifecycle.Observer
 import ir.sazehban.app.creative.Media3ExportWorker
+import ir.sazehban.app.data.CreativeMediaExportEntity
+import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
+import ir.sazehban.app.data.SazehbanDatabase
 import org.json.JSONArray
 import java.util.UUID
 import androidx.media3.common.C
@@ -59,6 +62,13 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     val projectName = projectIdentity.projectName
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val historyRepository = remember(context) {
+        CreativeMediaExportHistoryRepository(SazehbanDatabase.get(context))
+    }
+    val historyFlow = remember(historyRepository, projectIdentity.organizationId, projectIdentity.projectId) {
+        historyRepository.observeRecent(projectIdentity.organizationId, projectIdentity.projectId, 20)
+    }
+    val exportHistory by historyFlow.collectAsState(initial = emptyList())
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var narration by remember { mutableStateOf("") }
@@ -287,6 +297,12 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                         audioUri = audioUri?.toString(),
                         loopAudio = loopAudio
                     )
+                    historyRepository.enqueue(
+                        requestId = requestId,
+                        organizationId = projectIdentity.organizationId,
+                        projectId = projectIdentity.projectId,
+                        now = System.currentTimeMillis()
+                    )
                 }
             }
             if (persisted.isFailure) {
@@ -425,6 +441,79 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("ذخیره دائمی در حافظه گوشی") }
                 Text(status, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (exportHistory.isNotEmpty()) {
+            Card {
+                Column(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("سوابق ویدئوهای این پروژه", style = MaterialTheme.typography.titleMedium)
+                    exportHistory.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    when (item.status) {
+                                        CreativeMediaExportEntity.ENQUEUED -> "در صف پردازش"
+                                        CreativeMediaExportEntity.RUNNING -> "در حال پردازش"
+                                        CreativeMediaExportEntity.COMPLETED -> "تکمیل‌شده · MP4"
+                                        CreativeMediaExportEntity.FAILED -> "پردازش ناموفق"
+                                        CreativeMediaExportEntity.CANCELLED -> "لغوشده"
+                                        else -> item.status
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                if (item.status == CreativeMediaExportEntity.COMPLETED) {
+                                    Text(
+                                        "${item.durationMs ?: 0L} میلی‌ثانیه · ${((item.byteCount ?: 0L) / 1024L)} کیلوبایت",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                } else if (!item.failureReason.isNullOrBlank()) {
+                                    Text(item.failureReason, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            if (item.status == CreativeMediaExportEntity.COMPLETED) {
+                                OutlinedButton(onClick = {
+                                    val expectedDirectory = File(context.filesDir, "media_exports").canonicalFile
+                                    val candidate = item.outputReference?.let { reference ->
+                                        val uri = Uri.parse(reference)
+                                        if (uri.scheme == "file") {
+                                            uri.path?.let { path ->
+                                                runCatching { File(path).canonicalFile }.getOrNull()
+                                            }
+                                        } else null
+                                    }
+                                    if (candidate != null && candidate.parentFile == expectedDirectory &&
+                                        candidate.isFile && candidate.length() == item.byteCount
+                                    ) {
+                                        outputFile = candidate
+                                        status = "خروجی قبلی بازیابی شد و برای اشتراک‌گذاری یا ذخیره آماده است."
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                historyRepository.markAccessed(
+                                                    item.requestId,
+                                                    projectIdentity.organizationId,
+                                                    projectIdentity.projectId,
+                                                    System.currentTimeMillis()
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        status = "فایل این خروجی دیگر در محل امن برنامه موجود نیست یا اعتبارسنجی آن ناموفق بود."
+                                    }
+                                }) { Text("بازیابی") }
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
             }
         }
         Text(
