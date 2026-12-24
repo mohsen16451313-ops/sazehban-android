@@ -1,6 +1,10 @@
 package ir.sazehban.app.creative
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,6 +33,15 @@ class Media3ExportWorkerTest {
         val source = File(context.cacheDir, "media3-worker-test.png")
         val bitmap = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)
         try {
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.rgb(24, 32, 48))
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            for (index in 0 until 8) {
+                paint.color = Color.rgb(30 + index * 24, 70 + index * 15, 210 - index * 18)
+                canvas.drawRect(index * 80f, 0f, index * 80f + 42f, 360f, paint)
+            }
+            paint.color = Color.WHITE
+            canvas.drawCircle(320f, 180f, 62f, paint)
             java.io.FileOutputStream(source).use { output ->
                 assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
             }
@@ -79,6 +92,33 @@ class Media3ExportWorkerTest {
             assertTrue(output.exists() && output.length() > 4096L)
             val checksum = info.outputData.getString(Media3ExportWorker.KEY_SHA256)
             assertTrue(checksum.orEmpty().matches(Regex("[a-f0-9]{64}")))
+
+            // Confirm the exported scene changes across presentation timestamps; a static
+            // slideshow frame must not pass this animation regression check.
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(output.absolutePath)
+                val firstFrame = requireNotNull(retriever.getFrameAtTime(100_000L, MediaMetadataRetriever.OPTION_CLOSEST))
+                val laterFrame = requireNotNull(retriever.getFrameAtTime(1_800_000L, MediaMetadataRetriever.OPTION_CLOSEST))
+                try {
+                    var sampledDifference = 0L
+                    for (y in 24 until minOf(firstFrame.height, laterFrame.height) step 24) {
+                        for (x in 24 until minOf(firstFrame.width, laterFrame.width) step 24) {
+                            val a = firstFrame.getPixel(x, y)
+                            val b = laterFrame.getPixel(x, y)
+                            sampledDifference += kotlin.math.abs(Color.red(a) - Color.red(b))
+                            sampledDifference += kotlin.math.abs(Color.green(a) - Color.green(b))
+                            sampledDifference += kotlin.math.abs(Color.blue(a) - Color.blue(b))
+                        }
+                    }
+                    assertTrue("The camera-motion effect did not change rendered frames: $sampledDifference", sampledDifference > 1_000L)
+                } finally {
+                    firstFrame.recycle()
+                    laterFrame.recycle()
+                }
+            } finally {
+                retriever.release()
+            }
 
             val database = SazehbanDatabase.get(context)
             val checkpoint = runBlocking(Dispatchers.IO) {
