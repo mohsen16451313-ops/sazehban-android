@@ -20,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = ciVersionCode
-        versionName = "1.33.0"
+        versionName = "1.34.0"
     }
 
     // Stable release signing is loaded from CI environment variables.
