@@ -106,6 +106,69 @@ class LegacyProjectIndexMigrationInstrumentedTest {
     }
 
     @Test
+    fun importsLegacyExpensesIntoRoomIdempotentlyAndPreservesUnknownStatuses() = runBlocking {
+        val projectName = "پروژه هزینه"
+        val encoded = android.util.Base64.encodeToString(
+            projectName.toByteArray(Charsets.UTF_8),
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+        )
+        val legacyJson = """[
+            {"title":"خرید سیمان","amount":1250000,"project":"پروژه هزینه","recordedBy":"علی"},
+            {"title":"خرید سیمان","amount":1250000,"project":"پروژه هزینه","recordedBy":"علی"}
+        ]"""
+        preferences.edit().putString("expenses_project_$encoded", legacyJson).commit()
+
+        val inserted = LegacyExpenseMigration.migrateProjectOnce(
+            preferences, database, LegacyProjectIndexMigration.ORGANIZATION_ID, projectName
+        )
+        val rows = database.finance().expenses(
+            LegacyProjectIndexMigration.ORGANIZATION_ID,
+            LegacyExpenseMigration.projectId(projectName)
+        )
+
+        assertEquals(2, inserted)
+        assertEquals(2, rows.size)
+        assertEquals(setOf("LEGACY_IMPORTED"), rows.map { it.approvalState }.toSet())
+        assertEquals(setOf("UNVERIFIED"), rows.map { it.paymentStatus }.toSet())
+        assertTrue(rows.all { it.createdAt == 0L && it.paidAmount == 0L })
+        assertEquals(0, LegacyExpenseMigration.migrateProjectOnce(
+            preferences, database, LegacyProjectIndexMigration.ORGANIZATION_ID, projectName
+        ))
+        assertEquals(2, database.finance().expenses(
+            LegacyProjectIndexMigration.ORGANIZATION_ID,
+            LegacyExpenseMigration.projectId(projectName)
+        ).size)
+        assertEquals(legacyJson, preferences.getString("expenses_project_$encoded", null))
+    }
+
+    @Test
+    fun globalLegacyExpenseListIsImportedOnlyOnceAcrossProjects() = runBlocking {
+        preferences.edit().putString(
+            "expenses",
+            """[{"title":"هزینه قدیمی","amount":9000,"project":"پروژه اول","recordedBy":"ثبت‌کننده"}]"""
+        ).commit()
+
+        LegacyExpenseMigration.migrateProjectOnce(
+            preferences, database, LegacyProjectIndexMigration.ORGANIZATION_ID, "پروژه اول"
+        )
+        LegacyExpenseMigration.migrateProjectOnce(
+            preferences, database, LegacyProjectIndexMigration.ORGANIZATION_ID, "پروژه دوم"
+        )
+
+        val first = database.finance().expenses(
+            LegacyProjectIndexMigration.ORGANIZATION_ID,
+            LegacyExpenseMigration.projectId("پروژه اول")
+        )
+        val second = database.finance().expenses(
+            LegacyProjectIndexMigration.ORGANIZATION_ID,
+            LegacyExpenseMigration.projectId("پروژه دوم")
+        )
+        assertEquals(1, first.size)
+        assertTrue(second.isEmpty())
+        assertTrue(preferences.getBoolean("legacy_global_expenses_room_v1", false))
+    }
+
+    @Test
     fun existingArchivedProjectIsReactivatedWithoutDuplicate() = runBlocking {
         val name = "پروژه قدیمی"
         val id = LegacyProjectIndexMigration.stableProjectId(name)
