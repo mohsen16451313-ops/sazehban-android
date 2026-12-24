@@ -562,9 +562,14 @@ private fun AiAssistantScreen(projectName: String) {
             }
         }
         chatMessages.takeLast(30).forEach { message ->
+            val isLegacyTechnicalReport = message.role == "ASSISTANT" &&
+                message.content.trimStart().startsWith("گزارش مدیر مرکزی هوش مصنوعی سازه‌بان")
+            val displayContent = if (isLegacyTechnicalReport && !showAdvancedTools) {
+                "این پیام از نسخه قبلی و گزارش فنی موتور است. برای مشاهده متن کامل، «امکانات بیشتر» را باز کنید."
+            } else message.content
             SazehbanChatMessage(
                 if (message.role == "USER") "شما" else "دستیار سازه‌بان",
-                message.content,
+                displayContent,
                 isUser = message.role == "USER"
             )
         }
