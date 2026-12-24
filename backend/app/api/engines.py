@@ -32,10 +32,15 @@ def engine_status(settings: Settings) -> dict:
             "credential_ready": credential_ready,
             "status": state,
         })
+    # The Android chat client currently submits task_type="text". A provider
+    # configured only for code or a future media task must not unlock chat.
+    text_ready = any(
+        provider["status"] == "ready" and "text" in provider["tasks"]
+        for provider in providers
+    )
     return {
         "external_processing_enabled": settings.external_ai_enabled,
-        "router_status": "ready" if any(p["status"] == "ready" for p in providers)
-                         else "not_ready",
+        "router_status": "ready" if text_ready else "not_ready",
         "supported_tasks": ["text", "code"],
         "planned_tasks": ["media_image", "media_video", "media_audio", "math"],
         "providers": providers,
