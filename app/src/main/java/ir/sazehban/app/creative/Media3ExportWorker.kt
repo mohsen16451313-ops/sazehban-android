@@ -26,7 +26,11 @@ import androidx.media3.transformer.Transformer
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.WorkManager
-import ir.sazehban.app.data.CreativeMediaExportHistoryRepository\nimport ir.sazehban.app.data.SazehbanDatabase\nimport kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.runBlocking\nimport org.json.JSONArray
+import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
+import ir.sazehban.app.data.SazehbanDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -133,7 +137,7 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
         )
         return try {
             val params = linkedMapOf(
-                PARAM_IMAGES to images.joinToString("\\n"),
+                PARAM_IMAGES to images.joinToString("\n"),
                 PARAM_SECONDS to seconds.toString(),
                 PARAM_LOOP_AUDIO to loop.toString(),
                 PARAM_OUTPUT_NAME to "$requestId.mp4"

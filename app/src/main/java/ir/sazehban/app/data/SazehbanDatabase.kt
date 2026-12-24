@@ -411,8 +411,8 @@ interface AiKnowledgeDao {
 }
 
 @Database(
-    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class, AiResearchSourceEntity::class, AiKnowledgeDocumentEntity::class, AiResponseFeedbackEntity::class, AiChatSessionEntity::class, AiChatMessageEntity::class, AiWorkflowRunEntity::class, AiWorkflowTaskEntity::class, CreativeTaskCheckpointEntity::class, CreativeEngineHealthEntity::class],
-    version = 19,
+    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class, AiResearchSourceEntity::class, AiKnowledgeDocumentEntity::class, AiResponseFeedbackEntity::class, AiChatSessionEntity::class, AiChatMessageEntity::class, AiWorkflowRunEntity::class, AiWorkflowTaskEntity::class, CreativeTaskCheckpointEntity::class, CreativeEngineHealthEntity::class, CreativeMediaExportEntity::class],
+    version = 20,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -431,6 +431,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
     abstract fun aiWorkflows(): AiWorkflowDao
     abstract fun creativeTaskCheckpoints(): CreativeTaskCheckpointDao
     abstract fun creativeEngineHealth(): CreativeEngineHealthDao
+    abstract fun creativeMediaExports(): CreativeMediaExportDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {

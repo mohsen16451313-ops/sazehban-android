@@ -7,7 +7,6 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
-import androidx.room.Transaction
 
 /**
  * Durable, UI-queryable lifecycle for generated media files.
@@ -118,7 +117,6 @@ interface CreativeMediaExportDao {
 class CreativeMediaExportHistoryRepository(database: SazehbanDatabase) {
     private val dao = database.creativeMediaExports()
 
-    @Transaction
     suspend fun enqueue(requestId: String, organizationId: String, projectId: String, now: Long) {
         require(requestId.matches(Regex("[a-f0-9]{32}")))
         require(organizationId.isNotBlank() && organizationId.length <= 256)
