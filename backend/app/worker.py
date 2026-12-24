@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
+import os
 import socket
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
@@ -11,6 +14,7 @@ from app.ai.providers import configured_engines
 from app.ai.router import EngineRequest, EngineRouter, TaskType
 from app.core.config import get_settings
 from app.core.database import Database
+from app.media.local_diffusion import generate_local_video
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("sazehban.worker")
@@ -24,18 +28,19 @@ class MemoryAudit:
         self.events.append(event)
 
 
-async def claim_one(database: Database, organization_id: UUID, worker_id: str):
+async def claim_one(database: Database, organization_id: UUID, worker_id: str,
+                    job_type: str = "ai_chat"):
     async with database.connection(organization_id) as connection:
         row = await (await connection.execute(
             """
-            SELECT id,organization_id,payload,attempts
+            SELECT id,organization_id,payload,attempts,job_type
             FROM background_jobs
-            WHERE organization_id=%s
+            WHERE organization_id=%s AND job_type=%s
               AND ((status='queued' AND available_at<=now())
-                OR (status='running' AND (locked_at IS NULL OR locked_at < now() - interval '5 minutes')))
+                OR (status='running' AND (locked_at IS NULL OR locked_at < now() - interval '20 minutes')))
             ORDER BY available_at,created_at
             LIMIT 1 FOR UPDATE SKIP LOCKED
-            """, (organization_id,)
+            """, (organization_id, job_type)
         )).fetchone()
         if row is None:
             return None
@@ -43,7 +48,7 @@ async def claim_one(database: Database, organization_id: UUID, worker_id: str):
             """
             UPDATE background_jobs
             SET status='running',attempts=attempts+1,locked_at=now(),
-                worker_id=%s,last_error=NULL
+                worker_id=%s,last_error=NULL,progress_percent=5
             WHERE organization_id=%s AND id=%s
             """, (worker_id, organization_id, row["id"])
         )
@@ -72,7 +77,89 @@ async def write_engine_events(database, organization_id, job_id, events):
             )
 
 
-async def process_job(database: Database, job: dict, settings):
+async def _fail_job(database, job, error_code: str, settings, action: str):
+    org_id, job_id = job["organization_id"], job["id"]
+    retry = job["attempts"] < settings.worker_max_attempts
+    async with database.connection(org_id) as connection:
+        await connection.execute(
+            """
+            UPDATE background_jobs
+            SET status=%s,
+                available_at=CASE WHEN %s THEN now()+make_interval(secs => %s) ELSE available_at END,
+                completed_at=CASE WHEN %s THEN NULL ELSE now() END,
+                locked_at=NULL,worker_id=NULL,last_error=%s,progress_percent=0
+            WHERE organization_id=%s AND id=%s
+            """,
+            ("queued" if retry else "failed", retry, min(900, 2 ** job["attempts"]),
+             retry, error_code[:100], org_id, job_id)
+        )
+        await connection.execute(
+            """
+            INSERT INTO audit_logs(
+                organization_id,actor_type,action,resource_type,resource_id,
+                request_id,result,metadata
+            ) VALUES (%s,'worker',%s,'background_job',%s,%s,%s,
+                      jsonb_build_object('error_code',%s,'retry',%s))
+            """,
+            (org_id, action, job_id, job_id, "retrying" if retry else "failed",
+             error_code[:100], retry)
+        )
+    logger.warning("Job %s failed (%s), retry=%s", job_id, error_code, retry)
+
+
+async def process_media_video(database: Database, job: dict, settings):
+    org_id, job_id, payload = job["organization_id"], job["id"], job["payload"]
+    media_root = Path(os.getenv("SAZEHBAN_MEDIA_ROOT", "/var/lib/sazehban/media")).resolve()
+    relative_key = f"{org_id}/{job_id}.mp4"
+    destination = (media_root / relative_key).resolve()
+    if media_root not in destination.parents:
+        await _fail_job(database, job, "INVALID_MEDIA_PATH", settings, "MEDIA_VIDEO_FAILED")
+        return
+    try:
+        await asyncio.to_thread(
+            generate_local_video, payload["prompt"],
+            int(payload.get("duration_seconds", 12)), destination
+        )
+        if not destination.is_file() or destination.stat().st_size < 1024:
+            raise RuntimeError("MEDIA_OUTPUT_INVALID")
+        digest = hashlib.sha256()
+        with destination.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        async with database.connection(org_id) as connection:
+            await connection.execute(
+                """
+                INSERT INTO media_assets(
+                    organization_id,job_id,storage_key,mime_type,byte_size,sha256
+                ) VALUES (%s,%s,%s,'video/mp4',%s,%s)
+                ON CONFLICT (organization_id,job_id) DO UPDATE
+                SET storage_key=EXCLUDED.storage_key,byte_size=EXCLUDED.byte_size,
+                    sha256=EXCLUDED.sha256,created_at=now()
+                """, (org_id, job_id, relative_key, destination.stat().st_size, digest.hexdigest())
+            )
+            await connection.execute(
+                """
+                UPDATE background_jobs SET status='succeeded',completed_at=now(),
+                    locked_at=NULL,worker_id=NULL,last_error=NULL,progress_percent=100
+                WHERE organization_id=%s AND id=%s
+                """, (org_id, job_id)
+            )
+            await connection.execute(
+                """
+                INSERT INTO audit_logs(
+                    organization_id,actor_type,action,resource_type,resource_id,
+                    request_id,result,metadata
+                ) VALUES (%s,'worker','MEDIA_VIDEO_COMPLETED','background_job',%s,%s,
+                          'success',jsonb_build_object('byte_size',%s,'sha256',%s))
+                """, (org_id, job_id, job_id, destination.stat().st_size, digest.hexdigest())
+            )
+    except Exception as exc:
+        destination.unlink(missing_ok=True)
+        code = getattr(exc, "code", type(exc).__name__.upper())
+        await _fail_job(database, job, code, settings, "MEDIA_VIDEO_FAILED")
+
+
+async def process_chat_job(database: Database, job: dict, settings):
     org_id, job_id, payload = job["organization_id"], job["id"], job["payload"]
     audit = MemoryAudit()
     engines = configured_engines(settings.providers) if settings.external_ai_enabled else []
@@ -125,7 +212,7 @@ async def process_job(database: Database, job: dict, settings):
             await connection.execute(
                 """
                 UPDATE background_jobs SET status='succeeded',completed_at=now(),
-                    locked_at=NULL,worker_id=NULL,last_error=NULL
+                    locked_at=NULL,worker_id=NULL,last_error=NULL,progress_percent=100
                 WHERE organization_id=%s AND id=%s
                 """, (org_id, job_id)
             )
@@ -147,7 +234,7 @@ async def process_job(database: Database, job: dict, settings):
                 SET status=%s,
                     available_at=CASE WHEN %s THEN now()+make_interval(secs => %s) ELSE available_at END,
                     completed_at=CASE WHEN %s THEN NULL ELSE now() END,
-                    locked_at=NULL,worker_id=NULL,last_error=%s
+                    locked_at=NULL,worker_id=NULL,last_error=%s,progress_percent=0
                 WHERE organization_id=%s AND id=%s
                 """,
                 ("queued" if retry else "failed", retry, min(300, 2 ** job["attempts"]),
@@ -183,10 +270,16 @@ async def run_worker():
                     "SELECT id FROM organizations ORDER BY created_at"
                 )).fetchall()
             for item in organizations:
-                job = await claim_one(database, item["id"], worker_id)
-                if job:
+                # The media queue is claimed separately so a text worker can
+                # never accidentally consume a GPU job.
+                media_job = await claim_one(database, item["id"], worker_id, "ai_media_video")
+                if media_job:
                     processed = True
-                    await process_job(database, job, settings)
+                    await process_media_video(database, media_job, settings)
+                chat_job = await claim_one(database, item["id"], worker_id, "ai_chat")
+                if chat_job:
+                    processed = True
+                    await process_chat_job(database, chat_job, settings)
             if not processed:
                 await asyncio.sleep(settings.worker_poll_seconds)
     finally:
