@@ -16,6 +16,9 @@ organizational AI product is production-complete.
   environment variables and are never sent to the Android client.
 - Engine usage metadata and append-only audit events.
 - Safe engine-status endpoint and permission-gated paginated audit history.
+- Sales and inventory APIs: customers, products, warehouses, stock receipts,
+  draft invoices, independently approved invoice issuance, stock depletion and
+  daily/monthly sales reporting.
 - Double-entry accounting API: chart of accounts, balanced draft journals,
   independent approval/posting, trial balance and profit-and-loss reporting.
 - Organization role creation, permission-subset enforcement, member listing,
@@ -40,6 +43,12 @@ organizational AI product is production-complete.
 - `POST /api/v1/accounting/journal-entries/{id}/post` (requires independent `accounting.approve`)
 - `GET /api/v1/accounting/reports/trial-balance?currency_code=EUR`
 - `GET /api/v1/accounting/reports/profit-and-loss?date_from=YYYY-MM-DD&date_to=YYYY-MM-DD&currency_code=EUR`
+- `GET/POST /api/v1/sales/customers`, `GET/POST /api/v1/sales/products`
+- `GET/POST /api/v1/sales/warehouses`
+- `POST /api/v1/sales/stock/receipts`, `GET /api/v1/sales/stock`
+- `POST /api/v1/sales/invoices` (draft), `POST /api/v1/sales/invoices/{id}/issue` (independent approval)
+- `GET /api/v1/sales/invoices`, `GET /api/v1/sales/invoices/{id}`
+- `GET /api/v1/sales/reports/sales?date_from=YYYY-MM-DD&date_to=YYYY-MM-DD&period=day|month`
 - `GET/POST /api/v1/organization/roles`
 - `GET /api/v1/organization/members`
 - `POST /api/v1/organization/invitations` (returns a one-time bearer token)
@@ -65,7 +74,7 @@ or multi-region topology.
 ## Run locally
 1. Create PostgreSQL 16 database and apply SQL files in lexical order:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0001_platform_ai.sql`
-   through `0005_membership_invites.sql`.
+   through `0006_sales_inventory_hardening.sql`.
 2. Run `deploy/create_app_role.sql` as migration administrator. The runtime
    role must not own tables, be superuser, or have BYPASSRLS.
 3. Copy `.env.example` to a protected environment file and replace every
@@ -98,9 +107,15 @@ when throughput requires it.
   refresh/revocation, MFA and production key rotation remain future work.
 - Membership administration cannot grant permissions the acting administrator
   does not already hold; system owner roles cannot be assigned or edited.
+- Sales invoice drafts do not reserve stock. Stock is checked under transaction
+  locks at issue time; the issue transaction writes append-only stock movements.
+  Issued invoices and stock movements are immutable. Payment/credit-note,
+  returns, transfers, adjustments and stock valuation are not implemented yet.
+- This is not yet a full receivables/payables settlement, bank reconciliation,
+  tax reporting or accounting-period close module.
 - The worker is at-least-once. A crash after provider execution but before the
   success transaction can cause a retried provider call; provider-side
   idempotency is not guaranteed.
 - The application role is deliberately separate from the migration owner.
-  Readiness remains false until the 0004 and 0005 migrations are applied.
+  Readiness remains false until the 0004, 0005 and 0006 migrations are applied.
 - Do not expose `/docs` publicly. API docs are disabled by default.

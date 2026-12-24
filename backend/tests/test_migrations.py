@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
     migration_dir = Path(__file__).parents[1] / "migrations"
     migration_files = sorted(migration_dir.glob("*.sql"))
-    assert len(migration_files) >= 5
+    assert len(migration_files) >= 6
 
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
         for migration in migration_files:
@@ -26,7 +26,7 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
               AND c.relname IN (
                 'engine_providers', 'engine_runs', 'accounts',
                 'journal_entries', 'journal_lines', 'sales_invoices',
-                'stock_movements', 'audit_logs', 'organization_invitations'
+                'stock_movements', 'audit_logs', 'organization_invitations', 'sales_invoice_lines'
               )
             """
         ).fetchall()
@@ -34,7 +34,7 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
         assert {
             "engine_providers", "engine_runs", "accounts",
             "journal_entries", "journal_lines", "sales_invoices",
-            "stock_movements", "audit_logs", "organization_invitations",
+            "stock_movements", "audit_logs", "organization_invitations", "sales_invoice_lines",
         }.issubset(secured)
 
         runtime_columns = connection.execute(
@@ -45,18 +45,21 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
                 OR (table_name='background_jobs' AND column_name IN
                     ('locked_at','worker_id','last_error','completed_at'))
                 OR (table_name='engine_runs' AND column_name IN ('provider_key','currency_code'))
+                OR (table_name='sales_invoice_lines' AND column_name='warehouse_id')
+                OR (table_name='sales_invoices' AND column_name IN ('approved_by','issued_at'))
             )
             """
         ).fetchall()
         runtime_column_names = {row[0] for row in runtime_columns}
         assert {"password_hash", "locked_at", "worker_id", "last_error",
-                "completed_at", "provider_key", "currency_code"}.issubset(runtime_column_names)
+                "completed_at", "provider_key", "currency_code", "warehouse_id",
+                "approved_by", "issued_at"}.issubset(runtime_column_names)
         assert connection.execute(
             "SELECT version FROM sazehban_schema_version WHERE singleton=TRUE"
-        ).fetchone()[0] == 5
+        ).fetchone()[0] == 6
         assert connection.execute(
-            "SELECT COUNT(*) FROM permissions WHERE permission_key IN ('chat.use','accounting.write','sales.write','upgrades.approve','accounting.approve')"
-        ).fetchone()[0] == 5
+            "SELECT COUNT(*) FROM permissions WHERE permission_key IN ('chat.use','accounting.write','sales.write','upgrades.approve','accounting.approve','sales.issue')"
+        ).fetchone()[0] == 6
 
         trigger_count = connection.execute(
             """
@@ -65,11 +68,15 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
               AND tgname IN (
                 'journal_lines_immutable',
                 'journal_entries_immutable',
-                'audit_logs_no_update_delete'
+                'audit_logs_no_update_delete',
+                'stock_movements_immutable',
+                'sales_invoices_immutable',
+                'sales_invoice_lines_immutable',
+                'sales_invoice_issue_validation'
               )
             """
         ).fetchone()[0]
-        assert trigger_count == 3
+        assert trigger_count == 7
 
         org_a, org_b = str(uuid4()), str(uuid4())
         creator, approver = str(uuid4()), str(uuid4())
@@ -94,8 +101,8 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
         connection.execute(
             """
             INSERT INTO organization_memberships(organization_id,user_id,role_key)
-            VALUES (%s,%s,'member'),(%s,%s,'member')
-            """, (org_a,creator,org_b,approver)
+            VALUES (%s,%s,'member'),(%s,%s,'member'),(%s,%s,'member')
+            """, (org_a,creator,org_a,approver,org_b,approver)
         )
         connection.execute(
             """
@@ -231,5 +238,88 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
                 (bad_journal,),
             )
         connection.execute("RESET ROLE")
+
+        product_id, warehouse_id, invoice_id = str(uuid4()), str(uuid4()), str(uuid4())
+        connection.execute(
+            """
+            INSERT INTO products(id,organization_id,sku,name,unit,sale_price_minor,currency_code)
+            VALUES (%s,%s,'TEST-1','Test product','unit',100,'EUR')
+            """, (product_id,org_a)
+        )
+        connection.execute(
+            "INSERT INTO warehouses(id,organization_id,name) VALUES (%s,%s,'Main')",
+            (warehouse_id,org_a)
+        )
+        connection.execute(
+            """
+            INSERT INTO sales_invoices(
+                id,organization_id,invoice_number,issue_date,status,subtotal_minor,
+                tax_minor,total_minor,currency_code,created_by
+            ) VALUES (%s,%s,1,CURRENT_DATE,'draft',100,0,100,'EUR',%s)
+            """, (invoice_id,org_a,creator)
+        )
+        connection.execute(
+            """
+            INSERT INTO sales_invoice_lines(
+                organization_id,invoice_id,product_id,warehouse_id,quantity,
+                unit_price_minor,discount_minor,line_total_minor
+            ) VALUES (%s,%s,%s,%s,1,100,0,100)
+            """, (org_a,invoice_id,product_id,warehouse_id)
+        )
+        connection.execute(
+            """
+            INSERT INTO stock_movements(
+                organization_id,product_id,warehouse_id,movement_type,quantity,
+                source_type,source_id,created_by
+            ) VALUES (%s,%s,%s,'issue',1,'sales_invoice',%s,%s)
+            """, (org_a,product_id,warehouse_id,invoice_id,approver)
+        )
+        connection.execute(
+            """
+            UPDATE sales_invoices SET status='issued',approved_by=%s,issued_at=now()
+            WHERE id=%s
+            """, (approver,invoice_id)
+        )
+        with pytest.raises(psycopg.errors.RaiseException):
+            connection.execute(
+                "UPDATE sales_invoices SET issue_date=CURRENT_DATE+1 WHERE id=%s",
+                (invoice_id,)
+            )
+        with pytest.raises(psycopg.errors.RaiseException):
+            connection.execute(
+                "UPDATE sales_invoice_lines SET discount_minor=1 WHERE invoice_id=%s",
+                (invoice_id,)
+            )
+        with pytest.raises(psycopg.errors.RaiseException):
+            connection.execute(
+                "DELETE FROM stock_movements WHERE source_id=%s",
+                (invoice_id,)
+            )
+
+        invalid_invoice_id = str(uuid4())
+        connection.execute(
+            """
+            INSERT INTO sales_invoices(
+                id,organization_id,invoice_number,issue_date,status,subtotal_minor,
+                tax_minor,total_minor,currency_code,created_by
+            ) VALUES (%s,%s,2,CURRENT_DATE,'draft',100,0,100,'EUR',%s)
+            """, (invalid_invoice_id,org_a,creator)
+        )
+        connection.execute(
+            """
+            INSERT INTO sales_invoice_lines(
+                organization_id,invoice_id,product_id,warehouse_id,quantity,
+                unit_price_minor,discount_minor,line_total_minor
+            ) VALUES (%s,%s,%s,%s,1,100,0,100)
+            """, (org_a,invalid_invoice_id,product_id,warehouse_id)
+        )
+        with pytest.raises(psycopg.errors.RaiseException):
+            connection.execute(
+                """
+                UPDATE sales_invoices SET status='issued',approved_by=%s,issued_at=now()
+                WHERE id=%s
+                """, (approver,invalid_invoice_id)
+            )
+
         connection.execute("DROP OWNED BY sazehban_app_test")
         connection.execute("DROP ROLE sazehban_app_test")

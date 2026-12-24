@@ -32,5 +32,13 @@ SELECT organization_id,id,'accounting.approve'
 FROM organization_roles WHERE role_key='owner'
 ON CONFLICT DO NOTHING;
 
+ALTER TABLE journal_entries
+    ADD CONSTRAINT journal_creator_membership_fk
+      FOREIGN KEY (organization_id,created_by)
+      REFERENCES organization_memberships(organization_id,user_id) NOT VALID,
+    ADD CONSTRAINT journal_approver_membership_fk
+      FOREIGN KEY (organization_id,approved_by)
+      REFERENCES organization_memberships(organization_id,user_id) NOT VALID;
+
 UPDATE sazehban_schema_version SET version=5,applied_at=now()
 WHERE singleton=TRUE;

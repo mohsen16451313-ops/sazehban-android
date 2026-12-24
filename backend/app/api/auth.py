@@ -16,7 +16,7 @@ _EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{2,47}$")
 ROLE_PERMISSIONS = {
     "owner": ["chat.use", "conversation.read", "conversation.write", "engines.admin",
-              "accounting.read", "accounting.write", "accounting.approve", "sales.read", "sales.write",
+              "accounting.read", "accounting.write", "accounting.approve", "sales.read", "sales.write", "sales.issue",
               "upgrades.propose", "upgrades.approve", "users.admin", "audit.read"],
 }
 
