@@ -18,6 +18,22 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sazehban_test
+          POSTGRES_PASSWORD: test_only_password
+          POSTGRES_DB: sazehban_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sazehban_test -d sazehban_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://sazehban_test:test_only_password@localhost:5432/sazehban_test
     defaults:
       run:
         working-directory: backend
@@ -34,5 +50,5 @@ jobs:
           pip install -e ".[dev]"
       - name: Compile Python sources
         run: python -m compileall -q app tests
-      - name: Run unit tests
+      - name: Run unit and PostgreSQL migration tests
         run: pytest
