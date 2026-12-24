@@ -27,8 +27,12 @@ def generate_local_video(prompt: str, duration_seconds: int = 6) -> bytes:
     Model loading is offline-only. No API keys, remote inference, or model
     downloads are performed by this function.
     """
-    image_path = Path(os.getenv("SAZEHBAN_IMAGE_MODEL_PATH", ""))
-    video_path = Path(os.getenv("SAZEHBAN_VIDEO_MODEL_PATH", ""))
+    image_value = os.getenv("SAZEHBAN_IMAGE_MODEL_PATH", "").strip()
+    video_value = os.getenv("SAZEHBAN_VIDEO_MODEL_PATH", "").strip()
+    if not image_value or not video_value:
+        raise LocalModelUnavailable("Local image/video model paths are not configured")
+    image_path = Path(image_value)
+    video_path = Path(video_value)
     ffmpeg = shutil.which("ffmpeg")
     if not image_path.is_dir() or not video_path.is_dir() or not ffmpeg:
         raise LocalModelUnavailable("Local image/video model weights or FFmpeg are missing")
@@ -84,6 +88,7 @@ def generate_local_video(prompt: str, duration_seconds: int = 6) -> bytes:
         result = subprocess.run(
             [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
              "-framerate", "7", "-i", str(frames_dir / "frame-%04d.png"),
+             "-vf", f"minterpolate=fps=24,tpad=stop_mode=clone:stop_duration={max(2, min(duration_seconds, 6))}",
              "-t", str(max(2, min(duration_seconds, 6))),
              "-c:v", "libx264", "-pix_fmt", "yuv420p",
              "-movflags", "+faststart", str(output)],
