@@ -268,7 +268,12 @@ private fun AiAssistantScreen(projectName: String) {
             return
         }
         busy = true
-        status = "موتور داخلی در حال تحلیل درخواست و بررسی داده‌های محلی است…"
+        // Consume the submitted text immediately. Keep the normalized request in
+        // the coroutine/history; the composer must not retain and resend it.
+        prompt = ""
+        status = installedModel == null
+            ? "در حال تحلیل محلی؛ مدل زبانی مولد نصب نیست و پاسخ مکالمه‌ای عمومی در دسترس نیست…"
+            : "مدل زبانی محلی در حال آماده‌سازی پاسخ است…"
         answer = ""
         feedbackCorrection = ""
         feedbackStatus = ""
