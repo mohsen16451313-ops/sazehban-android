@@ -168,12 +168,17 @@ class CreativeOrchestrator(
         require(projectId.isNotBlank())
         val byId = tasks.associateBy { it.taskId }
         require(byId.size == tasks.size) { "شناسه وظیفه تکراری است." }
+        // Pin one immutable engine adapter per id for this execution. Registry
+        // upgrades become visible to the next workflow, never halfway through one.
+        val enginesForRun = tasks.map { it.engineId }.distinct().associateWith { engineId ->
+            engineRegistry.resolve(engineId)
+                ?: throw IllegalArgumentException("موتور $engineId ثبت نشده یا غیرفعال است.")
+        }
         tasks.forEach { task ->
             task.validate(budget)
             require(task.dependencies.all { byId.containsKey(it) }) {
                 "وابستگی ناشناخته در وظیفه ${task.taskId}"
             }
-            require(engineRegistry.resolve(task.engineId) != null) { "موتور ${task.engineId} ثبت نشده یا غیرفعال است." }
         }
         validateAcyclic(byId)
 
@@ -249,8 +254,7 @@ class CreativeOrchestrator(
                     if (openUntil != null) {
                         if (System.currentTimeMillis() < openUntil || !halfOpenProbes.add(task.engineId)) continue
                     }
-                    val engine = engineRegistry.resolve(task.engineId)
-                        ?: throw IllegalStateException("موتور ${task.engineId} هنگام زمان‌بندی غیرفعال یا حذف شد.")
+                    val engine = enginesForRun.getValue(task.engineId)
                     val dependencyOutputs = task.dependencies.associateWith { outputs.getValue(it).outputReference }
                     reserve(task, true)
                     pending.remove(task.taskId)
