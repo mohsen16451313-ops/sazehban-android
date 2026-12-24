@@ -37,7 +37,12 @@ def local_storyboard_model_ready() -> bool:
     if not value:
         return False
     path = Path(value)
-    return path.is_dir() and (path / "config.json").is_file()
+    if not path.is_dir() or not (path / "config.json").is_file():
+        return False
+    has_weights = any(path.glob("*.safetensors")) or any(path.glob("pytorch_model*.bin"))
+    has_tokenizer = any((path / name).is_file() for name in
+                        ("tokenizer.json", "tokenizer.model", "vocab.json"))
+    return has_weights and has_tokenizer
 
 
 @lru_cache(maxsize=1)
