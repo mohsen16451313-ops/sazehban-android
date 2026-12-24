@@ -100,6 +100,8 @@ private fun AiAssistantScreen(projectName: String) {
     var feedbackStatus by remember { mutableStateOf("") }
     var feedbackSaved by remember { mutableStateOf(false) }
     var workforceExecutionText by remember { mutableStateOf("") }
+    var engineDetailsText by remember { mutableStateOf("") }
+    var showEngineDetails by remember { mutableStateOf(false) }
     var showSpecialistReports by remember { mutableStateOf(false) }
     var showAdvancedTools by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("موتور داخلی سازه‌بان آماده است؛ پردازش بدون اینترنت انجام می‌شود.") }
@@ -332,6 +334,8 @@ private fun AiAssistantScreen(projectName: String) {
         lastAnsweredPrompt = normalizedText
         lastAnsweredProject = activeProjectName
         workforceExecutionText = ""
+        engineDetailsText = ""
+        showEngineDetails = false
         showSpecialistReports = false
         scope.launch {
             var activeSessionId: String? = null
@@ -393,6 +397,8 @@ private fun AiAssistantScreen(projectName: String) {
                     }
                 }
                 workforceExecutionText = result.specialistReports
+                engineDetailsText = result.answer
+                showEngineDetails = false
                 val model = installedModel
                 val finalAnswer = if (model != null) {
                     try {
@@ -431,11 +437,11 @@ private fun AiAssistantScreen(projectName: String) {
                             result.answer, result.specialistReports
                         )
                     } catch (modelError: Exception) {
-                        status = "مدل مولد در دسترس نبود؛ پاسخ امن موتور محلی نمایش داده شد. علت: " +
+                        status = "مدل زبانی محلی اجرا نشد؛ گزارش فنی فقط در بخش جزئیات قابل مشاهده است. علت: " +
                             (modelError.message ?: "خطای اجرای مدل")
-                        result.answer
+                        "نتوانستم این درخواست را به پاسخ طبیعی تبدیل کنم، چون مدل زبانی محلی در دسترس نیست. گزارش فنی موتور محلی را می‌توانید در «جزئیات فنی» ببینید. برای پاسخ‌گویی آزاد، ابتدا مدل زبانی را از تنظیمات نصب و فعال کنید."
                     }
-                } else result.answer
+                } else "درخواست دریافت شد، اما مدل زبانی مولد روی این گوشی نصب نیست. موتور فعلی فقط فرمان‌ها و قواعد مشخص را می‌شناسد و نمی‌تواند به پرسش آزاد مانند یک دستیار گفت‌وگویی پاسخ دهد. برای فعال‌کردن پاسخ‌گویی طبیعی، از «تنظیمات و مدل‌ها» مدل زبانی محلی را نصب کنید."
                 answer = finalAnswer
                 persistChatMessage(sessionId, "ASSISTANT", finalAnswer)
                 if (!status.startsWith("مدل مولد در دسترس نبود")) {
@@ -706,14 +712,22 @@ private fun AiAssistantScreen(projectName: String) {
                     Text("با فعال‌سازی، موتور داخلی اطلاعات مجاز همین پروژه را فقط از پایگاه داده محلی می‌خواند.", style = MaterialTheme.typography.bodySmall)
                 }
                 // ارسال از نوار ثابت پایین صفحه انجام می‌شود.
-                Text("هسته تحلیل متن و داده روی دستگاه اجرا می‌شود. خواندن پاسخ اکنون با مدل عصبی محلی انجام می‌شود؛ ورودی گفتار به متن هنوز از تشخیص‌گر Android استفاده می‌کند و آفلاین‌بودن آن تضمین نشده است.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (answer.isNotBlank()) {
+                    if (engineDetailsText.isNotBlank()) {
+                        OutlinedButton(onClick = { showEngineDetails = !showEngineDetails }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (showEngineDetails) "بستن جزئیات فنی موتور" else "جزئیات فنی موتور (اختیاری)")
+                        }
+                        if (showEngineDetails) Card(Modifier.fillMaxWidth()) {
+                            Text(engineDetailsText, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     if (workforceExecutionText.isNotBlank()) {
                         OutlinedButton(onClick = { showSpecialistReports = !showSpecialistReports }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (showSpecialistReports) "پنهان‌کردن گزارش کارمندان تخصصی" else "نمایش گزارش تفصیلی کارمندان تخصصی")
                         }
                         if (showSpecialistReports) Text(workforceExecutionText, style = MaterialTheme.typography.bodySmall)
                     }
+                    if (showAdvancedTools) {
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("بازخورد برای بهبود کیفیت تحلیل", style = MaterialTheme.typography.titleSmall)
@@ -832,6 +846,7 @@ private fun AiAssistantScreen(projectName: String) {
                         }) { Text("توقف صدا") }
                     }
                     Text(speechStatus, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
         }
         Text(status, color = if(status.contains("ناموفق") || status.contains("نیست") || status.contains("لازم") || status.contains("معتبر")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
