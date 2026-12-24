@@ -28,6 +28,8 @@ import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
 import ir.sazehban.app.data.SazehbanDatabase
 import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
+import ir.sazehban.app.ai.runtime.PersianSpeechVoices
+import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
 import org.json.JSONArray
 import java.util.UUID
 import androidx.media3.common.C
@@ -80,8 +82,10 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var outputFile by remember { mutableStateOf<File?>(null) }
     val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
     val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
-    var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel() != null) }
-    var speechModelStatus by remember { mutableStateOf(speechInstaller.statusText()) }
+    var selectedSpeechVoiceId by remember { mutableStateOf(PersianSpeechVoices.DEFAULT_ID) }
+    var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedModels().map { it.voiceId }.toSet()) }
+    var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel(selectedSpeechVoiceId) != null) }
+    var speechModelStatus by remember { mutableStateOf(speechInstaller.statusText(selectedSpeechVoiceId)) }
     var exportWorkId by remember { mutableStateOf<UUID?>(null) }
     var pendingDelete by remember { mutableStateOf<CreativeMediaExportEntity?>(null) }
 
@@ -154,14 +158,16 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         if (treeUri != null) {
             scope.launch {
                 speechModelStatus = "در حال واردکردن مدل گفتار به حافظه خصوصی سازه‌بان…"
-                runCatching { speechInstaller.importModelFolder(treeUri) }
+                runCatching { speechInstaller.importModelFolder(treeUri, selectedSpeechVoiceId) }
                     .onSuccess {
-                        speechModelReady = true
-                        speechModelStatus = speechInstaller.statusText()
-                        status = "مدل گفتار فارسی محلی با موفقیت نصب شد؛ از این پس بدون موتور گفتار گوشی اجرا می‌شود."
+                        installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
+                        speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                        speechModelStatus = speechInstaller.statusText(selectedSpeechVoiceId)
+                        status = "مدل صدای انتخاب‌شده با موفقیت نصب شد؛ اجرای آن کاملاً محلی است."
                     }
                     .onFailure {
-                        speechModelReady = false
+                        installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
+                        speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
                         speechModelStatus = it.message ?: "ورود مدل گفتار ناموفق بود."
                         status = speechModelStatus
                     }
@@ -230,10 +236,10 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             status = "ابتدا متن گویندگی را وارد کنید."
             return
         }
-        val installed = speechInstaller.installedModel()
+        val installed = speechInstaller.installedModel(selectedSpeechVoiceId)
         if (installed == null) {
             speechModelReady = false
-            speechModelStatus = speechInstaller.statusText()
+            speechModelStatus = speechInstaller.statusText(selectedSpeechVoiceId)
             status = "برای گویندگی آفلاین، ابتدا پوشه مدل فارسی را وارد کنید."
             return
         }
@@ -380,6 +386,16 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     minLines = 3,
                     label = { Text("متن گویندگی فارسی") },
                     placeholder = { Text("متن روایت یا توضیح ویدئو را بنویسید…") }
+                )
+                PersianSpeechVoiceSelector(
+                    selectedVoiceId = selectedSpeechVoiceId,
+                    installedVoiceIds = installedSpeechVoiceIds,
+                    enabled = !exporting,
+                    onVoiceSelected = { voiceId ->
+                        selectedSpeechVoiceId = voiceId
+                        speechModelReady = speechInstaller.installedModel(voiceId) != null
+                        speechModelStatus = speechInstaller.statusText(voiceId)
+                    }
                 )
                 OutlinedButton(onClick = { speechModelPicker.launch(null) }, enabled = !exporting) {
                     Text(if (speechModelReady) "تغییر مدل صدای فارسی" else "واردکردن پوشه مدل صدای فارسی")
