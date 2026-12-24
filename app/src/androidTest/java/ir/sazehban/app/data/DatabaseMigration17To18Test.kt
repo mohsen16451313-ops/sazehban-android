@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 class DatabaseMigration17To18Test {
 
     @Test
-    fun migrationPreservesExistingDataAndCheckpointIsIdempotent() = runBlocking {
+    fun migrationPreservesExistingDataAndCheckpointIsIdempotentAcrossDatabaseReopen() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "migration-17-18-checkpoint-test.db"
         context.deleteDatabase(databaseName)
@@ -131,6 +131,27 @@ class DatabaseMigration17To18Test {
             }
         } finally {
             migrated.close()
+        }
+
+        // Reopen the same on-disk database with a fresh Room instance. This verifies
+        // checkpoint durability across database close/reopen, not merely in-memory replay.
+        val reopened = Room.databaseBuilder(context, SazehbanDatabase::class.java, databaseName)
+            .addMigrations(SazehbanDatabase.MIGRATION_17_18)
+            .build()
+        try {
+            val restored = withContext(Dispatchers.IO) {
+                RoomCreativeOrchestrationCheckpoint(reopened, "creative-org").completed(
+                    "creative-checkpoint-project",
+                    "bridge-scene",
+                    "creative-bridge-key-0002"
+                )
+            }
+            assertNotNull("checkpoint must survive database close/reopen", restored)
+            assertEquals("media://assets/bridge-scene.mp4", restored!!.outputReference)
+            assertEquals(87, restored.qualityScore)
+            assertEquals(mapOf("format" to "mp4", "language" to "fa"), restored.metadata)
+        } finally {
+            reopened.close()
             context.deleteDatabase(databaseName)
         }
     }
