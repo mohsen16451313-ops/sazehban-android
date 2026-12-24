@@ -102,6 +102,48 @@ private fun UnifiedAiStudioScreen(
             }
         }
 
+        Text("وضعیت واقعی موتورهای هوشمند", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                EngineStatusRow(
+                    title = "موتور تحلیل محلی",
+                    status = "متصل درون‌برنامه‌ای",
+                    detail = "قواعد فارسی، تقسیم درخواست و بازیابی شواهد محلی؛ بدون مدل زبانی مولد عمومی."
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                EngineStatusRow(
+                    title = "موتور تدوین رسانه",
+                    status = "مسیر محلی موجود",
+                    detail = "تبدیل تصویر و صدای انتخابی به MP4 با Media3؛ تولید مولد ویدئو نیست."
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                EngineStatusRow(
+                    title = "مدل‌های مولد بیرونی",
+                    status = "هنوز متصل نشده",
+                    detail = "تصویر، ویدئو و صدای مولد به ارائه‌دهنده، کلید معتبر و آزمون اتصال نیاز دارند."
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                EngineStatusRow(
+                    title = "تخصص‌های اجرایی مستقل",
+                    status = "در حال توسعه",
+                    detail = "تقسیم کار و مسیریابی نقش‌ها وجود دارد؛ هر تخصص تا اتصال adapter و آزمون، موتور اجرایی محسوب نمی‌شود."
+                )
+                Text(
+                    "وضعیت‌ها بر اساس قابلیت‌های موجود در همین نسخه نمایش داده می‌شوند؛ مورد برنامه‌ریزی‌شده به‌عنوان قابلیت آماده معرفی نمی‌شود.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+            }
+        }
+
         Text("ابزارهای استودیو", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -176,5 +218,27 @@ private fun PersianGeometryMark(modifier: Modifier = Modifier) {
             center = androidx.compose.ui.geometry.Offset(centerX, centerY),
             style = Stroke(width = 1.dp.toPx())
         )
+    }
+}
+@Composable
+private fun EngineStatusRow(title: String, status: String, detail: String) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(50)) {
+                Text(
+                    status,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant
+                )
+            }
+        }
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }
