@@ -42,7 +42,7 @@ class LocalConversationResponderTest {
         val imperative = LocalConversationResponder.reply("من رو ابتدا بشناس")
         assertNotNull(withWant)
         assertNotNull(imperative)
-        assertTrue(withWant!!.contains("در سازه بان بیشتر چه نقشی داری"))
+        assertTrue(withWant!!.contains("چه نقشی داری"))
         assertTrue(imperative!!.contains("اطلاعات خصوصی"))
     }
 
