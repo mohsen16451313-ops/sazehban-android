@@ -22,16 +22,19 @@ import kotlin.math.sin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ir.sazehban.app.ai.runtime.SazehbanLocalModelInstaller
 
 class UnifiedAiStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val projectIdentity = ProjectIdentity.fromIntent(intent)
         val project = projectIdentity.projectName
+        val localModelStatus = SazehbanLocalModelInstaller(applicationContext).statusText()
         setContent {
             SazehbanTheme {
                 UnifiedAiStudioScreen(
                     projectName = project,
+                    localModelStatus = localModelStatus,
                     onOpenAssistant = {
                         startActivity(Intent(this, AiAssistantActivity::class.java).putExtra("project_name", project))
                     },
@@ -47,6 +50,7 @@ class UnifiedAiStudioActivity : ComponentActivity() {
 @Composable
 private fun UnifiedAiStudioScreen(
     projectName: String,
+    localModelStatus: String,
     onOpenAssistant: () -> Unit,
     onOpenMedia: () -> Unit
 ) {
@@ -117,6 +121,18 @@ private fun UnifiedAiStudioScreen(
                     title = "موتور تحلیل محلی",
                     status = "متصل درون‌برنامه‌ای",
                     detail = "قواعد فارسی، تقسیم درخواست و بازیابی شواهد محلی؛ بدون مدل زبانی مولد عمومی."
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                EngineStatusRow(
+                    title = "مدل زبانی مولد محلی",
+                    status = if (localModelStatus.contains("نصب است")) "فایل مدل ثبت شده" else "نصب نشده",
+                    detail = localModelStatus + "؛ بررسی نهایی سلامت و سازگاری هنگام بارگذاری مدل انجام می‌شود."
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                EngineStatusRow(
+                    title = "حافظه تجربه اصلاحی",
+                    status = "متصل به تحلیل محلی",
+                    detail = "اصلاحات صریح کاربر را در محدوده همان پروژه بازیابی می‌کند؛ بازخورد تأییدنشده به‌عنوان حقیقت قطعی استفاده نمی‌شود."
                 )
                 HorizontalDivider(color = colors.outlineVariant)
                 EngineStatusRow(
