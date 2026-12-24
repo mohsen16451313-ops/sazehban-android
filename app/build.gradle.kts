@@ -14,18 +14,17 @@ android {
 
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // شناسه برنامه را برای سازگاری با نصب‌های قبلی تغییر ندهید.
-        // نسخه نمایشی 1.30.0؛ کد نصب در CI از شماره یکتای اجرای workflow گرفته می‌شود.
-        // این کار تضمین می‌کند هر APK بعدی versionCode بزرگ‌تری از APK قبلی داشته باشد.
+        // Keep the application ID stable for updates to existing installations.
+        // Increment versionName for each reviewed product release; CI supplies a unique versionCode.
         applicationId = "ir.sazehban.mobile"
         minSdk = 26
         targetSdk = 34
         versionCode = ciVersionCode
-        versionName = "1.30.0"
+        versionName = "1.31.0"
     }
 
-    // امضای ثابت انتشار از متغیرهای محیطی CI خوانده می‌شود.
-    // کلید امضا نباید داخل مخزن یا فایل APK قرار گیرد.
+    // Stable release signing is loaded from CI environment variables.
+    // Never store signing keys in the repository or APK.
     val signingStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
     if (!signingStorePath.isNullOrBlank()) {
         signingConfigs {
