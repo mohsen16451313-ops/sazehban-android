@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import os
 from app.media.local_diffusion import local_video_models_ready
 
@@ -47,8 +48,9 @@ def engine_status(settings: Settings) -> dict:
         "local_media": {
             "media_video": {
                 "engine": "sazehban_local_diffusion",
-                "status": "ready" if local_video_models_ready() else "dependencies_missing",
+                "status": "ready" if local_video_models_ready() and importlib.util.find_spec("torch") and importlib.util.find_spec("diffusers") else "dependencies_missing",
                 "api_key_required": False,
+                "requires_cuda": True,
             }
         },
         "providers": providers,
