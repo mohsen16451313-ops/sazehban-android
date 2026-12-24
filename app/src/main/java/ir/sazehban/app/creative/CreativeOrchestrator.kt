@@ -241,6 +241,26 @@ class CreativeOrchestrator(
 
                 if (running.isEmpty()) {
                     if (pending.isNotEmpty() && !launched) {
+                        val now = System.currentTimeMillis()
+                        val readyBlockedByCircuit = pending.asSequence()
+                            .map { byId.getValue(it) }
+                            .filter { task -> task.dependencies.all { outputs.containsKey(it) } }
+                            .mapNotNull { task -> openCircuitsUntil[task.engineId] }
+                            .filter { it > now }
+                            .minOrNull()
+                        if (readyBlockedByCircuit != null) {
+                            // Wait in short, interruptible intervals; do not spin or
+                            // misclassify a temporarily open circuit as resource starvation.
+                            val waitMs = (readyBlockedByCircuit - now).coerceIn(1L, 200L)
+                            try {
+                                Thread.sleep(waitMs)
+                            } catch (interrupted: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                executionCancellation.set(true)
+                                break
+                            }
+                            continue
+                        }
                         pending.forEach { id ->
                             failures += CreativeTaskFailure(id, "منابع یا وابستگی‌ها اجازه اجرای وظیفه را ندادند.", 0)
                             checkpoint.markFailed(projectId, id, "SCHEDULER_BLOCKED", false)
@@ -312,11 +332,8 @@ class CreativeOrchestrator(
             if (cancelled.get() || Thread.currentThread().isInterrupted) {
                 throw InterruptedException("وظیفه لغو شد.")
             }
-            try {
-                val output = engine.execute(CreativeTaskInput(projectId, task, dependencies))
-                output.validate()
-                checkpoint.markCompleted(projectId, task.taskId, task.idempotencyKey, output)
-                return CompletedTask(task.taskId, output)
+            val output = try {
+                engine.execute(CreativeTaskInput(projectId, task, dependencies)).also { it.validate() }
             } catch (error: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw error
@@ -324,9 +341,29 @@ class CreativeOrchestrator(
                 last = error
                 if (attempt + 1 < task.maxAttempts) {
                     val delay = retryBaseDelayMs * (1L shl attempt.coerceAtMost(10))
-                    if (delay > 0L) Thread.sleep(delay)
+                    if (delay > 0L) {
+                        try {
+                            Thread.sleep(delay)
+                        } catch (interrupted: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            throw interrupted
+                        }
+                    }
                 }
+                return@repeat
             }
+
+            // Checkpoint failure is not an engine failure: never regenerate immediately.
+            // A later resume must reuse the same idempotency key at the provider boundary.
+            try {
+                checkpoint.markCompleted(projectId, task.taskId, task.idempotencyKey, output)
+            } catch (error: Exception) {
+                throw IllegalStateException(
+                    "خروجی موتور تولید شد اما ثبت checkpoint ناموفق بود؛ تلاش بعدی باید همان کلید idempotency را استفاده کند.",
+                    error
+                )
+            }
+            return CompletedTask(task.taskId, output)
         }
         throw IllegalStateException(last?.message ?: "اجرای موتور ناموفق بود.", last)
     }
