@@ -205,8 +205,11 @@ class CreativeOrchestratorTest {
                 return CreativeTaskOutput("recovered-after-cooldown", 90)
             }
         }
+        // Serialize tasks so the second task becomes ready only after the
+        // first failure opens the circuit; otherwise both may start concurrently.
+        val serialBudget = budget.copy(maxParallelTasks = 1)
         val orchestrator = CreativeOrchestrator(
-            budget, listOf(engine), MemoryCheckpoint(),
+            serialBudget, listOf(engine), MemoryCheckpoint(),
             retryBaseDelayMs = 0,
             maxConsecutiveEngineFailures = 1,
             circuitCooldownMs = 1_000L
