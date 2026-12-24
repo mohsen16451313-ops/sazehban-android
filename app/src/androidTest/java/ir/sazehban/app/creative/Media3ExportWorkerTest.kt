@@ -38,14 +38,20 @@ class Media3ExportWorkerTest {
         val requestId = UUID.randomUUID().toString().replace("-", "")
         val projectId = "media3-instrumentation-project"
         val organizationId = ProjectIdentity.LOCAL_ORGANIZATION_ID
+        Media3ExportWorker.persistRequest(
+            context = context,
+            requestId = requestId,
+            projectId = projectId,
+            organizationId = organizationId,
+            imageUris = listOf(Uri.fromFile(source).toString()),
+            secondsPerImage = 2,
+            audioUri = null,
+            loopAudio = false
+        )
         val input = Data.Builder()
             .putString(Media3ExportWorker.KEY_PROJECT_ID, projectId)
             .putString(Media3ExportWorker.KEY_ORGANIZATION_ID, organizationId)
             .putString(Media3ExportWorker.KEY_REQUEST_ID, requestId)
-            .putString(Media3ExportWorker.KEY_IMAGE_URIS, org.json.JSONArray()
-                .put(Uri.fromFile(source).toString()).toString())
-            .putInt(Media3ExportWorker.KEY_SECONDS_PER_IMAGE, 2)
-            .putBoolean(Media3ExportWorker.KEY_LOOP_AUDIO, false)
             .build()
         val request = OneTimeWorkRequestBuilder<Media3ExportWorker>()
             .setInputData(input)

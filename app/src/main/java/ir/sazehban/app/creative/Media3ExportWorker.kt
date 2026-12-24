@@ -20,6 +20,7 @@ import androidx.media3.transformer.Transformer
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
@@ -44,17 +45,31 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
         val projectId = inputData.getString(KEY_PROJECT_ID) ?: return Result.failure()
         val organizationId = inputData.getString(KEY_ORGANIZATION_ID) ?: return Result.failure()
         val requestId = inputData.getString(KEY_REQUEST_ID) ?: return Result.failure()
-        val imagesJson = inputData.getString(KEY_IMAGE_URIS) ?: return Result.failure()
-        val seconds = inputData.getInt(KEY_SECONDS_PER_IMAGE, 5)
-        val audio = inputData.getString(KEY_AUDIO_URI).orEmpty()
-        val loop = inputData.getBoolean(KEY_LOOP_AUDIO, false)
+        if (!requestId.matches(Regex("[a-f0-9]{32}"))) return Result.failure()
+        val requestFile = requestFile(applicationContext, requestId)
+        val request = runCatching {
+            require(requestFile.isFile && requestFile.length() in 2L..(128L * 1024L))
+            JSONObject(requestFile.readText(Charsets.UTF_8)).also {
+                require(it.getString("requestId") == requestId)
+                require(it.getString("projectId") == projectId)
+                require(it.getString("organizationId") == organizationId)
+            }
+        }.getOrElse { return Result.failure(androidx.work.Data.Builder()
+            .putString(KEY_FAILURE_REASON, "پرونده پایدار درخواست رسانه معتبر یا در دسترس نیست.")
+            .build()) }
+        val seconds = request.optInt("secondsPerImage", 5)
+        val audio = request.optString("audioUri", "")
+        val loop = request.optBoolean("loopAudio", false)
         val images = runCatching {
-            val array = JSONArray(imagesJson)
+            val array = request.getJSONArray("imageUris")
             require(array.length() in 1..40)
-            List(array.length()) { index -> array.getString(index).also { require(it.length in 1..2048) } }
-        }.getOrElse { return Result.failure() }
-        if (seconds !in 2..15 || images.size * seconds > 240 ||
-            !requestId.matches(Regex("[a-f0-9]{32}"))) return Result.failure()
+            List(array.length()) { index ->
+                array.getString(index).also { require(it.length in 1..2048) }
+            }
+        }.getOrElse { return Result.failure(androidx.work.Data.Builder()
+            .putString(KEY_FAILURE_REASON, "فهرست تصاویر درخواست رسانه نامعتبر است.")
+            .build()) }
+        if (seconds !in 2..15 || images.size * seconds > 240) return Result.failure()
 
         val engine = Media3ExportEngine(applicationContext, cancellation) { value ->
             setProgressAsync(androidx.work.Data.Builder().putInt(KEY_PROGRESS, value).build())
@@ -116,6 +131,50 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
     }
 
     companion object {
+        private fun requestFile(context: Context, requestId: String): File =
+            File(File(context.filesDir, "media_requests"), "$requestId.json")
+
+        /** Persist the full request atomically in app-private storage; WorkManager carries IDs only. */
+        fun persistRequest(
+            context: Context,
+            requestId: String,
+            projectId: String,
+            organizationId: String,
+            imageUris: List<String>,
+            secondsPerImage: Int,
+            audioUri: String?,
+            loopAudio: Boolean
+        ): File {
+            require(requestId.matches(Regex("[a-f0-9]{32}")))
+            require(projectId.isNotBlank() && projectId.length <= 256)
+            require(organizationId.isNotBlank() && organizationId.length <= 256)
+            require(imageUris.size in 1..40 && imageUris.all { it.isNotBlank() && it.length <= 2048 })
+            require(secondsPerImage in 2..15 && imageUris.size * secondsPerImage <= 240)
+            require(audioUri == null || audioUri.length <= 2048)
+            val payload = JSONObject()
+                .put("schemaVersion", 1)
+                .put("requestId", requestId)
+                .put("projectId", projectId)
+                .put("organizationId", organizationId)
+                .put("imageUris", JSONArray(imageUris))
+                .put("secondsPerImage", secondsPerImage)
+                .put("audioUri", audioUri ?: "")
+                .put("loopAudio", loopAudio)
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+            require(payload.size <= 128 * 1024)
+            val directory = File(context.filesDir, "media_requests").apply { check(mkdirs() || isDirectory) }
+            val target = File(directory, "$requestId.json")
+            val temporary = File(directory, "$requestId.pending")
+            check(!target.exists()) { "شناسه درخواست رسانه تکراری است." }
+            java.io.FileOutputStream(temporary).use { stream ->
+                stream.write(payload)
+                stream.fd.sync()
+            }
+            check(temporary.renameTo(target)) { "ثبت اتمی پرونده درخواست رسانه ناموفق بود." }
+            return target
+        }
+
         const val KEY_PROJECT_ID = "project_id"
         const val KEY_ORGANIZATION_ID = "organization_id"
         const val KEY_REQUEST_ID = "request_id"

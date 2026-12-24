@@ -40,6 +40,8 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -257,23 +259,13 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             status = "برای پایداری پردازش پس‌زمینه، مدت هر خروجی حداکثر ۴ دقیقه است؛ تعداد تصاویر یا زمان نمایش را کاهش دهید."
             return
         }
-        val imagePayload = JSONArray().apply { images.forEach { put(it.toString()) } }.toString()
-        if (imagePayload.toByteArray(Charsets.UTF_8).size > 8_000) {
-            status = "حجم فهرست تصاویر برای صف امن بیش از حد مجاز است؛ تعداد تصاویر را کاهش دهید."
-            return
-        }
         val requestId = UUID.randomUUID().toString().replace("-", "")
-        val data = Data.Builder()
-            .putString(Media3ExportWorker.KEY_PROJECT_ID, projectIdentity.projectId)
-            .putString(Media3ExportWorker.KEY_ORGANIZATION_ID, projectIdentity.organizationId)
-            .putString(Media3ExportWorker.KEY_REQUEST_ID, requestId)
-            .putString(Media3ExportWorker.KEY_IMAGE_URIS, imagePayload)
-            .putInt(Media3ExportWorker.KEY_SECONDS_PER_IMAGE, secondsPerImage)
-            .putBoolean(Media3ExportWorker.KEY_LOOP_AUDIO, loopAudio)
-            .apply { audioUri?.let { putString(Media3ExportWorker.KEY_AUDIO_URI, it.toString()) } }
-            .build()
         val request = OneTimeWorkRequestBuilder<Media3ExportWorker>()
-            .setInputData(data)
+            .setInputData(Data.Builder()
+                .putString(Media3ExportWorker.KEY_PROJECT_ID, projectIdentity.projectId)
+                .putString(Media3ExportWorker.KEY_ORGANIZATION_ID, projectIdentity.organizationId)
+                .putString(Media3ExportWorker.KEY_REQUEST_ID, requestId)
+                .build())
             .addTag("sazehban-media-export")
             .addTag("project-${projectIdentity.projectId}")
             .build()
@@ -281,12 +273,35 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         progress = 0
         outputFile = null
         exportWorkId = request.id
-        status = "درخواست تدوین در صف پایدار سازه‌بان ثبت شد…"
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            "media3-export-${projectIdentity.projectId}-$requestId",
-            ExistingWorkPolicy.KEEP,
-            request
-        )
+        status = "در حال ثبت امن ورودی‌ها در حافظه داخلی برنامه…"
+        scope.launch {
+            val persisted = runCatching {
+                withContext(Dispatchers.IO) {
+                    Media3ExportWorker.persistRequest(
+                        context = context,
+                        requestId = requestId,
+                        projectId = projectIdentity.projectId,
+                        organizationId = projectIdentity.organizationId,
+                        imageUris = images.map(Uri::toString),
+                        secondsPerImage = secondsPerImage,
+                        audioUri = audioUri?.toString(),
+                        loopAudio = loopAudio
+                    )
+                }
+            }
+            if (persisted.isFailure) {
+                exporting = false
+                exportWorkId = null
+                status = "ثبت پایدار درخواست ناموفق بود: ${persisted.exceptionOrNull()?.message ?: "خطای ذخیره‌سازی"}"
+                return@launch
+            }
+            status = "ورودی‌ها در حافظه داخلی ثبت شد؛ درخواست به صف پردازش سپرده می‌شود…"
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "media3-export-${projectIdentity.projectId}-$requestId",
+                ExistingWorkPolicy.KEEP,
+                request
+            )
+        }
     }
 
     fun shareOutput() {
