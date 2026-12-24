@@ -5,7 +5,6 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,10 +40,13 @@ import ir.sazehban.app.data.AiWorkflowRepository
 import ir.sazehban.app.ai.runtime.LiteRtLocalLanguageModelRuntime
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelCatalog
+import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
+import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
+import android.media.MediaPlayer
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import java.util.UUID
 
 class AiAssistantActivity : ComponentActivity() {
@@ -70,26 +72,16 @@ private fun AiAssistantScreen(projectName: String) {
         }
     }
     val historyProjectKey = remember(historyProjectName) { AiChatHistoryScope.projectKey(historyProjectName) }
-    var ttsReady by remember { mutableStateOf(false) }
-    var speechStatus by remember { mutableStateOf("آماده‌سازی موتور گفتار دستگاه…") }
-    val textToSpeech = remember(context) {
-        TextToSpeech(context) { result ->
-            ttsReady = result == TextToSpeech.SUCCESS
-            speechStatus = if (result == TextToSpeech.SUCCESS) {
-                "موتور گفتار دستگاه آماده است؛ پشتیبانی فارسی به صدای نصب‌شده بستگی دارد."
-            } else {
-                "موتور گفتار دستگاه در دسترس نیست."
-            }
-        }
-    }
+    val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
+    val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
+    var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel() != null) }
+    var speechStatus by remember { mutableStateOf(speechInstaller.statusText()) }
+    var speechPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(localLanguageModel) {
         onDispose { localLanguageModel.close() }
     }
-    DisposableEffect(textToSpeech) {
-        onDispose {
-            textToSpeech.stop()
-            textToSpeech.shutdown()
-        }
+    DisposableEffect(Unit) {
+        onDispose { speechPlayer?.release(); speechPlayer = null }
     }
     var prompt by remember { mutableStateOf("") }
     var pendingClarificationRequest by remember { mutableStateOf("") }
@@ -191,6 +183,21 @@ private fun AiAssistantScreen(projectName: String) {
             }
         }
     }
+    val speechModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri != null) scope.launch {
+            speechStatus = "در حال واردکردن مدل گفتار به حافظه خصوصی سازه‌بان…"
+            runCatching { speechInstaller.importModelFolder(treeUri) }
+                .onSuccess {
+                    speechModelReady = true
+                    speechStatus = speechInstaller.statusText()
+                }
+                .onFailure {
+                    speechModelReady = false
+                    speechStatus = it.message ?: "ورود مدل گفتار ناموفق بود."
+                }
+        }
+    }
+
     val speechInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
@@ -769,17 +776,34 @@ private fun AiAssistantScreen(projectName: String) {
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = ttsReady, onClick = {
-                            val languageResult = textToSpeech.setLanguage(Locale("fa", "IR"))
-                            if (languageResult >= TextToSpeech.LANG_AVAILABLE) {
-                                textToSpeech.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "sazehban-answer")
-                                speechStatus = "در حال خواندن پاسخ با موتور گفتار نصب‌شده روی گوشی."
-                            } else {
-                                speechStatus = "صدای فارسی روی این دستگاه نصب یا پشتیبانی نمی‌شود؛ موتور گفتار فارسی را در تنظیمات Android نصب کنید."
+                        OutlinedButton(onClick = { speechModelPicker.launch(null) }) {
+                            Text(if (speechModelReady) "تغییر مدل صدای فارسی" else "واردکردن مدل صدای فارسی")
+                        }
+                        Button(enabled = speechModelReady && answer.isNotBlank(), onClick = {
+                            val installed = speechInstaller.installedModel()
+                            if (installed == null) {
+                                speechModelReady = false
+                                speechStatus = speechInstaller.statusText()
+                            } else scope.launch {
+                                speechStatus = "در حال تولید گفتار با مدل عصبی محلی…"
+                                val target = File(context.cacheDir, "assistant_speech_${System.currentTimeMillis()}.wav")
+                                runCatching { speechRuntime.synthesizeToWav(installed, answer, target) }
+                                    .onSuccess { file ->
+                                        runCatching { speechPlayer?.release() }
+                                        val player = MediaPlayer()
+                                        speechPlayer = player
+                                        player.setDataSource(file.absolutePath)
+                                        player.setOnPreparedListener { it.start(); speechStatus = "در حال پخش صدای محلی سازه‌بان." }
+                                        player.setOnCompletionListener { it.release(); if (speechPlayer === it) speechPlayer = null; speechStatus = "پخش پاسخ پایان یافت." }
+                                        player.setOnErrorListener { p, _, _ -> p.release(); if (speechPlayer === p) speechPlayer = null; speechStatus = "پخش فایل صوتی ناموفق بود."; true }
+                                        player.prepareAsync()
+                                    }
+                                    .onFailure { speechStatus = "تولید گفتار ناموفق بود: ${it.message ?: "خطای موتور صوتی"}" }
                             }
-                        }) { Text("خواندن پاسخ با صدا") }
-                        OutlinedButton(enabled = ttsReady, onClick = {
-                            textToSpeech.stop()
+                        }) { Text("خواندن پاسخ با صدای داخلی") }
+                        OutlinedButton(enabled = speechPlayer != null, onClick = {
+                            speechPlayer?.runCatching { stop(); release() }
+                            speechPlayer = null
                             speechStatus = "پخش گفتار متوقف شد."
                         }) { Text("توقف صدا") }
                     }
@@ -787,7 +811,7 @@ private fun AiAssistantScreen(projectName: String) {
                 }
         }
         Text(status, color = if(status.contains("ناموفق") || status.contains("نیست") || status.contains("لازم") || status.contains("معتبر")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
-        Text("محدودیت رسانه: موتور استدلال داخلی فعلاً متن، تحلیل و طرح سناریو را پشتیبانی می‌کند؛ تولید مولد تصویر و انیمیشن ویدئویی هنوز به موتور داخلی جداگانه نیاز دارد. خواندن صوتی فعلاً از سرویس گفتار نصب‌شده روی Android استفاده می‌کند.", style = MaterialTheme.typography.bodySmall)
+        Text("گویندگی پاسخ‌ها با مدل عصبی فارسی درون سازه‌بان اجرا می‌شود؛ هیچ درخواست صوتی به سرویس ابری یا موتور گفتار Android ارسال نمی‌شود. مدل گفتار باید یک‌بار از پوشه محلی وارد شود.", style = MaterialTheme.typography.bodySmall)
     }
     Surface(
         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding(),
