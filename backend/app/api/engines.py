@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from app.media.local_diffusion import local_video_models_ready
 from app.media.audio import piper_model_configured
+from app.media.storyboard import local_storyboard_model_ready
 
 from fastapi import APIRouter, Depends, Request
 
@@ -53,6 +54,12 @@ def engine_status(settings: Settings) -> dict:
                     "api_key_required": False,
                 },
                 "ambient_music": {"engine": "sazehban_procedural_original", "status": "ready"},
+            },
+            "storyboard": {
+                "engine": "local_transformers_instruct",
+                "status": "configured" if local_storyboard_model_ready() else "deterministic_fallback",
+                "api_key_required": False,
+                "network_inference": False,
             },
             "media_video": {
                 "engine": "sazehban_local_diffusion",
