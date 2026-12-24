@@ -649,7 +649,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
 
         val MIGRATION_17_18 = object : androidx.room.migration.Migration(17, 18) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS creative_task_checkpoints (organizationId TEXT NOT NULL, projectId TEXT NOT NULL, taskId TEXT NOT NULL, idempotencyKey TEXT NOT NULL, engineId TEXT NOT NULL, status TEXT NOT NULL, outputReference TEXT, qualityScore INTEGER, metadataJson TEXT NOT NULL, failureReason TEXT, retryable INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(organizationId, projectId, taskId, idempotencyKey))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS creative_task_checkpoints (organizationId TEXT NOT NULL, projectId TEXT NOT NULL, taskId TEXT NOT NULL, idempotencyKey TEXT NOT NULL, status TEXT NOT NULL, outputReference TEXT, qualityScore INTEGER, metadataJson TEXT NOT NULL, failureReason TEXT, retryable INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(organizationId, projectId, taskId, idempotencyKey))")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_creative_task_checkpoints_organizationId_projectId_taskId_status ON creative_task_checkpoints(organizationId, projectId, taskId, status)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_creative_task_checkpoints_updatedAt ON creative_task_checkpoints(updatedAt)")
             }
