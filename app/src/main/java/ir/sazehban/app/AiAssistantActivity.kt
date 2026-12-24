@@ -259,6 +259,10 @@ private fun AiAssistantScreen(projectName: String) {
                 busy = true
                 prompt = ""
                 answer = ""
+                engineDetailsText = ""
+                showEngineDetails = false
+                workforceExecutionText = ""
+                showSpecialistReports = false
                 feedbackCorrection = ""
                 feedbackStatus = ""
                 feedbackSaved = false
@@ -850,7 +854,7 @@ private fun AiAssistantScreen(projectName: String) {
                 }
         }
         Text(status, color = if(status.contains("ناموفق") || status.contains("نیست") || status.contains("لازم") || status.contains("معتبر")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
-        Text("گویندگی پاسخ‌ها با مدل عصبی فارسی درون سازه‌بان اجرا می‌شود؛ هیچ درخواست صوتی به سرویس ابری یا موتور گفتار Android ارسال نمی‌شود. مدل گفتار باید یک‌بار از پوشه محلی وارد شود.", style = MaterialTheme.typography.bodySmall)
+        if (showAdvancedTools) Text("گویندگی پاسخ‌ها با مدل عصبی فارسی روی گوشی اجرا می‌شود؛ برای استفاده باید مدل گفتار را یک‌بار از پوشه محلی وارد کنید.", style = MaterialTheme.typography.bodySmall)
     }
     Surface(
         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding(),
