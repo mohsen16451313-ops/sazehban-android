@@ -16,6 +16,8 @@ organizational AI product is production-complete.
   environment variables and are never sent to the Android client.
 - Engine usage metadata and append-only audit events.
 - Safe engine-status endpoint and permission-gated paginated audit history.
+- Double-entry accounting API: chart of accounts, balanced draft journals,
+  independent approval/posting, trial balance and profit-and-loss reporting.
 - Organization role creation, permission-subset enforcement, member listing,
   role replacement, member deactivation and one-time invitations.
 - Invitation tokens are random, stored only as SHA-256 digests, expire after
@@ -33,6 +35,11 @@ organizational AI product is production-complete.
 - `GET /api/v1/jobs/{job_id}`
 - `GET /api/v1/engines` (safe provider status; no secret values)
 - `GET /api/v1/audit?limit=50&before_id=...` (permission-gated audit history)
+- `GET /api/v1/accounting/accounts`, `POST /api/v1/accounting/accounts`
+- `POST /api/v1/accounting/journal-entries`, `GET /api/v1/accounting/journal-entries`
+- `POST /api/v1/accounting/journal-entries/{id}/post` (requires independent `accounting.approve`)
+- `GET /api/v1/accounting/reports/trial-balance?currency_code=EUR`
+- `GET /api/v1/accounting/reports/profit-and-loss?date_from=YYYY-MM-DD&date_to=YYYY-MM-DD&currency_code=EUR`
 - `GET/POST /api/v1/organization/roles`
 - `GET /api/v1/organization/members`
 - `POST /api/v1/organization/invitations` (returns a one-time bearer token)

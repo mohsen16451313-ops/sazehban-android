@@ -1,4 +1,4 @@
--- Organization membership administration and one-time invitations.
+-- Membership administration and one-time invitations.
 CREATE TABLE organization_invitations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organization_id UUID NOT NULL REFERENCES organizations(id),
@@ -23,6 +23,14 @@ CREATE POLICY tenant_isolation ON organization_invitations
 USING (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid)
 WITH CHECK (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid);
 
-UPDATE sazehban_schema_version
-SET version = 5, applied_at = now()
-WHERE singleton = TRUE;
+INSERT INTO permissions(permission_key,description)
+VALUES ('accounting.approve','Independently approve and post journal entries')
+ON CONFLICT (permission_key) DO NOTHING;
+
+INSERT INTO organization_role_permissions(organization_id,role_id,permission_key)
+SELECT organization_id,id,'accounting.approve'
+FROM organization_roles WHERE role_key='owner'
+ON CONFLICT DO NOTHING;
+
+UPDATE sazehban_schema_version SET version=5,applied_at=now()
+WHERE singleton=TRUE;

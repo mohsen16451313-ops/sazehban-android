@@ -55,8 +55,8 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
             "SELECT version FROM sazehban_schema_version WHERE singleton=TRUE"
         ).fetchone()[0] == 5
         assert connection.execute(
-            "SELECT COUNT(*) FROM permissions WHERE permission_key IN ('chat.use','accounting.write','sales.write','upgrades.approve')"
-        ).fetchone()[0] == 4
+            "SELECT COUNT(*) FROM permissions WHERE permission_key IN ('chat.use','accounting.write','sales.write','upgrades.approve','accounting.approve')"
+        ).fetchone()[0] == 5
 
         trigger_count = connection.execute(
             """
@@ -83,6 +83,34 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
             "INSERT INTO users(id,email,display_name) VALUES (%s,%s,'Creator'),(%s,%s,'Approver')",
             (creator, "creator-" + creator[:8] + "@test.invalid",
              approver, "approver-" + approver[:8] + "@test.invalid"),
+        )
+        role_a, role_b = str(uuid4()), str(uuid4())
+        connection.execute(
+            """
+            INSERT INTO organization_roles(id,organization_id,role_key,display_name)
+            VALUES (%s,%s,'auditor','Auditor'),(%s,%s,'operator','Operator')
+            """, (role_a,org_a,role_b,org_b)
+        )
+        connection.execute(
+            """
+            INSERT INTO organization_memberships(organization_id,user_id,role_key)
+            VALUES (%s,%s,'member'),(%s,%s,'member')
+            """, (org_a,creator,org_b,approver)
+        )
+        connection.execute(
+            """
+            INSERT INTO membership_roles(organization_id,user_id,role_id)
+            VALUES (%s,%s,%s),(%s,%s,%s)
+            """, (org_a,creator,role_a,org_b,approver,role_b)
+        )
+        connection.execute(
+            """
+            INSERT INTO organization_invitations(
+                organization_id,email,role_id,token_hash,created_by,expires_at
+            ) VALUES
+                (%s,'invite-a@test.invalid',%s,%s,%s,now()+interval '1 day'),
+                (%s,'invite-b@test.invalid',%s,%s,%s,now()+interval '1 day')
+            """, (org_a,role_a,"a"*64,creator,org_b,role_b,"b"*64,approver)
         )
         conversation_id, message_job_id = str(uuid4()), str(uuid4())
         connection.execute(
@@ -123,6 +151,18 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
         connection.execute("SELECT set_config('app.organization_id', %s, false)", (org_a,))
         visible = connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
         assert visible == 2
+        assert connection.execute("SELECT COUNT(*) FROM organization_roles").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM membership_roles").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM organization_invitations").fetchone()[0] == 1
+
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(
+                """
+                INSERT INTO organization_invitations(
+                    organization_id,email,role_id,token_hash,created_by,expires_at
+                ) VALUES (%s,'cross-tenant@test.invalid',%s,%s,%s,now()+interval '1 day')
+                """, (org_b,role_b,"c"*64,creator)
+            )
 
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             connection.execute(
