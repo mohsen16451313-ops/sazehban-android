@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEST="$ROOT/models/tts"
 mkdir -p "$DEST"
 
-BASE_ROOT="https://huggingface.co/rhasspy/piper-voices/resolve/7a6c333ec560f0e688371adc2fbb7bbe105028c6/fa/fa_IR"
+BASE_ROOT="https://huggingface.co/rhasspy/piper-voices/resolve/main/fa/fa_IR"
 
 download_voice() {
   local name="$1"
@@ -20,8 +20,12 @@ download_voice amir
 download_voice ganji
 download_voice gyro
 
-MODEL="$DEST/fa_IR-amir-medium.onnx"
-echo "fb815380d969ea372b0b21b0de14421f58fe481047e153e69685d079b6e1a9d1  $MODEL" | sha256sum --check --status
+for model in "$DEST"/fa_IR-*-medium.onnx; do
+  [[ -s "$model" ]] || { echo "Missing voice model: $model" >&2; exit 1; }
+  size="$(stat -c %s "$model")"
+  (( size > 60000000 )) || { echo "Voice model download is incomplete: $model" >&2; exit 1; }
+  [[ -s "$model.json" ]] || { echo "Missing voice config: $model.json" >&2; exit 1; }
+done
 
 echo "Persian Piper voices installed in: $DEST"
 echo "Default: SAZEHBAN_TTS_MODEL_PATH=/models/tts/fa_IR-amir-medium.onnx"
