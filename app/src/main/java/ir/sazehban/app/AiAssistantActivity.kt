@@ -293,7 +293,7 @@ private fun AiAssistantScreen(projectName: String) {
                         context, normalizedText, 12,
                         Regex("(?:متن گویندگی|نریشن|گویندگی)[:：]\\s*(.+)$", RegexOption.DOT_MATCHES_ALL)
                             .find(normalizedText)?.groupValues?.get(1)?.trim(),
-                        Regex("(با گویندگی|با نریشن|گوینده)", RegexOption.IGNORE_CASE)
+                        Regex("(گویندگی|نریشن|گوینده|با صدا)", RegexOption.IGNORE_CASE)
                             .containsMatchIn(normalizedText)
                     ) { percent ->
                         status = "در حال تولید ویدئو روی سرور مستقل: $percent٪"
