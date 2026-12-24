@@ -30,6 +30,21 @@ organizational AI product is production-complete.
 - `GET /api/v1/engines` (safe provider status; no secret values)
 - `GET /api/v1/audit?limit=50&before_id=...` (permission-gated audit history)
 
+## Run with Docker Compose
+1. Copy `.env.example` to `.env`. Generate the two database passwords
+   independently with `openssl rand -hex 32` (hex avoids URL-encoding issues),
+   and replace every placeholder. Never commit `.env`.
+2. Run `docker compose up --build -d` from this directory. The role bootstrap,
+   ordered SQL migrations, API and worker start in dependency order.
+3. Put a TLS reverse proxy in front of the API. Compose binds API and PostgreSQL
+   ports to loopback; do not expose plain HTTP publicly.
+4. Call `POST /api/v1/auth/bootstrap` once with `X-Bootstrap-Token`, then
+   remove `SAZEHBAN_BOOTSTRAP_TOKEN` from the environment and restart API/worker.
+
+PostgreSQL data is stored in the named volume. Use an encrypted, tested backup
+procedure. Compose is a single-host MVP deployment, not a high-availability
+or multi-region topology.
+
 ## Run locally
 1. Create PostgreSQL 16 database and apply SQL files in lexical order:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0001_platform_ai.sql`

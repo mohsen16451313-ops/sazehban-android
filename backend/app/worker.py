@@ -5,6 +5,8 @@ import logging
 import socket
 from uuid import UUID, uuid4
 
+from psycopg.types.json import Jsonb
+
 from app.ai.providers import configured_engines
 from app.ai.router import EngineRequest, EngineRouter, TaskType
 from app.core.config import get_settings
@@ -116,9 +118,9 @@ async def process_job(database: Database, job: dict, settings):
                 ) VALUES (%s,%s,'assistant',%s,%s)
                 """,
                 (org_id, UUID(payload["conversation_id"]), result.output,
-                 {"provider_key": result.provider_key, "job_id": str(job_id),
-                  "input_tokens": result.input_tokens, "output_tokens": result.output_tokens,
-                  "cost_minor": result.actual_cost_minor, "currency": "USD"}),
+                 Jsonb({"provider_key": result.provider_key, "job_id": str(job_id),
+                        "input_tokens": result.input_tokens, "output_tokens": result.output_tokens,
+                        "cost_minor": result.actual_cost_minor, "currency": "USD"})),
             )
             await connection.execute(
                 """

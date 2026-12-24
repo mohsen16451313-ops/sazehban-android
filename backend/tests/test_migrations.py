@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 
 @pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="PostgreSQL test service is not configured")
@@ -83,6 +84,28 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
             (creator, "creator-" + creator[:8] + "@test.invalid",
              approver, "approver-" + approver[:8] + "@test.invalid"),
         )
+        conversation_id, message_job_id = str(uuid4()), str(uuid4())
+        connection.execute(
+            """
+            INSERT INTO conversations(id,organization_id,owner_user_id,title)
+            VALUES (%s,%s,%s,'Worker JSON metadata test')
+            """,
+            (conversation_id, org_a, creator),
+        )
+        connection.execute(
+            """
+            INSERT INTO conversation_messages(
+                organization_id,conversation_id,role_key,content,metadata
+            ) VALUES (%s,%s,'assistant','Stored response',%s)
+            """,
+            (org_a, conversation_id, Jsonb({"job_id": message_job_id, "provider_key": "test"})),
+        )
+        stored_metadata = connection.execute(
+            "SELECT metadata FROM conversation_messages WHERE conversation_id=%s",
+            (conversation_id,),
+        ).fetchone()[0]
+        assert stored_metadata["job_id"] == message_job_id
+
         for org_id, first, second in (
             (org_a, account_a, account_b), (org_b, account_c, account_d)
         ):
