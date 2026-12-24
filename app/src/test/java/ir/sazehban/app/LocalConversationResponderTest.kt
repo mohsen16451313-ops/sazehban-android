@@ -37,6 +37,15 @@ class LocalConversationResponderTest {
         assertTrue(reply.contains("اطلاعات خصوصی"))
     }
 
+    @Test fun recognizesColloquialPersianGettingToKnowRequests() {
+        val withWant = LocalConversationResponder.reply("می‌خوام من رو بشناسی ابتدا")
+        val imperative = LocalConversationResponder.reply("من رو ابتدا بشناس")
+        assertNotNull(withWant)
+        assertNotNull(imperative)
+        assertTrue(withWant!!.contains("در سازه بان بیشتر چه نقشی داری"))
+        assertTrue(imperative!!.contains("اطلاعات خصوصی"))
+    }
+
     @Test fun onboardingContinuesAcrossThreeUserTurns() {
         val start = LocalConversationResponder.reply("من رو ابتدا بشناس")
         val role = LocalConversationResponder.reply(
