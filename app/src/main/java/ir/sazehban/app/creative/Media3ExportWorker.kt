@@ -159,7 +159,12 @@ private class Media3ExportEngine(
 
         val outputDir = File(context.filesDir, "media_exports").apply { mkdirs() }
         val target = File(outputDir, outputName)
-        if (target.exists()) target.delete()
+        // Never destroy a previously completed artifact when WorkManager retries.
+        check(!target.exists()) { "خروجی معتبر با همین شناسه درخواست از قبل وجود دارد؛ فایل قبلی حفظ شد." }
+        val working = File(outputDir, "$outputName.pending")
+        // A pending file is never exposed as a completed result and can be safely
+        // discarded when a previous process died before the atomic publish step.
+        if (working.exists()) check(working.delete()) { "پاک‌سازی فایل موقت قبلی ممکن نشد." }
         val videoItems = images.map { raw ->
             val item = MediaItem.Builder().setUri(Uri.parse(raw))
                 .setImageDurationMs(seconds * 1000L).build()
@@ -192,7 +197,7 @@ private class Media3ExportEngine(
         }
         try {
             onMainThread(mainHandler) {
-                transformer.start(Composition.Builder(sequences).build(), target.absolutePath)
+                transformer.start(Composition.Builder(sequences).build(), working.absolutePath)
             }
             val progressHolder = ProgressHolder()
             var lastProgress = 0
@@ -208,12 +213,12 @@ private class Media3ExportEngine(
                 }
             }
             failure.get()?.let { throw IllegalStateException("Media3 export: ${it.message}", it) }
-            check(target.exists() && target.length() > 4096L) { "فایل MP4 خروجی معتبر نیست." }
+            check(working.exists() && working.length() > 4096L) { "فایل MP4 موقت خروجی معتبر نیست." }
             val extractor = MediaExtractor()
             val videoFormat: MediaFormat
             var hasAudioTrack = false
             try {
-                extractor.setDataSource(target.absolutePath)
+                extractor.setDataSource(working.absolutePath)
                 var detectedVideo: MediaFormat? = null
                 for (index in 0 until extractor.trackCount) {
                     val format = extractor.getTrackFormat(index)
@@ -243,7 +248,7 @@ private class Media3ExportEngine(
             val height = videoFormat.getInteger(MediaFormat.KEY_HEIGHT)
             val durationMs = videoFormat.getLong(MediaFormat.KEY_DURATION) / 1_000L
             val digest = MessageDigest.getInstance("SHA-256")
-            target.inputStream().use { stream ->
+            working.inputStream().use { stream ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
                     if (cancellation.get() || Thread.currentThread().isInterrupted) {
@@ -255,6 +260,9 @@ private class Media3ExportEngine(
                 }
             }
             val checksum = digest.digest().joinToString("") { "%02x".format(it) }
+            // Publish only after media QC and checksum complete.
+            // Both files share app-private storage, so renameTo publishes atomically.
+            check(working.renameTo(target)) { "انتشار اتمی فایل MP4 نهایی ناموفق بود." }
             onProgress(100)
             return CreativeTaskOutput(
                 outputReference = Uri.fromFile(target).toString(),
@@ -272,7 +280,7 @@ private class Media3ExportEngine(
                 )
             )
         } catch (error: Exception) {
-            target.delete()
+            working.delete()
             throw error
         }
     }
