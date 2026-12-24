@@ -534,7 +534,10 @@ private fun AiAssistantScreen(projectName: String) {
                                             lastAnsweredProject = historyProjectName
                                             feedbackSaved = false
                                             feedbackStatus = ""
+                                            engineDetailsText = ""
+                                            showEngineDetails = false
                                             workforceExecutionText = ""
+                                            showSpecialistReports = false
                                             showHistory = false
                                             status = "گفتگوی ذخیره‌شده بارگذاری شد."
                                         } catch (error: Exception) {
@@ -916,7 +919,10 @@ private fun AiAssistantScreen(projectName: String) {
                         feedbackCorrection = ""
                         feedbackStatus = ""
                         feedbackSaved = false
+                        engineDetailsText = ""
+                        showEngineDetails = false
                         workforceExecutionText = ""
+                        showSpecialistReports = false
                         pendingClarificationQuestion = null
                         pendingClarificationRequest = ""
                         currentSessionId = null
