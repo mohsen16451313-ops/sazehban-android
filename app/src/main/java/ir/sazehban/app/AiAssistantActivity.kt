@@ -686,8 +686,13 @@ private fun AiAssistantScreen(projectName: String) {
                                 value = feedbackCorrection,
                                 onValueChange = { feedbackCorrection = it.take(2000) },
                                 modifier = Modifier.fillMaxWidth(),
-                                label = { Text("اصلاح یا توضیح شما (اختیاری)") },
+                                label = { Text("اصلاح دقیق شما برای یادگیری سازه‌بان") },
                                 minLines = 2
+                            )
+                            Text(
+                                "برای اینکه این خطا به یک درس قابل بازیابی تبدیل شود، اصلاح درست را بنویسید؛ رأی بدون توضیح به‌عنوان درس ذخیره نمی‌شود.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(enabled = !feedbackSaved, onClick = {
@@ -714,7 +719,7 @@ private fun AiAssistantScreen(projectName: String) {
                                         }
                                     }
                                 }, modifier = Modifier.weight(1f)) { Text("مفید بود") }
-                                OutlinedButton(enabled = !feedbackSaved, onClick = {
+                                OutlinedButton(enabled = !feedbackSaved && feedbackCorrection.isNotBlank(), onClick = {
                                     scope.launch {
                                         try {
                                             val digest = java.security.MessageDigest.getInstance("SHA-256")
