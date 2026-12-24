@@ -157,6 +157,15 @@ interface LocalProjectDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(project: LocalProjectEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(project: LocalProjectEntity): Long
+
+    @Query("SELECT * FROM local_projects WHERE organizationId = :organizationId AND name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun findByNameForOrganization(organizationId: String, name: String): LocalProjectEntity?
+
+    @Query("UPDATE local_projects SET archived = 0, updatedAt = :updatedAt WHERE organizationId = :organizationId AND name = :name COLLATE NOCASE")
+    suspend fun restoreByNameForOrganization(organizationId: String, name: String, updatedAt: Long): Int
+
     @Query("SELECT * FROM local_projects WHERE id = :projectId AND organizationId = :organizationId LIMIT 1")
     suspend fun findByIdForOrganization(projectId: String, organizationId: String): LocalProjectEntity?
 
