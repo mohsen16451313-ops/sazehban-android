@@ -1,6 +1,7 @@
 package ir.sazehban.app
 
 import android.os.Bundle
+import android.net.Uri
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.app.Activity
@@ -96,6 +97,7 @@ private fun AiAssistantScreen(projectName: String) {
         onDispose { runCatching { player?.release() } }
     }
     var prompt by remember { mutableStateOf("") }
+    var generatedVideoUri by remember { mutableStateOf<Uri?>(null) }
     var pendingClarificationRequest by remember { mutableStateOf("") }
     var pendingClarificationQuestion by remember { mutableStateOf<AssistantClarificationPlanner.Question?>(null) }
     val parsedVoiceCommand = remember(prompt) { PersianVoiceCommandParser.parse(prompt) }
@@ -255,6 +257,37 @@ private fun AiAssistantScreen(projectName: String) {
         } else incomingText
         pendingClarificationQuestion = null
         pendingClarificationRequest = ""
+
+        // Video requests are routed to the local-diffusion endpoint only when
+        // the authenticated self-hosted backend is explicitly enabled.
+        val asksForVideo = Regex("(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ).{0,24}(بساز|تولید کن|درست کن)|(بساز|تولید کن|درست کن).{0,24}(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ)")
+            .containsMatchIn(normalizedText)
+        if (asksForVideo && BackendSecureStore.isRemoteEnabled(context)) {
+            busy = true
+            prompt = ""
+            answer = ""
+            generatedVideoUri = null
+            status = "درخواست تولید ویدئو به موتور مستقل سرور ارسال شد؛ این فرایند ممکن است چند دقیقه طول بکشد."
+            scope.launch {
+                try {
+                    val sessionId = ensureChatSession(normalizedText)
+                    persistChatMessage(sessionId, "USER", normalizedText)
+                    val videoUri = BackendApiClient.generateVideo(context, normalizedText, 12)
+                    generatedVideoUri = videoUri
+                    val message = "ویدئو با موفقیت تولید و در پوشه فیلم‌ها / Sazehban ذخیره شد."
+                    persistChatMessage(sessionId, "ASSISTANT", message)
+                    status = "فایل MP4 ذخیره شد؛ برای پخش، دکمه «پخش ویدئو» را بزنید."
+                } catch (error: Exception) {
+                    val message = error.message ?: "تولید ویدئو ناموفق بود."
+                    answer = message
+                    status = message
+                    currentSessionId?.let { persistChatMessage(it, "ASSISTANT", message) }
+                } finally {
+                    busy = false
+                }
+            }
+            return
+        }
 
         // Remote mode is opt-in. The Android app sends only the current request
         // and optional project context explicitly enabled by the user.
@@ -654,6 +687,19 @@ private fun AiAssistantScreen(projectName: String) {
                         "در حال انجام درخواست شما…",
                         isUser = false
                     )
+                }
+                generatedVideoUri?.let { videoUri ->
+                    Button(
+                        onClick = {
+                            val playIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(videoUri, "video/mp4")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            runCatching { context.startActivity(playIntent) }
+                                .onFailure { status = "برنامه‌ای برای پخش MP4 پیدا نشد؛ فایل در پوشه فیلم‌ها / Sazehban ذخیره است." }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("▶ پخش ویدئو") }
                 }
             }
         }
