@@ -2,6 +2,8 @@ package ir.sazehban.app.creative
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -19,6 +21,7 @@ import org.json.JSONArray
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -168,9 +171,11 @@ private class Media3ExportEngine(
                 .addItem(audioItem).setIsLooping(loopAudio).build()
         }
 
+        val mainHandler = Handler(Looper.getMainLooper())
         val latch = CountDownLatch(1)
         val failure = AtomicReference<ExportException?>(null)
-        val transformer = Transformer.Builder(context)
+        val transformer = onMainThread(mainHandler) {
+            Transformer.Builder(context)
             .setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .addListener(object : Transformer.Listener {
@@ -182,16 +187,20 @@ private class Media3ExportEngine(
                     latch.countDown()
                 }
             }).build()
+        }
         try {
-            transformer.start(Composition.Builder(sequences).build(), target.absolutePath)
+            onMainThread(mainHandler) {
+                transformer.start(Composition.Builder(sequences).build(), target.absolutePath)
+            }
             val progressHolder = ProgressHolder()
             var lastProgress = 0
             while (!latch.await(500, TimeUnit.MILLISECONDS)) {
                 if (cancellation.get() || Thread.currentThread().isInterrupted) {
-                    transformer.cancel()
+                    onMainThread(mainHandler) { transformer.cancel() }
                     throw InterruptedException("تدوین لغو شد.")
                 }
-                if (transformer.getProgress(progressHolder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                val progressState = onMainThread(mainHandler) { transformer.getProgress(progressHolder) }
+                if (progressState == Transformer.PROGRESS_STATE_AVAILABLE) {
                     lastProgress = progressHolder.progress.coerceIn(lastProgress, 99)
                     onProgress(lastProgress)
                 }
@@ -221,6 +230,13 @@ private class Media3ExportEngine(
             target.delete()
             throw error
         }
+    }
+
+    private fun <T> onMainThread(handler: Handler, action: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return action()
+        val task = FutureTask<T> { action() }
+        check(handler.post(task)) { "امکان ارسال عملیات Media3 به نخ اصلی وجود ندارد." }
+        return task.get(15, TimeUnit.SECONDS)
     }
 
     companion object { const val ENGINE_ID = "media3.local.export" }
