@@ -79,6 +79,9 @@ private fun UnifiedAiStudioScreen(
         }
     }
     var selectedPanel by remember { mutableStateOf<String?>(null) }
+    var showThemeGallery by remember { mutableStateOf(false) }
+    val appearancePrefs = remember(context) { context.getSharedPreferences("sazehban_appearance", android.content.Context.MODE_PRIVATE) }
+    var selectedThemeId by remember { mutableStateOf(appearancePrefs.getString("theme_id", "royal_purple") ?: "royal_purple") }
     Column(
         Modifier.fillMaxSize().background(colors.background).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -92,8 +95,11 @@ private fun UnifiedAiStudioScreen(
                     color = colors.onSurfaceVariant
                 )
             }
-            Surface(color = colors.primaryContainer, shape = RoundedCornerShape(16.dp)) {
-                Text("AI", modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold)
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(16.dp)) {
+                    Text("AI", modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp), color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { showThemeGallery = true }) { Text("🎨 انتخاب تم") }
             }
         }
 
@@ -233,6 +239,56 @@ private fun UnifiedAiStudioScreen(
                 )
             }
         }
+    }
+    if (showThemeGallery) {
+        AlertDialog(
+            onDismissRequest = { showThemeGallery = false },
+            title = { Text("گالری ظاهر سازه‌بان") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("هر طرح را انتخاب کنید؛ رنگ صفحه‌های سازه‌بان با همین انتخاب هماهنگ می‌شود.")
+                    SazehbanThemeOptions.forEach { option ->
+                        val chosen = selectedThemeId == option.id
+                        Card(
+                            onClick = {
+                                appearancePrefs.edit().putString("theme_id", option.id).apply()
+                                selectedThemeId = option.id
+                            },
+                            colors = CardDefaults.cardColors(containerColor = option.background),
+                            border = androidx.compose.foundation.BorderStroke(
+                                if (chosen) 2.dp else 1.dp,
+                                if (chosen) option.primary else option.secondary.copy(alpha = 0.25f)
+                            ),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOf(option.primary, option.primaryContainer, option.secondary, option.tertiary).forEach { swatch ->
+                                        Surface(color = swatch, shape = RoundedCornerShape(8.dp), modifier = Modifier.size(19.dp)) {}
+                                    }
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(option.title, color = option.ink, fontWeight = FontWeight.Bold)
+                                    Text(option.subtitle, color = option.ink.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text(if (chosen) "✓ انتخاب‌شده" else "انتخاب", color = option.primary, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showThemeGallery = false }) { Text("تمام") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    appearancePrefs.edit().putString("theme_id", "royal_purple").apply()
+                    selectedThemeId = "royal_purple"
+                }) { Text("بازگشت به بنفش") }
+            }
+        )
     }
     if (selectedPanel != null) {
         val title = when (selectedPanel) {
