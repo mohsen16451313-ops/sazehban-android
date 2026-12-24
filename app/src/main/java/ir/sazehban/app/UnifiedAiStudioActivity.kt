@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -245,8 +247,8 @@ private fun UnifiedAiStudioScreen(
             onDismissRequest = { showThemeGallery = false },
             title = { Text("گالری ظاهر سازه‌بان") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("هر طرح را انتخاب کنید؛ رنگ صفحه‌های سازه‌بان با همین انتخاب هماهنگ می‌شود.")
+                Column(modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("پیش‌نمایش کوچک هر طرح را ببینید و سپس انتخاب کنید؛ انتخاب شما در همه صفحه‌های برنامه ذخیره می‌شود.")
                     SazehbanThemeOptions.forEach { option ->
                         val chosen = selectedThemeId == option.id
                         Card(
@@ -266,9 +268,17 @@ private fun UnifiedAiStudioScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    listOf(option.primary, option.primaryContainer, option.secondary, option.tertiary).forEach { swatch ->
-                                        Surface(color = swatch, shape = RoundedCornerShape(8.dp), modifier = Modifier.size(19.dp)) {}
+                                Column(
+                                    Modifier.size(width = 66.dp, height = 54.dp)
+                                        .background(option.background, RoundedCornerShape(9.dp))
+                                        .padding(5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(Modifier.fillMaxWidth().height(10.dp).background(option.primary, RoundedCornerShape(4.dp)))
+                                    Box(Modifier.fillMaxWidth(0.72f).height(8.dp).background(option.primaryContainer, RoundedCornerShape(4.dp)))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Box(Modifier.weight(1f).height(13.dp).background(option.secondary, RoundedCornerShape(4.dp)))
+                                        Box(Modifier.weight(1f).height(13.dp).background(option.tertiary, RoundedCornerShape(4.dp)))
                                     }
                                 }
                                 Column(Modifier.weight(1f)) {
