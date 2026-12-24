@@ -14,7 +14,8 @@ object AiExperienceMemory {
     data class LessonHint(
         val correction: String,
         val overlap: Int,
-        val recordedAt: Long
+        val recordedAt: Long,
+        val possibleConflict: Boolean
     )
 
     fun projectScope(projectName: String): String {
@@ -33,22 +34,30 @@ object AiExperienceMemory {
         val queryTerms = tokens(request)
         if (queryTerms.size < 2) return emptyList()
 
-        return feedback.asSequence()
+        val candidates = feedback.asSequence()
             .filter { it.projectId == projectScope }
             .filter { it.rating == "NEEDS_IMPROVEMENT" && it.correction.isNotBlank() }
             .mapNotNull { item ->
-                val overlap = queryTerms.intersect(tokens(item.requestText)).size
+                val requestTokens = tokens(item.requestText)
+                val overlap = queryTerms.intersect(requestTokens).size
                 if (overlap < 2) null
-                else LessonHint(
+                else requestTokens.sorted().joinToString("|") to LessonHint(
                     correction = item.correction.trim().take(500),
                     overlap = overlap,
-                    recordedAt = item.createdAt
+                    recordedAt = item.createdAt,
+                    possibleConflict = false
                 )
+            }
+            .toList()
+
+        return candidates.groupBy { it.first }.values
+            .flatMap { sameRequest ->
+                val conflictingCorrections = sameRequest.map { it.second.correction }.distinct().size > 1
+                sameRequest.map { (_, hint) -> hint.copy(possibleConflict = conflictingCorrections) }
             }
             .sortedWith(compareByDescending<LessonHint> { it.overlap }.thenByDescending { it.recordedAt })
             .distinctBy { it.correction }
             .take(3)
-            .toList()
     }
 
     private fun tokens(value: String): Set<String> =
