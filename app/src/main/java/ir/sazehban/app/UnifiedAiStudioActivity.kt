@@ -2,6 +2,10 @@ package ir.sazehban.app
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -63,6 +67,17 @@ private fun UnifiedAiStudioScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val modelInstaller = remember(context) { SazehbanLocalModelInstaller(context.applicationContext) }
+    var liveModelStatus by remember { mutableStateOf(modelInstaller.statusText()) }
+    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            liveModelStatus = "در حال بررسی فایل مدل…"
+            runCatching { modelInstaller.importModel(uri) }
+                .onSuccess { liveModelStatus = modelInstaller.statusText() }
+                .onFailure { liveModelStatus = it.message ?: "ورود مدل ناموفق بود." }
+        }
+    }
     var selectedPanel by remember { mutableStateOf<String?>(null) }
     Column(
         Modifier.fillMaxSize().background(colors.background).padding(horizontal = 18.dp, vertical = 16.dp),
@@ -135,8 +150,8 @@ private fun UnifiedAiStudioScreen(
                 HorizontalDivider(color = colors.outlineVariant)
                 EngineStatusRow(
                     title = "مدل زبانی مولد محلی",
-                    status = if (localModelStatus.contains("نصب است")) "فایل مدل ثبت شده" else "نصب نشده",
-                    detail = localModelStatus + "؛ بررسی نهایی سلامت و سازگاری هنگام بارگذاری مدل انجام می‌شود.",
+                    status = if (liveModelStatus.contains("نصب است")) "مدل ثبت شده" else "مدل مولد نصب نیست",
+                    detail = liveModelStatus + "؛ برای مدیریت، پنل همین ردیف را باز کنید.",
                     onSettings = { selectedPanel = "model" }
                 )
                 HorizontalDivider(color = colors.outlineVariant)
@@ -231,14 +246,25 @@ private fun UnifiedAiStudioScreen(
         AlertDialog(
             onDismissRequest = { selectedPanel = null },
             title = { Text(title) },
-            text = { Text(when (selectedPanel) {
-                "model" -> localModelStatus + " فایل مدل جدا از APK است؛ مدیریت و انتخاب فایل در محیط دستیار انجام می‌شود."
-                "local" -> "موتور قواعد فارسی و بازیابی شواهد است؛ مدل مولد عمومی نیست."
-                "memory" -> "اصلاحات پروژه‌ای بازیابی می‌شوند؛ مدیریت کامل تأیید و رد درس‌ها هنوز ارائه نشده است."
-                "media" -> "تدوین تصویر و صدا به MP4 فعال است؛ تولید مولد ویدئو فعال نیست."
-                "external" -> "اتصال مدل مولد بیرونی در این نسخه تأیید نشده است."
-                else -> "نقش‌ها تعریف شده‌اند؛ اتصال adapter و آزمون اجرایی هر تخصص هنوز لازم است."
-            }) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(when (selectedPanel) {
+                        "model" -> liveModelStatus + " فایل مدل جدا از APK است؛ پس از انتخاب، اندازه و SHA-256 بررسی می‌شود."
+                        "local" -> "موتور قواعد فارسی و بازیابی شواهد است؛ مدل مولد عمومی نیست."
+                        "memory" -> "اصلاحات پروژه‌ای بازیابی می‌شوند؛ مدیریت کامل تأیید و رد درس‌ها هنوز ارائه نشده است."
+                        "media" -> "تدوین تصویر و صدا به MP4 فعال است؛ تولید مولد ویدئو فعال نیست."
+                        "external" -> "اتصال مدل مولد بیرونی در این نسخه تأیید نشده است."
+                        else -> "نقش‌ها تعریف شده‌اند؛ اتصال adapter و آزمون اجرایی هر تخصص هنوز لازم است."
+                    })
+                    if (selectedPanel == "model") {
+                        Text("Qwen3 0.6B حدود ۳۲۸ مگابایت؛ Qwen3 1.7B حدود ۹۳۲ مگابایت.")
+                        OutlinedButton(onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (liveModelStatus.contains("نصب است")) "جایگزینی یا بازیابی مدل" else "انتخاب فایل مدل")
+                        }
+                        TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(SazehbanLocalModelCatalog.models[0].modelCardUrl))) }) { Text("صفحه دریافت مدل سبک") }
+                    }
+                }
+            },
             confirmButton = { TextButton(onClick = { selectedPanel = null }) { Text("بستن") } }
         )
     }
