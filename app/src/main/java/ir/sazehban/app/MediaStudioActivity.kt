@@ -37,14 +37,15 @@ import java.util.Locale
 class MediaStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val projectName = intent.getStringExtra("project_name").orEmpty()
-        setContent { SazehbanTheme { MediaStudioScreen(projectName) } }
+        val projectIdentity = ProjectIdentity.fromIntent(intent)
+        setContent { SazehbanTheme { MediaStudioScreen(projectIdentity) } }
     }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun MediaStudioScreen(projectName: String) {
+private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
+    val projectName = projectIdentity.projectName
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
