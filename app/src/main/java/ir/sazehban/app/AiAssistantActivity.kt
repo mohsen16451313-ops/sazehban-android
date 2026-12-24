@@ -42,6 +42,8 @@ import ir.sazehban.app.ai.runtime.SazehbanLocalModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelCatalog
 import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
+import ir.sazehban.app.ai.runtime.PersianSpeechVoices
+import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
 import android.media.MediaPlayer
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -75,8 +77,10 @@ private fun AiAssistantScreen(projectName: String) {
     val historyProjectKey = remember(historyProjectName) { AiChatHistoryScope.projectKey(historyProjectName) }
     val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
     val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
-    var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel() != null) }
-    var speechStatus by remember { mutableStateOf(speechInstaller.statusText()) }
+    var selectedSpeechVoiceId by remember { mutableStateOf(PersianSpeechVoices.DEFAULT_ID) }
+    var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedModels().map { it.voiceId }.toSet()) }
+    var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel(selectedSpeechVoiceId) != null) }
+    var speechStatus by remember { mutableStateOf(speechInstaller.statusText(selectedSpeechVoiceId)) }
     var speechPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(localLanguageModel) {
         onDispose { localLanguageModel.close() }
@@ -188,13 +192,15 @@ private fun AiAssistantScreen(projectName: String) {
     val speechModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
         if (treeUri != null) scope.launch {
             speechStatus = "در حال واردکردن مدل گفتار به حافظه خصوصی سازه‌بان…"
-            runCatching { speechInstaller.importModelFolder(treeUri) }
+            runCatching { speechInstaller.importModelFolder(treeUri, selectedSpeechVoiceId) }
                 .onSuccess {
-                    speechModelReady = true
-                    speechStatus = speechInstaller.statusText()
+                    installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
+                    speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                    speechStatus = speechInstaller.statusText(selectedSpeechVoiceId)
                 }
                 .onFailure {
-                    speechModelReady = false
+                    installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
+                    speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
                     speechStatus = it.message ?: "ورود مدل گفتار ناموفق بود."
                 }
         }
@@ -700,7 +706,7 @@ private fun AiAssistantScreen(projectName: String) {
                     Text("با فعال‌سازی، موتور داخلی اطلاعات مجاز همین پروژه را فقط از پایگاه داده محلی می‌خواند.", style = MaterialTheme.typography.bodySmall)
                 }
                 // ارسال از نوار ثابت پایین صفحه انجام می‌شود.
-                Text("هسته تحلیل متن و داده روی دستگاه اجرا می‌شود. تشخیص گفتار و خواندن صوتی در این نسخه هنوز از سرویس گفتار Android استفاده می‌کنند و جایگزینی آن‌ها با مدل‌های آفلاینِ تعبیه‌شده مرحله بعدی است.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("هسته تحلیل متن و داده روی دستگاه اجرا می‌شود. خواندن پاسخ اکنون با مدل عصبی محلی انجام می‌شود؛ ورودی گفتار به متن هنوز از تشخیص‌گر Android استفاده می‌کند و آفلاین‌بودن آن تضمین نشده است.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (answer.isNotBlank()) {
                     if (workforceExecutionText.isNotBlank()) {
                         OutlinedButton(onClick = { showSpecialistReports = !showSpecialistReports }, modifier = Modifier.fillMaxWidth()) {
@@ -777,15 +783,25 @@ private fun AiAssistantScreen(projectName: String) {
                             if (feedbackStatus.isNotBlank()) Text(feedbackStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
+                    PersianSpeechVoiceSelector(
+                        selectedVoiceId = selectedSpeechVoiceId,
+                        installedVoiceIds = installedSpeechVoiceIds,
+                        enabled = !busy,
+                        onVoiceSelected = { voiceId ->
+                            selectedSpeechVoiceId = voiceId
+                            speechModelReady = speechInstaller.installedModel(voiceId) != null
+                            speechStatus = speechInstaller.statusText(voiceId)
+                        }
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { speechModelPicker.launch(null) }) {
                             Text(if (speechModelReady) "تغییر مدل صدای فارسی" else "واردکردن مدل صدای فارسی")
                         }
                         Button(enabled = speechModelReady && answer.isNotBlank(), onClick = {
-                            val installed = speechInstaller.installedModel()
+                            val installed = speechInstaller.installedModel(selectedSpeechVoiceId)
                             if (installed == null) {
                                 speechModelReady = false
-                                speechStatus = speechInstaller.statusText()
+                                speechStatus = speechInstaller.statusText(selectedSpeechVoiceId)
                             } else scope.launch {
                                 speechStatus = "در حال تولید گفتار با مدل عصبی محلی…"
                                 val target = File(context.cacheDir, "assistant_speech_${System.currentTimeMillis()}.wav")
@@ -808,7 +824,7 @@ private fun AiAssistantScreen(projectName: String) {
                                     }
                                     .onFailure { speechStatus = "تولید گفتار ناموفق بود: ${it.message ?: "خطای موتور صوتی"}" }
                             }
-                        }) { Text("خواندن پاسخ با صدای داخلی") }
+                        }) { Text("خواندن پاسخ با صدای انتخاب‌شده") }
                         OutlinedButton(enabled = speechPlayer != null, onClick = {
                             runCatching { speechPlayer?.stop(); speechPlayer?.release() }
                             speechPlayer = null
