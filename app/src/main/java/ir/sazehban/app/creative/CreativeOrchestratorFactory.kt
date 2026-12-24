@@ -39,4 +39,43 @@ object CreativeOrchestratorFactory {
             healthMonitor = healthMonitor
         )
     }
+
+    /**
+     * Convenience composition root for capability-routed providers.
+     * Each map entry is routeId -> required provider capability. Task specs
+     * must reference routeId as engineId. Adapters remain explicit local code;
+     * this method never downloads or executes remote plugin code.
+     */
+    fun createWithCapabilityRoutes(
+        context: Context,
+        organizationId: String,
+        budget: CreativeResourceBudget,
+        providers: List<CreativeRegisteredEngine>,
+        routeCapabilities: Map<String, String>,
+        retryBaseDelayMs: Long = 150L,
+        maxConsecutiveEngineFailures: Int = 3,
+        circuitCooldownMs: Long = 30_000L
+    ): CreativeOrchestrator {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "ساخت هماهنگ‌کننده پایدار باید خارج از نخ اصلی انجام شود."
+        }
+        require(providers.isNotEmpty()) { "حداقل یک آداپتور باید ثبت شود." }
+        require(routeCapabilities.isNotEmpty()) { "حداقل یک مسیر قابلیت باید تعریف شود." }
+        val registry = CreativeEngineRegistry()
+        providers.forEach { registered ->
+            registry.register(registered.engine, registered.descriptor)
+        }
+        routeCapabilities.toSortedMap().forEach { (routeId, capability) ->
+            CreativeCapabilityRouter.registerRoute(registry, routeId, capability)
+        }
+        return create(
+            context = context,
+            organizationId = organizationId,
+            budget = budget,
+            engineRegistry = registry,
+            retryBaseDelayMs = retryBaseDelayMs,
+            maxConsecutiveEngineFailures = maxConsecutiveEngineFailures,
+            circuitCooldownMs = circuitCooldownMs
+        )
+    }
 }
