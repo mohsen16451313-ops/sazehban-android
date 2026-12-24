@@ -292,7 +292,9 @@ private fun AiAssistantScreen(projectName: String) {
                     val videoUri = BackendApiClient.generateVideo(
                         context, normalizedText, 12,
                         Regex("(?:متن گویندگی|نریشن|گویندگی)[:：]\\s*(.+)$", RegexOption.DOT_MATCHES_ALL)
-                            .find(normalizedText)?.groupValues?.get(1)?.trim()
+                            .find(normalizedText)?.groupValues?.get(1)?.trim(),
+                        Regex("(با گویندگی|با نریشن|گوینده)", RegexOption.IGNORE_CASE)
+                            .containsMatchIn(normalizedText)
                     ) { percent ->
                         status = "در حال تولید ویدئو روی سرور مستقل: $percent٪"
                     }
