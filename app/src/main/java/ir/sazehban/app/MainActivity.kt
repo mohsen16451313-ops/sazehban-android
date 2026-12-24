@@ -1137,6 +1137,8 @@ private fun SazehbanApp() {
                                                     }
                                                     saved.onSuccess { row ->
                                                         expenses.add(0, Expense(row.title, row.amount, activeProjectName, row.employeeName))
+                                                        financeDashboardRows = (financeDashboardRows.orEmpty().filterNot { it.id == row.id } + row)
+                                                            .sortedByDescending { it.createdAt }
                                                         saveExpenses(prefs, expenses, activeProjectName)
                                                         title = ""
                                                         amount = ""
