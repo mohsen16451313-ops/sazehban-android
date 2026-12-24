@@ -16,7 +16,7 @@ organizational AI product is production-complete.
   environment variables and are never sent to the Android client.
 - Engine usage metadata and append-only audit events.
 - Safe engine-status endpoint and permission-gated paginated audit history.
-- Self-hosted storyboard planning and local FFmpeg MP4 motion-graphic rendering; no external API key or remote generation service is used.
+- Offline image-to-video generation through locally installed SDXL and Stable Video Diffusion model weights; no external API key or remote inference is used.
 - Sales and inventory APIs: customers, products, warehouses, stock receipts,
   draft invoices, independently approved invoice issuance, stock depletion and
   daily/monthly sales reporting.
@@ -38,7 +38,7 @@ organizational AI product is production-complete.
 - `POST /api/v1/ai/chat` (202; returns a queue job ID)
 - `GET /api/v1/jobs/{job_id}`
 - `GET /api/v1/engines` (safe provider status; no secret values)
-- `POST /api/v1/media/video/render` (authenticated local MP4 motion-graphic renderer; prompt and duration in JSON)
+- `POST /api/v1/media/video/render` (authenticated offline image-to-video generation; returns an MP4)
 - `GET /api/v1/audit?limit=50&before_id=...` (permission-gated audit history)
 - `GET /api/v1/accounting/accounts`, `POST /api/v1/accounting/accounts`
 - `POST /api/v1/accounting/journal-entries`, `GET /api/v1/accounting/journal-entries`
@@ -96,7 +96,7 @@ when throughput requires it.
 
 ## Important limits
 - External provider calls are disabled by default. Text/code chat adapters remain separate from the local media renderer.
-- The first local video renderer creates animated typographic/storyboard scenes with FFmpeg. It is an executable self-hosted MP4 pipeline, but it does not yet synthesize photorealistic characters, natural scene footage, speech, or music. The media worker host must install FFmpeg with libx264 and a font with Arabic/Persian shaping support.
+- The local diffusion engine uses SDXL to create a keyframe and Stable Video Diffusion to animate it. Install optional dependencies with `pip install -e ".[media]"`, install FFmpeg with libx264, and place compatible model weights on the server. Set `SAZEHBAN_IMAGE_MODEL_PATH` and `SAZEHBAN_VIDEO_MODEL_PATH` to those local directories. The inference path is offline-only and requires an NVIDIA CUDA GPU. This first generation slice does not yet generate speech or music; those are separate local model stages.
 - Cost estimates are preflight estimates. Actual provider usage is checked
   against the hard request cap after the response; a provider that bills beyond
   the cap is audited and its result is not returned.
