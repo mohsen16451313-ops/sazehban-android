@@ -136,7 +136,7 @@ class SazehbanSpeechModelInstaller(context: Context) {
             val tokens = File(staging, "tokens.txt")
             val phonemeData = File(staging, "espeak-ng-data")
             require(model.isFile && model.length() in 10_000_000L..180_000_000L) {
-                "فایل \${voice.modelFileName} در پوشه انتخاب‌شده نیست یا اندازه آن نامعتبر است."
+                "فایل ${voice.modelFileName} در پوشه انتخاب‌شده نیست یا اندازه آن نامعتبر است."
             }
             require(tokens.isFile && tokens.length() >= 100L && phonemeData.isDirectory) {
                 "فایل tokens.txt یا پوشه espeak-ng-data پیدا نشد؛ پوشه کامل مدل را انتخاب کنید."
@@ -159,9 +159,9 @@ class SazehbanSpeechModelInstaller(context: Context) {
     fun statusText(voiceId: String = PersianSpeechVoices.DEFAULT_ID): String {
         val voice = PersianSpeechVoices.find(voiceId)
         return if (installedModel(voice.id) != null) {
-            "صدای \${voice.displayName} در حافظه خصوصی سازه‌بان نصب و آماده اجراست؛ بدون اینترنت."
+            "صدای ${voice.displayName} در حافظه خصوصی سازه‌بان نصب و آماده اجراست؛ بدون اینترنت."
         } else {
-            "مدل صدای \${voice.displayName} هنوز وارد نشده است؛ موتور گفتار دستگاه استفاده نمی‌شود."
+            "مدل صدای ${voice.displayName} هنوز وارد نشده است؛ موتور گفتار دستگاه استفاده نمی‌شود."
         }
     }
 
