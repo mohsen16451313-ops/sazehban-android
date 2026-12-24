@@ -57,12 +57,24 @@ private fun BackendConnectionScreen(onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(if (connected) "نشست سرور در این دستگاه ذخیره شده است." else "برای اتصال، نشانی سرور و اطلاعات حساب سازمانی را وارد کنید.") }
     var engineInfo by remember { mutableStateOf("") }
+    var engineReady by remember { mutableStateOf(false) }
 
     LaunchedEffect(connected) {
         if (connected) {
             runCatching { BackendApiClient.engineStatus(context) }
-                .onSuccess { engineInfo = it }
-                .onFailure { status = it.message ?: "دریافت وضعیت موتورها ناموفق بود." }
+                .onSuccess {
+                    engineInfo = it.message
+                    engineReady = it.ready
+                    if (!it.ready && remoteEnabled) {
+                        remoteEnabled = false
+                        BackendSecureStore.setRemoteEnabled(context, false)
+                        status = "موتور پاسخ‌گو آماده نیست؛ ارسال از راه دور برای جلوگیری از شکست گفتگو خاموش شد."
+                    }
+                }
+                .onFailure {
+                    engineReady = false
+                    status = it.message ?: "دریافت وضعیت موتورها ناموفق بود."
+                }
         }
     }
 
@@ -135,7 +147,9 @@ private fun BackendConnectionScreen(onClose: () -> Unit) {
                             connected = true
                             remoteEnabled = false
                             status = "ورود موفق بود. ابتدا وضعیت موتورهای سرور را بررسی کنید."
-                            engineInfo = BackendApiClient.engineStatus(context)
+                            val engineStatus = BackendApiClient.engineStatus(context)
+                            engineInfo = engineStatus.message
+                            engineReady = engineStatus.ready
                         } catch (error: Exception) {
                             status = error.message ?: "اتصال به سرور ناموفق بود."
                         } finally {
@@ -166,6 +180,7 @@ private fun BackendConnectionScreen(onClose: () -> Unit) {
                 ) {
                     Checkbox(
                         checked = remoteEnabled,
+                        enabled = engineReady && !busy,
                         onCheckedChange = {
                             remoteEnabled = it
                             BackendSecureStore.setRemoteEnabled(context, it)
@@ -179,7 +194,8 @@ private fun BackendConnectionScreen(onClose: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("استفاده از هوش مصنوعی سازمانی برای پیام‌های جدید")
                         Text(
-                            "در صورت خاموش بودن، پیام‌ها فقط در موتور محلی پردازش می‌شوند.",
+                            if (engineReady) "در صورت خاموش بودن، پیام‌ها فقط در موتور محلی پردازش می‌شوند."
+                            else "تا آماده‌شدن حداقل یک موتور متنی در سرور، این گزینه غیرفعال است.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
