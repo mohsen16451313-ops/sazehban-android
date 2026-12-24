@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
     migration_dir = Path(__file__).parents[1] / "migrations"
     migration_files = sorted(migration_dir.glob("*.sql"))
-    assert len(migration_files) >= 4
+    assert len(migration_files) >= 5
 
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
         for migration in migration_files:
@@ -26,7 +26,7 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
               AND c.relname IN (
                 'engine_providers', 'engine_runs', 'accounts',
                 'journal_entries', 'journal_lines', 'sales_invoices',
-                'stock_movements', 'audit_logs'
+                'stock_movements', 'audit_logs', 'organization_invitations'
               )
             """
         ).fetchall()
@@ -34,7 +34,7 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
         assert {
             "engine_providers", "engine_runs", "accounts",
             "journal_entries", "journal_lines", "sales_invoices",
-            "stock_movements", "audit_logs",
+            "stock_movements", "audit_logs", "organization_invitations",
         }.issubset(secured)
 
         runtime_columns = connection.execute(
@@ -53,7 +53,7 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
                 "completed_at", "provider_key", "currency_code"}.issubset(runtime_column_names)
         assert connection.execute(
             "SELECT version FROM sazehban_schema_version WHERE singleton=TRUE"
-        ).fetchone()[0] == 4
+        ).fetchone()[0] == 5
         assert connection.execute(
             "SELECT COUNT(*) FROM permissions WHERE permission_key IN ('chat.use','accounting.write','sales.write','upgrades.approve')"
         ).fetchone()[0] == 4

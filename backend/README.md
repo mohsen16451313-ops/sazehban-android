@@ -16,6 +16,10 @@ organizational AI product is production-complete.
   environment variables and are never sent to the Android client.
 - Engine usage metadata and append-only audit events.
 - Safe engine-status endpoint and permission-gated paginated audit history.
+- Organization role creation, permission-subset enforcement, member listing,
+  role replacement, member deactivation and one-time invitations.
+- Invitation tokens are random, stored only as SHA-256 digests, expire after
+  72 hours and are accepted once; no email is sent by this MVP.
 
 ## API
 - `GET /health/live`
@@ -29,6 +33,12 @@ organizational AI product is production-complete.
 - `GET /api/v1/jobs/{job_id}`
 - `GET /api/v1/engines` (safe provider status; no secret values)
 - `GET /api/v1/audit?limit=50&before_id=...` (permission-gated audit history)
+- `GET/POST /api/v1/organization/roles`
+- `GET /api/v1/organization/members`
+- `POST /api/v1/organization/invitations` (returns a one-time bearer token)
+- `POST /api/v1/organization/invitations/accept`
+- `PUT /api/v1/organization/members/{user_id}/roles`
+- `POST /api/v1/organization/members/{user_id}/deactivate`
 
 ## Run with Docker Compose
 1. Copy `.env.example` to `.env`. Generate the two database passwords
@@ -48,7 +58,7 @@ or multi-region topology.
 ## Run locally
 1. Create PostgreSQL 16 database and apply SQL files in lexical order:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0001_platform_ai.sql`
-   through `0004_api_runtime.sql`.
+   through `0005_membership_invites.sql`.
 2. Run `deploy/create_app_role.sql` as migration administrator. The runtime
    role must not own tables, be superuser, or have BYPASSRLS.
 3. Copy `.env.example` to a protected environment file and replace every
@@ -76,12 +86,14 @@ when throughput requires it.
   the cap is audited and its result is not returned.
 - Chat prompts and responses are stored in the organization's PostgreSQL
   database. Use encrypted disks/backups and restrict database access.
-- Bootstrap creates the first owner and organization only. Invitations,
-  membership administration, password reset, refresh/revocation, MFA and
-  production key rotation remain future work.
+- Invitation tokens are returned once to the authorized administrator for
+  delivery through an approved channel; email/SMS delivery, password reset,
+  refresh/revocation, MFA and production key rotation remain future work.
+- Membership administration cannot grant permissions the acting administrator
+  does not already hold; system owner roles cannot be assigned or edited.
 - The worker is at-least-once. A crash after provider execution but before the
   success transaction can cause a retried provider call; provider-side
   idempotency is not guaranteed.
 - The application role is deliberately separate from the migration owner.
-  Readiness remains false until the 0004 migration is applied.
+  Readiness remains false until the 0004 and 0005 migrations are applied.
 - Do not expose `/docs` publicly. API docs are disabled by default.
