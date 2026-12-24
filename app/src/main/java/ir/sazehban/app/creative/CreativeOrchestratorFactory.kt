@@ -1,0 +1,42 @@
+package ir.sazehban.app.creative
+
+import android.content.Context
+import android.os.Looper
+import ir.sazehban.app.data.RoomCreativeEngineHealthStore
+import ir.sazehban.app.data.RoomCreativeOrchestrationCheckpoint
+import ir.sazehban.app.data.SazehbanDatabase
+
+/**
+ * Production composition root for creative workflows.
+ *
+ * Call create() from a worker thread. It wires durable Room checkpoints and
+ * durable, privacy-minimal engine health telemetry into the same orchestrator.
+ */
+object CreativeOrchestratorFactory {
+    fun create(
+        context: Context,
+        organizationId: String,
+        budget: CreativeResourceBudget,
+        engineRegistry: CreativeEngineRegistry,
+        retryBaseDelayMs: Long = 150L,
+        maxConsecutiveEngineFailures: Int = 3,
+        circuitCooldownMs: Long = 30_000L
+    ): CreativeOrchestrator {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "ساخت هماهنگ‌کننده پایدار باید خارج از نخ اصلی انجام شود."
+        }
+        require(organizationId.isNotBlank())
+        val database = SazehbanDatabase.get(context.applicationContext)
+        val healthMonitor = CreativeEngineHealthMonitor(RoomCreativeEngineHealthStore(database))
+        val checkpoint = RoomCreativeOrchestrationCheckpoint(database, organizationId)
+        return CreativeOrchestrator(
+            budget = budget,
+            engineRegistry = engineRegistry,
+            checkpoint = checkpoint,
+            retryBaseDelayMs = retryBaseDelayMs,
+            maxConsecutiveEngineFailures = maxConsecutiveEngineFailures,
+            circuitCooldownMs = circuitCooldownMs,
+            healthMonitor = healthMonitor
+        )
+    }
+}
