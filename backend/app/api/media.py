@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/v1/media", tags=["media"])
 
 class VideoRenderRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=4000)
-    duration_seconds: int = Field(default=6, ge=2, le=6)
+    duration_seconds: int = Field(default=12, ge=6, le=30)
 
 
 @router.post("/video/render", response_class=Response)
