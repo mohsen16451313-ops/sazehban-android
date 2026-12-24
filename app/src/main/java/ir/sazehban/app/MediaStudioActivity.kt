@@ -18,6 +18,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.lifecycle.Observer
+import ir.sazehban.app.creative.Media3ExportWorker
+import org.json.JSONArray
+import java.util.UUID
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -59,6 +68,48 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var outputFile by remember { mutableStateOf<File?>(null) }
     var ttsReady by remember { mutableStateOf(false) }
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    var exportWorkId by remember { mutableStateOf<UUID?>(null) }
+
+    DisposableEffect(exportWorkId) {
+        val id = exportWorkId
+        if (id == null) {
+            onDispose { }
+        } else {
+            val liveData = WorkManager.getInstance(context).getWorkInfoByIdLiveData(id)
+            val observer = Observer<WorkInfo?> { info ->
+                if (info != null) when (info.state) {
+                    WorkInfo.State.SUCCEEDED -> {
+                        val reference = info.outputData.getString(Media3ExportWorker.KEY_OUTPUT_REFERENCE)
+                        val file = reference?.let { File(Uri.parse(it).path ?: "") }
+                        outputFile = file?.takeIf { it.exists() && it.length() > 4096L }
+                        exporting = false
+                        progress = 100
+                        status = if (outputFile != null) {
+                            "خروجی MP4 با هماهنگ‌کننده سازه‌بان ساخته و checkpoint شد؛ حجم: ${outputFile!!.length() / 1024L} کیلوبایت."
+                        } else "وظیفه پایان یافت اما فایل خروجی معتبر پیدا نشد."
+                    }
+                    WorkInfo.State.FAILED -> {
+                        exporting = false
+                        status = "ساخت ویدئو ناموفق بود. گزارش اجرای Worker را بررسی کنید."
+                    }
+                    WorkInfo.State.CANCELLED -> {
+                        exporting = false
+                        status = "ساخت ویدئو لغو شد."
+                    }
+                    WorkInfo.State.RUNNING -> {
+                        exporting = true
+                        status = "موتور Media3 در حال تدوین روی گوشی است…"
+                    }
+                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
+                        exporting = true
+                        status = "درخواست در صف پایدار پردازش قرار گرفت."
+                    }
+                }
+            }
+            liveData.observeForever(observer)
+            onDispose { liveData.removeObserver(observer) }
+        }
+    }
 
     DisposableEffect(context) {
         val engine = TextToSpeech(context) { result ->
@@ -178,73 +229,36 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             status = "برای ساخت ویدئو دست‌کم یک تصویر انتخاب کنید."
             return
         }
+        val imagePayload = JSONArray().apply { images.forEach { put(it.toString()) } }.toString()
+        if (imagePayload.toByteArray(Charsets.UTF_8).size > 8_000) {
+            status = "حجم فهرست تصاویر برای صف امن بیش از حد مجاز است؛ تعداد تصاویر را کاهش دهید."
+            return
+        }
+        val requestId = UUID.randomUUID().toString().replace("-", "")
+        val data = Data.Builder()
+            .putString(Media3ExportWorker.KEY_PROJECT_ID, projectIdentity.projectId)
+            .putString(Media3ExportWorker.KEY_ORGANIZATION_ID, projectIdentity.organizationId)
+            .putString(Media3ExportWorker.KEY_REQUEST_ID, requestId)
+            .putString(Media3ExportWorker.KEY_IMAGE_URIS, imagePayload)
+            .putInt(Media3ExportWorker.KEY_SECONDS_PER_IMAGE, secondsPerImage)
+            .putBoolean(Media3ExportWorker.KEY_LOOP_AUDIO, loopAudio)
+            .apply { audioUri?.let { putString(Media3ExportWorker.KEY_AUDIO_URI, it.toString()) } }
+            .build()
+        val request = OneTimeWorkRequestBuilder<Media3ExportWorker>()
+            .setInputData(data)
+            .addTag("sazehban-media-export")
+            .addTag("project-${projectIdentity.projectId}")
+            .build()
         exporting = true
         progress = 0
         outputFile = null
-        status = "در حال آماده‌سازی تایم‌لاین و خروجی MP4 روی دستگاه…"
-        val imageItems = images.map { uri ->
-            val image = MediaItem.Builder()
-                .setUri(uri)
-                .setImageDurationMs(secondsPerImage * 1000L)
-                .build()
-            EditedMediaItem.Builder(image).setFrameRate(30).build()
-        }
-        val videoSequence = EditedMediaItemSequence.withVideoFrom(imageItems)
-        val sequences = mutableListOf(videoSequence)
-        audioUri?.let { selectedAudio ->
-            val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(selectedAudio))
-                .setRemoveVideo(true)
-                .build()
-            sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
-                .addItem(audioItem)
-                .setIsLooping(loopAudio)
-                .build()
-        }
-        val composition = Composition.Builder(sequences).build()
-        val directory = File(context.cacheDir, "media_exports").apply { mkdirs() }
-        val target = File(directory, "sazehban_video_${System.currentTimeMillis()}.mp4")
-        val transformer = Transformer.Builder(context)
-            .setVideoMimeType(MimeTypes.VIDEO_H264)
-            .setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    exporting = false
-                    progress = 100
-                    outputFile = target.takeIf { it.exists() && it.length() > 4096L }
-                    status = if (outputFile != null) {
-                        "خروجی MP4 با موفقیت ساخته شد؛ حجم فایل: ${target.length() / 1024L} کیلوبایت."
-                    } else {
-                        "فرایند پایان یافت اما فایل خروجی معتبر پیدا نشد."
-                    }
-                }
-                override fun onError(
-                    composition: Composition,
-                    exportResult: ExportResult,
-                    exportException: ExportException
-                ) {
-                    exporting = false
-                    status = "ساخت ویدئو ناموفق بود: ${exportException.message ?: "خطای موتور تدوین"}"
-                    target.delete()
-                }
-            })
-            .build()
-        try {
-            transformer.start(composition, target.absolutePath)
-            scope.launch {
-                val holder = ProgressHolder()
-                while (exporting) {
-                    val state = runCatching { transformer.getProgress(holder) }.getOrDefault(Transformer.PROGRESS_STATE_NOT_STARTED)
-                    if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
-                        progress = holder.progress.coerceIn(0, 99)
-                    }
-                    delay(500)
-                }
-            }
-        } catch (error: Exception) {
-            exporting = false
-            target.delete()
-            status = "شروع تدوین ناموفق بود: ${error.message ?: "خطای نامشخص"}"
-        }
+        exportWorkId = request.id
+        status = "درخواست تدوین در صف پایدار سازه‌بان ثبت شد…"
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "media3-export-${projectIdentity.projectId}-$requestId",
+            ExistingWorkPolicy.KEEP,
+            request
+        )
     }
 
     fun shareOutput() {

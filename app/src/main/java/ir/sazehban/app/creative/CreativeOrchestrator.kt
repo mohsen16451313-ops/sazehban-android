@@ -51,10 +51,14 @@ data class CreativeTaskSpec(
     val dependencies: Set<String> = emptySet(),
     val demand: CreativeResourceDemand = CreativeResourceDemand(),
     val maxAttempts: Int = 2,
-    val idempotencyKey: String
+    val idempotencyKey: String,
+    val parameters: Map<String, String> = emptyMap()
 ) {
     fun validate(budget: CreativeResourceBudget) {
         require(taskId.matches(Regex("[A-Za-z0-9._:-]{1,128}")))
+        require(parameters.size <= 32 && parameters.all { (key, value) ->
+            key.matches(Regex("[A-Za-z0-9._:-]{1,96}")) && value.length <= 8_192
+        }) { "پارامترهای وظیفه از محدوده مجاز فراتر رفته‌اند." }
         require(engineId.isNotBlank())
         require(dependencies.none { it == taskId })
         require(maxAttempts in 1..5)
