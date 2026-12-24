@@ -301,6 +301,8 @@ class CreativeOrchestrator(
         } finally {
             if (cancelled.get() || closed.get()) executionCancellation.set(true)
             if (executionCancellation.get()) skipped.addAll(running.values.map { it.taskId })
+            // A cancelled half-open probe must not permanently reserve the engine.
+            running.values.forEach { halfOpenProbes.remove(it.engineId) }
             running.keys.forEach { it.cancel(true) }
             executor.shutdownNow()
             activeExecutors.remove(executor)
@@ -333,7 +335,12 @@ class CreativeOrchestrator(
                 throw InterruptedException("وظیفه لغو شد.")
             }
             val output = try {
-                engine.execute(CreativeTaskInput(projectId, task, dependencies)).also { it.validate() }
+                engine.execute(CreativeTaskInput(projectId, task, dependencies)).also {
+                    it.validate()
+                    if (cancelled.get() || Thread.currentThread().isInterrupted) {
+                        throw InterruptedException("وظیفه پس از لغو نتیجه تولید کرد؛ checkpoint انجام نشد.")
+                    }
+                }
             } catch (error: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw error
