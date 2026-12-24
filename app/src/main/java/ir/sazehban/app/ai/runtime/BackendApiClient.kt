@@ -8,6 +8,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -285,9 +286,8 @@ object BackendApiClient {
     }
 
     /**
-     * Renders a video on the self-hosted backend and streams the MP4 directly
-     * into the user's Movies/Sazehban collection. The response is never buffered
-     * in memory and incomplete MediaStore entries are deleted on failure.
+     * Enqueues a tenant-scoped video job, polls durable status, then streams
+     * the authenticated MP4 into Movies/Sazehban and verifies its SHA-256.
      */
     suspend fun generateVideo(
         context: Context,
@@ -298,45 +298,89 @@ object BackendApiClient {
         require(durationSeconds in 6..30) { "مدت فیلم باید بین ۶ تا ۳۰ ثانیه باشد." }
         val token = BackendSecureStore.accessToken(context)
             ?: throw IOException("ابتدا به سرور وارد شوید.")
-        val body = JSONObject()
+        val base = BackendSecureStore.serverUrl(context)
+        val requestBody = JSONObject()
             .put("prompt", prompt.take(4000))
             .put("duration_seconds", durationSeconds)
-            .toString().toRequestBody(jsonMediaType)
-        val request = Request.Builder()
-            .url(endpoint(BackendSecureStore.serverUrl(context), "api/v1/media/video/render"))
-            .header("Accept", "video/mp4, application/json")
-            .header("Authorization", "Bearer $token")
-            .post(body)
-            .build()
-        videoClient.newCall(request).execute().use { response ->
-            val responseBody = response.body
-            if (!response.isSuccessful) {
-                val raw = responseBody?.string().orEmpty()
-                val detail = runCatching { JSONObject(raw).optString("detail") }.getOrNull()
-                throw IOException(detail?.takeIf { it.isNotBlank() }
-                    ?: "تولید ویدئو ناموفق بود (HTTP ${response.code}).")
-            }
-            if (responseBody == null ||
-                response.header("Content-Type").orEmpty().substringBefore(';').trim() != "video/mp4"
-            ) throw IOException("سرور فایل MP4 معتبر برنگرداند.")
+            .put("idempotency_key", UUID.randomUUID().toString())
+        val queued = execute(
+            endpoint(base, "api/v1/media/video/jobs"), "POST", requestBody, token
+        )
+        val jobId = queued.optString("job_id").takeIf { it.isNotBlank() }
+            ?: throw IOException("شناسه پردازش ویدئو از سرور دریافت نشد.")
 
+        var status = "queued"
+        var expectedHash = ""
+        var expectedSize = -1L
+        repeat(900) {
+            delay(2_000)
+            val snapshot = execute(
+                endpoint(base, "api/v1/media/video/jobs/$jobId"), "GET", null, token
+            )
+            status = snapshot.optString("status", "unknown")
+            if (status == "succeeded") {
+                expectedHash = snapshot.optString("sha256")
+                expectedSize = snapshot.optLong("byte_size", -1L)
+                if (expectedHash.length != 64 || expectedSize <= 0L) {
+                    throw IOException("اطلاعات فایل نهایی معتبر نیست.")
+                }
+                return@repeat
+            }
+            if (status == "failed" || status == "cancelled") {
+                throw IOException(snapshot.optString("error").takeIf { it.isNotBlank() }
+                    ?: "تولید ویدئو ناموفق بود.")
+            }
+            if (status != "queued" && status != "running") {
+                throw IOException("وضعیت پردازش ویدئو نامعتبر است.")
+            }
+        }
+        if (status != "succeeded") {
+            throw IOException("زمان انتظار تولید ویدئو به پایان رسید؛ شناسه پیگیری: $jobId")
+        }
+
+        val downloadRequest = Request.Builder()
+            .url(endpoint(base, "api/v1/media/video/jobs/$jobId/download"))
+            .header("Accept", "video/mp4")
+            .header("Authorization", "Bearer $token")
+            .get().build()
+        videoClient.newCall(downloadRequest).execute().use { response ->
+            val responseBody = response.body
+            if (!response.isSuccessful || responseBody == null ||
+                response.header("Content-Type").orEmpty().substringBefore(';').trim() != "video/mp4"
+            ) throw IOException("دریافت فایل MP4 از سرور ناموفق بود (HTTP ${response.code}).")
             val resolver = context.contentResolver
             val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, "sazehban-${System.currentTimeMillis()}.mp4")
+                put(MediaStore.Video.Media.DISPLAY_NAME, "sazehban-$jobId.mp4")
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
                 if (android.os.Build.VERSION.SDK_INT >= 29) {
                     put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Sazehban")
                     put(MediaStore.Video.Media.IS_PENDING, 1)
                 }
             }
-            val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            val uri = resolver.insert(collection, values)
+            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IOException("ذخیره‌سازی ویدئو در حافظه دستگاه ممکن نشد.")
             try {
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                var copied = 0L
                 val output = resolver.openOutputStream(uri, "w")
                     ?: throw IOException("فایل خروجی برای نوشتن باز نشد.")
-                responseBody.byteStream().use { input ->
-                    output.use { destination -> input.copyTo(destination, 64 * 1024) }
+                responseBody.byteStream().use { raw ->
+                    java.security.DigestInputStream(raw, digest).use { input ->
+                        output.use { destination ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                destination.write(buffer, 0, count)
+                                copied += count
+                            }
+                            destination.flush()
+                        }
+                    }
+                }
+                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+                if (copied != expectedSize || !actualHash.equals(expectedHash, ignoreCase = true)) {
+                    throw IOException("اعتبارسنجی فایل ویدئو ناموفق بود؛ فایل ناقص ذخیره نشد.")
                 }
                 if (android.os.Build.VERSION.SDK_INT >= 29) {
                     val completed = ContentValues().apply {
