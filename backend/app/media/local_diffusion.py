@@ -12,8 +12,12 @@ class LocalModelUnavailable(RuntimeError):
 
 
 def local_video_models_ready() -> bool:
-    image_path = Path(os.getenv("SAZEHBAN_IMAGE_MODEL_PATH", ""))
-    video_path = Path(os.getenv("SAZEHBAN_VIDEO_MODEL_PATH", ""))
+    image_value = os.getenv("SAZEHBAN_IMAGE_MODEL_PATH", "").strip()
+    video_value = os.getenv("SAZEHBAN_VIDEO_MODEL_PATH", "").strip()
+    if not image_value or not video_value:
+        return False
+    image_path = Path(image_value)
+    video_path = Path(video_value)
     return bool(image_path.is_dir() and video_path.is_dir() and shutil.which("ffmpeg"))
 
 
