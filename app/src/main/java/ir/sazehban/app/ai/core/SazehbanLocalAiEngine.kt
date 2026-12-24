@@ -114,6 +114,11 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
                         if (relevant.isEmpty()) appendLine("برای تحلیل مبتنی بر سوابق، زمینه پروژه را فعال کنید یا داده لازم را در برنامه ثبت کنید.")
                         else relevant.forEach { appendLine("شاهد محلی: " + it) }
                     }
+                    else -> {
+                        appendLine("روش: تحلیل دامنه‌ای عمومی و بازیابی شواهد محلی؛ این حوزه هنوز adapter اجرایی تخصصی ندارد.")
+                        if (relevant.isEmpty()) appendLine("برای این حوزه داده یا ابزار تخصصی متصل‌شده‌ای در این build موجود نیست.")
+                        else relevant.forEach { appendLine("شاهد محلی: " + it) }
+                    }
                 }
                 if (assignment.requiresHumanReview) appendLine("کنترل: خروجی صرفاً پیشنهاد تحلیلی است و به تأیید مسئول مربوط نیاز دارد.")
             }
