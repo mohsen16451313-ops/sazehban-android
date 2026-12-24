@@ -65,6 +65,33 @@ class AiExperienceMemoryTest {
     }
 
     @Test
+    fun conflictingCorrectionsForSameRequestAreFlaggedAsUnverified() {
+        val records = listOf(
+            feedback(
+                "1",
+                request = "محاسبه هزینه خرید پروژه",
+                correction = "مبنای محاسبه را فاکتور ثبت‌شده قرار بده.",
+                createdAt = 1L
+            ),
+            feedback(
+                "2",
+                request = "محاسبه هزینه خرید پروژه",
+                correction = "مبنای محاسبه را صورت‌وضعیت تأییدشده قرار بده.",
+                createdAt = 2L
+            )
+        )
+
+        val result = AiExperienceMemory.retrieve(
+            "بررسی محاسبه هزینه خرید پروژه",
+            "project-a",
+            records
+        )
+
+        assertEquals(2, result.size)
+        assertTrue(result.all { it.possibleConflict })
+    }
+
+    @Test
     fun projectScopeIsStableAndSeparatesProjects() {
         assertEquals(AiExperienceMemory.projectScope("پروژه الف"), AiExperienceMemory.projectScope("پروژه الف"))
         assertTrue(AiExperienceMemory.projectScope("پروژه الف") != AiExperienceMemory.projectScope("پروژه ب"))
