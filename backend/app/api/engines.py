@@ -7,14 +7,15 @@ from app.media.storyboard import local_storyboard_model_ready
 
 from fastapi import APIRouter, Depends, Request
 
-from app.api.dependencies import require_permissions
+from app.api.dependencies import get_database, require_permissions
 from app.core.config import Settings
 from app.core.security import Principal
+from app.core.database import Database
 
 router = APIRouter(prefix="/api/v1", tags=["engines"])
 
 
-def engine_status(settings: Settings) -> dict:
+def engine_status(settings: Settings, media_capabilities: dict | None = None) -> dict:
     providers = []
     for provider in sorted(settings.providers, key=lambda item: item.priority):
         credential_ready = bool(os.getenv(provider.api_key_env, ""))
@@ -41,6 +42,14 @@ def engine_status(settings: Settings) -> dict:
         provider["status"] == "ready" and "text" in provider["tasks"]
         for provider in providers
     )
+    media = media_capabilities or {
+        "video": local_video_models_ready(),
+        "persian_narration": piper_model_configured(),
+        "storyboard": local_storyboard_model_ready(),
+        "ambient_music": True,
+        "worker_online": False,
+    }
+    worker_online = bool(media.get("worker_online", False))
     return {
         "external_processing_enabled": settings.external_ai_enabled,
         "router_status": "ready" if text_ready else "not_ready",
@@ -50,26 +59,27 @@ def engine_status(settings: Settings) -> dict:
             "media_audio": {
                 "persian_narration": {
                     "engine": "piper_local_fa_IR",
-                    "status": "configured" if piper_model_configured() else "not_configured",
+                    "status": "ready" if media.get("persian_narration") else ("not_configured" if worker_online else "worker_offline"),
                     "api_key_required": False,
                 },
-                "ambient_music": {"engine": "sazehban_procedural_original", "status": "ready"},
+                "ambient_music": {"engine": "sazehban_procedural_original", "status": "ready" if media.get("ambient_music") else "worker_offline"},
             },
             "storyboard": {
                 "engine": "local_transformers_instruct",
-                "status": "configured" if local_storyboard_model_ready() else "deterministic_fallback",
+                "status": "ready" if media.get("storyboard") else ("deterministic_fallback" if worker_online else "worker_offline"),
                 "api_key_required": False,
                 "network_inference": False,
             },
             "media_video": {
                 "engine": "sazehban_local_diffusion",
-                "status": "ready" if local_video_models_ready() else "not_ready",
+                "status": "ready" if media.get("video") else "not_ready",
                 "api_key_required": False,
                 "requires_cuda": True,
                 "supports_storyboard": True,
                 "maximum_duration_seconds": 30,
             }
         },
+        "local_media_worker_online": worker_online,
         "providers": providers,
     }
 
@@ -78,5 +88,16 @@ def engine_status(settings: Settings) -> dict:
 async def list_engines(
     request: Request,
     principal: Principal = Depends(require_permissions("chat.use")),
+    database: Database = Depends(get_database),
 ) -> dict:
-    return engine_status(request.app.state.settings)
+    async with database.connection() as connection:
+        row = await (await connection.execute(
+            """SELECT is_ready,capabilities FROM service_heartbeats
+               WHERE worker_type='media_gpu' AND last_seen > now()-interval '2 minutes'
+               ORDER BY last_seen DESC LIMIT 1"""
+        )).fetchone()
+    capabilities = dict(row["capabilities"] or {}) if row else {}
+    capabilities["worker_online"] = row is not None
+    if row is not None:
+        capabilities["video"] = bool(row["is_ready"] and capabilities.get("video"))
+    return engine_status(request.app.state.settings, capabilities)
