@@ -23,6 +23,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.lifecycle.Observer
 import ir.sazehban.app.creative.Media3ExportWorker
+import ir.sazehban.app.creative.CreativeMotionPreset
 import ir.sazehban.app.data.CreativeMediaExportEntity
 import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
 import ir.sazehban.app.data.SazehbanDatabase
@@ -75,6 +76,8 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var narration by remember { mutableStateOf("") }
     var secondsPerImage by remember { mutableIntStateOf(5) }
+    var motionPreset by remember { mutableStateOf(CreativeMotionPreset.KEN_BURNS) }
+    var motionMenuExpanded by remember { mutableStateOf(false) }
     var loopAudio by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("استودیو آماده است. تصاویر و در صورت نیاز فایل صوتی را انتخاب کنید.") }
     var exporting by remember { mutableStateOf(false) }
@@ -294,7 +297,8 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                         imageUris = images.map(Uri::toString),
                         secondsPerImage = secondsPerImage,
                         audioUri = audioUri?.toString(),
-                        loopAudio = loopAudio
+                        loopAudio = loopAudio,
+                        motionPreset = motionPreset.id
                     )
                     historyRepository.enqueue(
                         requestId = requestId,
@@ -352,7 +356,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     Text("پروژه فعال: $projectName", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Text(
-                    "با چند تصویر، یک فایل صوتی و متن گویندگی، ویدئوی MP4 بسازید؛ تدوین روی همین گوشی انجام می‌شود.",
+                    "با تصاویر، حرکت دوربین، گویندگی و موسیقی، یک ویدئوی MP4 متحرک بسازید؛ پردازش روی همین گوشی انجام می‌شود.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
@@ -373,6 +377,31 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     valueRange = 2f..15f,
                     steps = 12,
                     enabled = !exporting
+                )
+                Text("حرکت دوربین در هر صحنه", style = MaterialTheme.typography.titleSmall)
+                Box {
+                    OutlinedButton(onClick = { motionMenuExpanded = true }, enabled = !exporting) {
+                        Text(motionPreset.label)
+                    }
+                    DropdownMenu(
+                        expanded = motionMenuExpanded,
+                        onDismissRequest = { motionMenuExpanded = false }
+                    ) {
+                        CreativeMotionPreset.values().forEach { preset ->
+                            DropdownMenuItem(
+                                text = { Text(preset.label) },
+                                onClick = {
+                                    motionPreset = preset
+                                    motionMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "حرکت با منحنی نرم در تمام مدت هر تصویر اعمال می‌شود؛ این قابلیت حرکت دوربین روی تصویر است، نه تولید خودکار حرکت بدن و چهره شخصیت‌ها.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -550,7 +579,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             }
         }
         Text(
-            "محدودیت شفاف: این موتور، تدوین ویدئوی واقعی از تصاویر و صدا را به‌صورت داخلی انجام می‌دهد؛ تولید مولد ویدئو از متن یا تبدیل یک عکس به حرکت سینمایی، هنوز موتور جداگانه و سازگار با سخت‌افزار یا سرویس استنتاجی لازم دارد.",
+            "محدودیت شفاف: حرکت دوربین و تدوین MP4 درون‌برنامه‌ای است؛ تولید مولد صحنه و حرکت طبیعی شخصیت‌ها از متن یا تصویر هنوز به موتور ویدئوساز جداگانه نیاز دارد.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
