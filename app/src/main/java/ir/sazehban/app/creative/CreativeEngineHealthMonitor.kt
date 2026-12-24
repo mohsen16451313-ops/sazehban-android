@@ -62,7 +62,7 @@ class CreativeEngineHealthMonitor(
     }
 
     fun recordSuccess(engineId: String, latencyMs: Long, qualityScore: Int) {
-        require(engineId.isNotBlank())
+        require(engineId.isNotBlank() && engineId.length <= 128)
         require(latencyMs >= 0L)
         require(qualityScore in 0..100)
         synchronized(lock) {
