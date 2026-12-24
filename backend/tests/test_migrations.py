@@ -147,4 +147,5 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
                 (bad_journal,),
             )
         connection.execute("RESET ROLE")
+        connection.execute("DROP OWNED BY sazehban_app_test")
         connection.execute("DROP ROLE sazehban_app_test")
