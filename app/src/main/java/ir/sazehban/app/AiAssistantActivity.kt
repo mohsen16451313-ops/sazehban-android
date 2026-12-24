@@ -289,7 +289,11 @@ private fun AiAssistantScreen(projectName: String) {
                 try {
                     val sessionId = ensureChatSession(normalizedText)
                     persistChatMessage(sessionId, "USER", normalizedText)
-                    val videoUri = BackendApiClient.generateVideo(context, normalizedText, 12)
+                    val videoUri = BackendApiClient.generateVideo(
+                        context, normalizedText, 12,
+                        Regex("(?:متن گویندگی|نریشن|گویندگی)[:：]\\s*(.+)$", RegexOption.DOT_MATCHES_ALL)
+                            .find(normalizedText)?.groupValues?.get(1)?.trim()
+                    )
                     generatedVideoUri = videoUri
                     val message = "ویدئو با موفقیت تولید و در پوشه فیلم‌ها / Sazehban ذخیره شد."
                     persistChatMessage(sessionId, "ASSISTANT", message)
