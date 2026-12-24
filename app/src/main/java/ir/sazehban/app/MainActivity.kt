@@ -727,7 +727,6 @@ private fun SazehbanApp() {
                                     Text("پرونده و عملیات پروژه", fontWeight = FontWeight.Bold, color = Ink)
                                     Text("تمام مشخصات، واحدها، مالکین، گردش مالی و ابزارهای اجرایی پروژه از صفحه پرونده جامع قابل دسترسی است.", color = Muted, style = MaterialTheme.typography.bodySmall)
                                     Button(
-                                        enabled = expenseStorageReady && !isSavingExpense,
                                         onClick = { context.startActivity(Intent(context, ProjectWorkspaceActivity::class.java).putExtra("project_name", project)) },
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(14.dp),
@@ -1079,6 +1078,7 @@ private fun SazehbanApp() {
                                     )
                                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                                     Button(
+                                        enabled = expenseStorageReady && !isSavingExpense,
                                         onClick = {
                                             val value = SazehbanFormat.parseRial(amount)
                                             val activeProjectName = project.trim()
