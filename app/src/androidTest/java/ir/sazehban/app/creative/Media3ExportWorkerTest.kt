@@ -53,14 +53,18 @@ class Media3ExportWorkerTest {
         val manager = WorkManager.getInstance(context)
         try {
             manager.enqueue(request).result.get(10, TimeUnit.SECONDS)
-            var info = manager.getWorkInfoById(request.id).get(10, TimeUnit.SECONDS)
+            var info = requireNotNull(manager.getWorkInfoById(request.id).get(10, TimeUnit.SECONDS)) {
+                "WorkManager did not return an initial work record."
+            }
             val deadline = System.currentTimeMillis() + 120_000L
             while (info.state == WorkInfo.State.ENQUEUED || info.state == WorkInfo.State.RUNNING ||
                 info.state == WorkInfo.State.BLOCKED
             ) {
                 assertTrue("Media3 export exceeded 120 seconds", System.currentTimeMillis() < deadline)
                 Thread.sleep(250L)
-                info = manager.getWorkInfoById(request.id).get(10, TimeUnit.SECONDS)
+                info = requireNotNull(manager.getWorkInfoById(request.id).get(10, TimeUnit.SECONDS)) {
+                    "WorkManager work record disappeared while waiting for completion."
+                }
             }
             assertEquals("WorkManager export failed: ${info.state}", WorkInfo.State.SUCCEEDED, info.state)
             val reference = info.outputData.getString(Media3ExportWorker.KEY_OUTPUT_REFERENCE)
