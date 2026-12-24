@@ -1,6 +1,9 @@
 package ir.sazehban.app.ai.runtime
 
 import android.content.Context
+import android.content.ContentValues
+import android.net.Uri
+import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -160,6 +163,15 @@ object BackendSecureStore {
 
 object BackendApiClient {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val videoClient = OkHttpClient.Builder()
+        .connectTimeout(java.time.Duration.ofSeconds(20))
+        .readTimeout(java.time.Duration.ofMinutes(15))
+        .writeTimeout(java.time.Duration.ofMinutes(2))
+        .callTimeout(java.time.Duration.ofMinutes(20))
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(java.time.Duration.ofSeconds(15))
         .readTimeout(java.time.Duration.ofSeconds(30))
@@ -268,6 +280,74 @@ object BackendApiClient {
         ).also {
             if (it.jobId.isBlank() || it.conversationId.isBlank()) {
                 throw IOException("شناسه کار یا مکالمه از سرور دریافت نشد.")
+            }
+        }
+    }
+
+    /**
+     * Renders a video on the self-hosted backend and streams the MP4 directly
+     * into the user's Movies/Sazehban collection. The response is never buffered
+     * in memory and incomplete MediaStore entries are deleted on failure.
+     */
+    suspend fun generateVideo(
+        context: Context,
+        prompt: String,
+        durationSeconds: Int = 12
+    ): Uri = withContext(Dispatchers.IO) {
+        require(prompt.isNotBlank()) { "شرح فیلم خالی است." }
+        require(durationSeconds in 6..30) { "مدت فیلم باید بین ۶ تا ۳۰ ثانیه باشد." }
+        val token = BackendSecureStore.accessToken(context)
+            ?: throw IOException("ابتدا به سرور وارد شوید.")
+        val body = JSONObject()
+            .put("prompt", prompt.take(4000))
+            .put("duration_seconds", durationSeconds)
+            .toString().toRequestBody(jsonMediaType)
+        val request = Request.Builder()
+            .url(endpoint(BackendSecureStore.serverUrl(context), "api/v1/media/video/render"))
+            .header("Accept", "video/mp4, application/json")
+            .header("Authorization", "Bearer $token")
+            .post(body)
+            .build()
+        videoClient.newCall(request).execute().use { response ->
+            val responseBody = response.body
+            if (!response.isSuccessful) {
+                val raw = responseBody?.string().orEmpty()
+                val detail = runCatching { JSONObject(raw).optString("detail") }.getOrNull()
+                throw IOException(detail?.takeIf { it.isNotBlank() }
+                    ?: "تولید ویدئو ناموفق بود (HTTP ${response.code}).")
+            }
+            if (responseBody == null ||
+                response.header("Content-Type").orEmpty().substringBefore(';').trim() != "video/mp4"
+            ) throw IOException("سرور فایل MP4 معتبر برنگرداند.")
+
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, "sazehban-${System.currentTimeMillis()}.mp4")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Sazehban")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+            }
+            val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val uri = resolver.insert(collection, values)
+                ?: throw IOException("ذخیره‌سازی ویدئو در حافظه دستگاه ممکن نشد.")
+            try {
+                val output = resolver.openOutputStream(uri, "w")
+                    ?: throw IOException("فایل خروجی برای نوشتن باز نشد.")
+                responseBody.byteStream().use { input ->
+                    output.use { destination -> input.copyTo(destination, 64 * 1024) }
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    val completed = ContentValues().apply {
+                        put(MediaStore.Video.Media.IS_PENDING, 0)
+                    }
+                    resolver.update(uri, completed, null, null)
+                }
+                uri
+            } catch (error: Exception) {
+                resolver.delete(uri, null, null)
+                throw error
             }
         }
     }
