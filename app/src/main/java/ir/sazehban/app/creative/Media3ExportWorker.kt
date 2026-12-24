@@ -19,6 +19,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
@@ -101,6 +102,9 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
         val seconds = request.optInt("secondsPerImage", 5)
         val audio = request.optString("audioUri", "")
         val loop = request.optBoolean("loopAudio", false)
+        val motionPresetId = request.optString("motionPreset", CreativeMotionPreset.KEN_BURNS.id)
+        val motionPreset = CreativeMotionPreset.fromId(motionPresetId)
+            ?: return failure("الگوی حرکت دوربین در درخواست رسانه ناشناخته است.")
         val images = runCatching {
             val array = request.getJSONArray("imageUris")
             require(array.length() in 1..40)
@@ -140,6 +144,7 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
                 PARAM_IMAGES to images.joinToString("\n"),
                 PARAM_SECONDS to seconds.toString(),
                 PARAM_LOOP_AUDIO to loop.toString(),
+                PARAM_MOTION_PRESET to motionPreset.id,
                 PARAM_OUTPUT_NAME to "$requestId.mp4"
             )
             if (audio.isNotBlank()) params[PARAM_AUDIO] = audio
@@ -234,7 +239,8 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
             imageUris: List<String>,
             secondsPerImage: Int,
             audioUri: String?,
-            loopAudio: Boolean
+            loopAudio: Boolean,
+            motionPreset: String = CreativeMotionPreset.KEN_BURNS.id
         ): File {
             require(requestId.matches(Regex("[a-f0-9]{32}")))
             require(projectId.isNotBlank() && projectId.length <= 256)
@@ -242,8 +248,9 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
             require(imageUris.size in 1..40 && imageUris.all { it.isNotBlank() && it.length <= 2048 })
             require(secondsPerImage in 2..15 && imageUris.size * secondsPerImage <= 240)
             require(audioUri == null || audioUri.length <= 2048)
+            require(CreativeMotionPreset.fromId(motionPreset) != null)
             val payload = JSONObject()
-                .put("schemaVersion", 1)
+                .put("schemaVersion", 2)
                 .put("requestId", requestId)
                 .put("projectId", projectId)
                 .put("organizationId", organizationId)
@@ -251,6 +258,7 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
                 .put("secondsPerImage", secondsPerImage)
                 .put("audioUri", audioUri ?: "")
                 .put("loopAudio", loopAudio)
+                .put("motionPreset", motionPreset)
                 .toString()
                 .toByteArray(Charsets.UTF_8)
             require(payload.size <= 128 * 1024)
@@ -282,6 +290,7 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
         const val PARAM_SECONDS = "seconds_per_image"
         const val PARAM_AUDIO = "audio_uri"
         const val PARAM_LOOP_AUDIO = "loop_audio"
+        const val PARAM_MOTION_PRESET = "motion_preset"
         const val PARAM_OUTPUT_NAME = "output_name"
     }
 }
@@ -303,6 +312,9 @@ private class Media3ExportEngine(
         require(seconds in 2..15)
         val audio = params[Media3ExportWorker.PARAM_AUDIO]?.takeIf(String::isNotBlank)
         val loopAudio = params[Media3ExportWorker.PARAM_LOOP_AUDIO].toBoolean()
+        val motionPreset = CreativeMotionPreset.fromId(
+            params[Media3ExportWorker.PARAM_MOTION_PRESET] ?: CreativeMotionPreset.KEN_BURNS.id
+        ) ?: throw IllegalArgumentException("الگوی حرکت دوربین معتبر نیست.")
         val outputName = params[Media3ExportWorker.PARAM_OUTPUT_NAME]
             ?: throw IllegalArgumentException("نام فایل خروجی مشخص نیست.")
         require(outputName.matches(Regex("[a-f0-9]{32}\\.mp4")))
@@ -315,10 +327,15 @@ private class Media3ExportEngine(
         // A pending file is never exposed as a completed result and can be safely
         // discarded when a previous process died before the atomic publish step.
         if (working.exists()) check(working.delete()) { "پاک‌سازی فایل موقت قبلی ممکن نشد." }
+        val sceneDurationMs = seconds * 1_000L
         val videoItems = images.map { raw ->
             val item = MediaItem.Builder().setUri(Uri.parse(raw))
-                .setImageDurationMs(seconds * 1000L).build()
-            EditedMediaItem.Builder(item).setFrameRate(30).build()
+                .setImageDurationMs(sceneDurationMs).build()
+            val motion = CreativeMotionEffect.forPreset(motionPreset, sceneDurationMs)
+            EditedMediaItem.Builder(item)
+                .setFrameRate(30)
+                .setEffects(Effects(emptyList(), listOf(motion)))
+                .build()
         }
         val sequences = mutableListOf(EditedMediaItemSequence.withVideoFrom(videoItems))
         audio?.let { raw ->
