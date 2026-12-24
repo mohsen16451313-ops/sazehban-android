@@ -153,7 +153,7 @@ jobs:
             exit 1
           fi
 
-          ACTUAL_FINGERPRINT="$(awk -F': ' '/SHA256:/{print $2; exit}' "$KEYTOOL_LOG" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          ACTUAL_FINGERPRINT="$(awk -F': ' '/SHA256:/{print $2; exit}' "$KEYTOOL_LOG" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
           EXPECTED_FINGERPRINT="FAEC30890E778A36AB03FD001D96C387AB6B087E47D7F304D087ACB891D67367"
 
           if [[ -z "$ACTUAL_FINGERPRINT" ]]; then
@@ -192,8 +192,8 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           EXPECTED_VERSION_CODE="$GITHUB_RUN_NUMBER"
           test "$EXPECTED_VERSION_CODE" -gt 129
-          printf '%s\n' "$BADGING" | grep -Fq "package: name='ir.sazehban.mobile' versionCode='$EXPECTED_VERSION_CODE' versionName='1.30.0'"
-          echo "Package ID and unique monotonic versionCode $EXPECTED_VERSION_CODE verified (greater than 129)."
+          printf '%s\n' "$BADGING" | grep -Fq "package: name='ir.sazehban.mobile' versionCode='$EXPECTED_VERSION_CODE' versionName='1.31.0'"
+          echo "Package ID, versionName 1.31.0 and unique monotonic versionCode $EXPECTED_VERSION_CODE verified."
 
           SIGNATURE="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
           printf '%s\n' "$SIGNATURE"
@@ -205,7 +205,7 @@ jobs:
         if: env.ANDROID_KEYSTORE_BASE64 != ''
         uses: actions/upload-artifact@v4
         with:
-          name: sazehban-release-signed-v1.30.0-build-${{ github.run_number }}
+          name: sazehban-release-signed-v1.31.0-build-${{ github.run_number }}
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - name: Explain missing signing setup
