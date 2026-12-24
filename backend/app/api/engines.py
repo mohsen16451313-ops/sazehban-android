@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from app.media.local_diffusion import local_video_models_ready
+from app.media.audio import piper_model_configured
 
 from fastapi import APIRouter, Depends, Request
 
@@ -45,6 +46,14 @@ def engine_status(settings: Settings) -> dict:
         "supported_tasks": ["text", "code"],
         "planned_tasks": ["media_image", "media_audio", "math"],
         "local_media": {
+            "media_audio": {
+                "persian_narration": {
+                    "engine": "piper_local_fa_IR",
+                    "status": "configured" if piper_model_configured() else "not_configured",
+                    "api_key_required": False,
+                },
+                "ambient_music": {"engine": "sazehban_procedural_original", "status": "ready"},
+            },
             "media_video": {
                 "engine": "sazehban_local_diffusion",
                 "status": "ready" if local_video_models_ready() else "not_ready",
