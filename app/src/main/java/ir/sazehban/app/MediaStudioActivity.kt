@@ -82,6 +82,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var ttsReady by remember { mutableStateOf(false) }
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     var exportWorkId by remember { mutableStateOf<UUID?>(null) }
+    var pendingDelete by remember { mutableStateOf<CreativeMediaExportEntity?>(null) }
 
     DisposableEffect(exportWorkId) {
         val id = exportWorkId
@@ -481,42 +482,55 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                                 }
                             }
                             if (item.status == CreativeMediaExportEntity.COMPLETED) {
-                                OutlinedButton(onClick = {
-                                    scope.launch {
-                                        val expectedDirectory = File(context.filesDir, "media_exports").canonicalFile
-                                        val candidate = item.outputReference?.let { reference ->
-                                            val uri = Uri.parse(reference)
-                                            if (uri.scheme == "file") {
-                                                uri.path?.let { path ->
-                                                    runCatching { File(path).canonicalFile }.getOrNull()
-                                                }
-                                            } else null
-                                        }
-                                        val valid = withContext(Dispatchers.IO) {
-                                            candidate != null &&
-                                                candidate.parentFile == expectedDirectory &&
-                                                candidate.isFile &&
-                                                candidate.length() == item.byteCount &&
-                                                !item.sha256.isNullOrBlank() &&
-                                                runCatching { sha256File(candidate) == item.sha256 }.getOrDefault(false)
-                                        }
-                                        if (valid && candidate != null) {
-                                            outputFile = candidate
-                                            status = "صحت فایل و اثرانگشت SHA-256 تأیید شد؛ خروجی قبلی آماده استفاده است."
-                                            withContext(Dispatchers.IO) {
-                                                historyRepository.markAccessed(
-                                                    item.requestId,
-                                                    projectIdentity.organizationId,
-                                                    projectIdentity.projectId,
-                                                    System.currentTimeMillis()
-                                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedButton(onClick = {
+                                        scope.launch {
+                                            val candidate = withContext(Dispatchers.IO) {
+                                                verifiedExportFile(context, item)
                                             }
-                                        } else {
-                                            outputFile = null
-                                            status = "فایل خروجی موجود نیست یا اندازه/اثر انگشت SHA-256 آن با سابقه ثبت‌شده مطابقت ندارد."
+                                            if (candidate != null) {
+                                                val uri = FileProvider.getUriForFile(
+                                                    context,
+                                                    "${context.packageName}.fileprovider",
+                                                    candidate
+                                                )
+                                                val viewIntent = Intent(Intent.ACTION_VIEW)
+                                                    .setDataAndType(uri, item.mimeType ?: "video/mp4")
+                                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                runCatching {
+                                                    context.startActivity(Intent.createChooser(viewIntent, "پخش ویدئوی سازه‌بان"))
+                                                }.onFailure {
+                                                    status = "برنامه‌ای برای پخش این فایل پیدا نشد: ${it.message}"
+                                                }
+                                            } else {
+                                                status = "فایل موجود نیست یا کنترل اندازه و SHA-256 آن ناموفق بود."
+                                            }
                                         }
-                                    }
-                                }) { Text("بازیابی") }
+                                    }) { Text("پخش") }
+                                    OutlinedButton(onClick = {
+                                        scope.launch {
+                                            val candidate = withContext(Dispatchers.IO) {
+                                                verifiedExportFile(context, item)
+                                            }
+                                            if (candidate != null) {
+                                                outputFile = candidate
+                                                status = "صحت فایل و SHA-256 تأیید شد؛ خروجی قبلی آماده اشتراک‌گذاری است."
+                                                withContext(Dispatchers.IO) {
+                                                    historyRepository.markAccessed(
+                                                        item.requestId,
+                                                        projectIdentity.organizationId,
+                                                        projectIdentity.projectId,
+                                                        System.currentTimeMillis()
+                                                    )
+                                                }
+                                            } else {
+                                                outputFile = null
+                                                status = "فایل خروجی موجود نیست یا اندازه/اثر انگشت آن معتبر نیست."
+                                            }
+                                        }
+                                    }) { Text("بازیابی") }
+                                    OutlinedButton(onClick = { pendingDelete = item }) { Text("حذف") }
+                                }
                             }
                         }
                         HorizontalDivider()
@@ -530,10 +544,74 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+
+    val deleteItem = pendingDelete
+    if (deleteItem != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("حذف خروجی و سابقه") },
+            text = { Text("فایل MP4 و رکورد تاریخچه این پروژه حذف شوند؟ این عملیات قابل بازگشت نیست.") },
+            confirmButton = {
+                Button(onClick = {
+                    pendingDelete = null
+                    scope.launch {
+                        val fileRemovedOrMissing = withContext(Dispatchers.IO) {
+                            val file = managedExportFile(context, deleteItem)
+                            when {
+                                file == null -> false
+                                !file.exists() -> true
+                                !file.isFile || file.length() != deleteItem.byteCount -> false
+                                deleteItem.sha256.isNullOrBlank() || sha256File(file) != deleteItem.sha256 -> false
+                                else -> file.delete()
+                            }
+                        }
+                        if (fileRemovedOrMissing) {
+                            val rowRemoved = withContext(Dispatchers.IO) {
+                                historyRepository.deleteCompleted(
+                                    deleteItem.requestId,
+                                    projectIdentity.organizationId,
+                                    projectIdentity.projectId
+                                )
+                            }
+                            if (rowRemoved) {
+                                outputFile = null
+                                status = "فایل و سابقه خروجی حذف شدند."
+                            } else {
+                                status = "فایل بررسی و حذف شد، اما رکورد تاریخچه تغییر نکرد؛ صفحه را تازه‌سازی کنید."
+                            }
+                        } else {
+                            status = "حذف انجام نشد؛ مسیر فایل یا اندازه و SHA-256 با سابقه معتبر تطبیق نداشت."
+                        }
+                    }
+                }) { Text("حذف قطعی") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("انصراف") }
+            }
+        )
+    }
 }
 
 
+/** Resolve only a managed export in this app's private media_exports directory. */
+private fun managedExportFile(context: android.content.Context, item: CreativeMediaExportEntity): File? =
+    runCatching {
+        val reference = item.outputReference ?: return null
+        val uri = Uri.parse(reference)
+        if (uri.scheme != "file") return null
+        val file = File(uri.path ?: return null).canonicalFile
+        val expectedDirectory = File(context.filesDir, "media_exports").canonicalFile
+        file.takeIf { it.parentFile == expectedDirectory }
+    }.getOrNull()
+
 /** Recompute the persisted digest before trusting a recovered private media file. */
+private fun verifiedExportFile(context: android.content.Context, item: CreativeMediaExportEntity): File? {
+    val file = managedExportFile(context, item) ?: return null
+    if (!file.isFile || file.length() != item.byteCount) return null
+    val expected = item.sha256?.takeIf { it.matches(Regex("[a-f0-9]{64}")) } ?: return null
+    return file.takeIf { runCatching { sha256File(it) == expected }.getOrDefault(false) }
+}
+
 private fun sha256File(file: File): String {
     val digest = MessageDigest.getInstance("SHA-256")
     file.inputStream().buffered().use { input ->
