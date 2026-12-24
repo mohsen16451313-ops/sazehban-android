@@ -21,8 +21,8 @@ class Storyboard:
 
 
 def _clean(value: str, limit: int) -> str:
-    value = re.sub(r"[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]", " ", value)
-    return re.sub(r"\\s+", " ", value).strip()[:limit]
+    value = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", value)
+    return re.sub(r"\s+", " ", value).strip()[:limit]
 
 
 def create_storyboard(prompt: str, duration_seconds: int = 12) -> Storyboard:
@@ -36,7 +36,7 @@ def create_storyboard(prompt: str, duration_seconds: int = 12) -> Storyboard:
     if not 6 <= duration_seconds <= 30:
         raise ValueError("duration_seconds must be between 6 and 30")
 
-    sentences = [part.strip(" .،؛!?؟") for part in re.split(r"(?<=[.!?؟؛])\\s+|\\n+", brief)]
+    sentences = [part.strip(" .،؛!?؟") for part in re.split(r"(?<=[.!?؟؛])\s+|\n+", brief)]
     sentences = [part for part in sentences if part]
     if len(sentences) < 3:
         chunks = [brief[i:i + 180].strip() for i in range(0, len(brief), 180)]
