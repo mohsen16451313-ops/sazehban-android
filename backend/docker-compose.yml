@@ -87,6 +87,7 @@ services:
     restart: unless-stopped
 
   media-worker:
+    profiles: [gpu]
     build:
       context: .
       dockerfile: Dockerfile.media-worker
