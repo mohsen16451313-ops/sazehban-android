@@ -153,7 +153,7 @@ jobs:
             exit 1
           fi
 
-          ACTUAL_FINGERPRINT="$(awk -F': ' '/SHA256:/{print $2; exit}' "$KEYTOOL_LOG" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+          ACTUAL_FINGERPRINT="$(awk -F': ' '/SHA256:/{print $2; exit}' "$KEYTOOL_LOG" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
           EXPECTED_FINGERPRINT="FAEC30890E778A36AB03FD001D96C387AB6B087E47D7F304D087ACB891D67367"
 
           if [[ -z "$ACTUAL_FINGERPRINT" ]]; then
