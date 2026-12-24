@@ -161,7 +161,7 @@ private class Media3ExportEngine(
         val target = File(outputDir, outputName)
         // Never destroy a previously completed artifact when WorkManager retries.
         check(!target.exists()) { "خروجی معتبر با همین شناسه درخواست از قبل وجود دارد؛ فایل قبلی حفظ شد." }
-        val working = File(outputDir, "$outputName.pending")
+        val working = File(outputDir, "${outputName.removeSuffix(".mp4")}.pending.mp4")
         // A pending file is never exposed as a completed result and can be safely
         // discarded when a previous process died before the atomic publish step.
         if (working.exists()) check(working.delete()) { "پاک‌سازی فایل موقت قبلی ممکن نشد." }
