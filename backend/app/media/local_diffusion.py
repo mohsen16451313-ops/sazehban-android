@@ -18,12 +18,22 @@ def local_video_models_ready() -> bool:
     video_value = os.getenv("SAZEHBAN_VIDEO_MODEL_PATH", "").strip()
     if not image_value or not video_value or not shutil.which("ffmpeg"):
         return False
-    if not Path(image_value).is_dir() or not Path(video_value).is_dir():
+    image_path, video_path = Path(image_value), Path(video_value)
+    if not image_path.is_dir() or not video_path.is_dir():
+        return False
+    # A directory alone is not a model: Diffusers requires a model index and
+    # a CUDA runtime for the current SDXL + Stable Video Diffusion pipeline.
+    if not (image_path / "model_index.json").is_file():
+        return False
+    if not (video_path / "model_index.json").is_file():
         return False
     try:
         import importlib.util
-        return all(importlib.util.find_spec(name) is not None for name in ("torch", "diffusers"))
-    except (ImportError, ValueError):
+        if importlib.util.find_spec("diffusers") is None:
+            return False
+        import torch
+        return bool(torch.cuda.is_available())
+    except (ImportError, OSError, RuntimeError, ValueError):
         return False
 
 
