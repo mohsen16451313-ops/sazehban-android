@@ -343,6 +343,7 @@ private fun AiAssistantScreen(projectName: String) {
         showSpecialistReports = false
         scope.launch {
             var activeSessionId: String? = null
+            var modelExecutionFailed = false
             try {
                 val sessionId = ensureChatSession(normalizedText)
                 activeSessionId = sessionId
@@ -441,14 +442,15 @@ private fun AiAssistantScreen(projectName: String) {
                             result.answer, result.specialistReports
                         )
                     } catch (modelError: Exception) {
-                        status = "مدل زبانی محلی اجرا نشد؛ گزارش فنی فقط در بخش جزئیات قابل مشاهده است. علت: " +
+                        modelExecutionFailed = true
+                        status = "اجرای مدل زبانی ناموفق بود؛ علت فنی در امکانات بیشتر قابل مشاهده است: " +
                             (modelError.message ?: "خطای اجرای مدل")
-                        "نتوانستم این درخواست را به پاسخ طبیعی تبدیل کنم، چون مدل زبانی محلی در دسترس نیست. گزارش فنی موتور محلی را می‌توانید در «جزئیات فنی» ببینید. برای پاسخ‌گویی آزاد، ابتدا مدل زبانی را از تنظیمات نصب و فعال کنید."
+                        "پاسخ طبیعی این درخواست آماده نشد، چون اجرای مدل زبانی محلی با خطا روبه‌رو شد. هیچ عملیات یا تغییری در اطلاعات پروژه انجام نشد. وضعیت مدل را در تنظیمات بررسی کنید."
                     }
                 } else "درخواست دریافت شد، اما مدل زبانی مولد روی این گوشی نصب نیست. موتور فعلی فقط فرمان‌ها و قواعد مشخص را می‌شناسد و نمی‌تواند به پرسش آزاد مانند یک دستیار گفت‌وگویی پاسخ دهد. برای فعال‌کردن پاسخ‌گویی طبیعی، از «تنظیمات و مدل‌ها» مدل زبانی محلی را نصب کنید."
                 answer = finalAnswer
                 persistChatMessage(sessionId, "ASSISTANT", finalAnswer)
-                if (!status.startsWith("مدل مولد در دسترس نبود")) {
+                if (!modelExecutionFailed) {
                     status = if (model != null) {
                         "مدل زبانی محلی و موتور تحلیل سازه‌بان اجرا شدند؛ داده پروژه از دستگاه خارج نشد."
                     } else if (result.usedProjectData) {
@@ -498,11 +500,6 @@ private fun AiAssistantScreen(projectName: String) {
                 }
             }
         }
-        Text(
-            (if (installedModel != null) "مدل زبانی محلی نصب است؛ پاسخ‌سازی مولد روی گوشی انجام می‌شود." else "موتور قواعدی و تحلیل محلی فعال است؛ برای پاسخ‌سازی مولد، مدل محلی را در امکانات بیشتر نصب کنید.") + " تاریخچه گفتگو روی همین دستگاه و با کلید Android Keystore رمزگذاری می‌شود.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         if (showHistory) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -717,7 +714,7 @@ private fun AiAssistantScreen(projectName: String) {
                 }
                 // ارسال از نوار ثابت پایین صفحه انجام می‌شود.
                 if (answer.isNotBlank()) {
-                    if (engineDetailsText.isNotBlank()) {
+                    if (showAdvancedTools && engineDetailsText.isNotBlank()) {
                         OutlinedButton(onClick = { showEngineDetails = !showEngineDetails }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (showEngineDetails) "بستن جزئیات فنی موتور" else "جزئیات فنی موتور (اختیاری)")
                         }
@@ -725,7 +722,7 @@ private fun AiAssistantScreen(projectName: String) {
                             Text(engineDetailsText, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    if (workforceExecutionText.isNotBlank()) {
+                    if (showAdvancedTools && workforceExecutionText.isNotBlank()) {
                         OutlinedButton(onClick = { showSpecialistReports = !showSpecialistReports }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (showSpecialistReports) "پنهان‌کردن گزارش کارمندان تخصصی" else "نمایش گزارش تفصیلی کارمندان تخصصی")
                         }
@@ -853,8 +850,10 @@ private fun AiAssistantScreen(projectName: String) {
                     }
                 }
         }
-        Text(status, color = if(status.contains("ناموفق") || status.contains("نیست") || status.contains("لازم") || status.contains("معتبر")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
-        if (showAdvancedTools) Text("گویندگی پاسخ‌ها با مدل عصبی فارسی روی گوشی اجرا می‌شود؛ برای استفاده باید مدل گفتار را یک‌بار از پوشه محلی وارد کنید.", style = MaterialTheme.typography.bodySmall)
+        if (showAdvancedTools || status.contains("ناموفق") || status.contains("خطا") || status.contains("لازم است")) {
+            Text(status, color = if(status.contains("ناموفق") || status.contains("خطا") || status.contains("لازم")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        if (showAdvancedTools) Text("گویندگی پاسخ‌ها با مدل عصبی فارسی روی گوشی اجرا می‌شود؛ برای استفاده باید مدل گفتار را یک‌بار از پوشه محلی وارد کنید. تشخیص گفتار ورودی ممکن است به موتور Android وابسته باشد و آفلاین‌بودن آن تضمین‌شده نیست.", style = MaterialTheme.typography.bodySmall)
     }
     Surface(
         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding(),
