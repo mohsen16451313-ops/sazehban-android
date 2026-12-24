@@ -107,6 +107,13 @@ interface CreativeMediaExportDao {
     """)
     suspend fun markAccessed(requestId: String, organizationId: String, projectId: String, now: Long): Int
 
+    @Query("""
+        DELETE FROM creative_media_exports
+        WHERE requestId = :requestId AND organizationId = :organizationId
+          AND projectId = :projectId AND status = 'COMPLETED'
+    """)
+    suspend fun deleteCompleted(requestId: String, organizationId: String, projectId: String): Int
+
     // Prune metadata only for old terminal rows that never published an output.
     // This operation never deletes a media file or a recoverable output reference.
     @Query("""
@@ -199,6 +206,9 @@ class CreativeMediaExportHistoryRepository(database: SazehbanDatabase) {
 
     suspend fun markAccessed(requestId: String, organizationId: String, projectId: String, now: Long) =
         dao.markAccessed(requestId, organizationId, projectId, now)
+
+    suspend fun deleteCompleted(requestId: String, organizationId: String, projectId: String): Boolean =
+        dao.deleteCompleted(requestId, organizationId, projectId) == 1
 
     suspend fun pruneUnrecoverable(olderThan: Long) = dao.pruneUnrecoverable(olderThan)
 }
