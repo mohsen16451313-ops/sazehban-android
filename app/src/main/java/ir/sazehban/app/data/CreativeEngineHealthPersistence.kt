@@ -40,6 +40,9 @@ interface CreativeEngineHealthDao {
 
     @Query("DELETE FROM creative_engine_health WHERE engineId = :engineId")
     fun delete(engineId: String)
+
+    @Query("DELETE FROM creative_engine_health WHERE updatedAt < :cutoff")
+    fun deleteOlderThan(cutoff: Long)
 }
 
 /**
@@ -53,6 +56,8 @@ class RoomCreativeEngineHealthStore(
 
     override fun load(): List<CreativeEngineHealthSnapshot> {
         requireBackgroundThread()
+        // Retain aggregate health observations for at most 180 days.
+        dao.deleteOlderThan(System.currentTimeMillis() - 180L * 24L * 60L * 60L * 1_000L)
         return dao.loadAll().map {
             CreativeEngineHealthSnapshot(
                 engineId = it.engineId,
