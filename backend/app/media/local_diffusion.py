@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from collections.abc import Callable
 
-from app.media.storyboard import Storyboard, create_storyboard
+from app.media.storyboard import Storyboard, create_local_narration, create_storyboard
 from app.media.audio import LocalAudioUnavailable, generate_original_ambient_score, synthesize_persian_narration
 
 
@@ -46,7 +46,7 @@ def _run(command: list[str], timeout: int = 300) -> None:
         raise RuntimeError("Local media processing command failed")
 
 
-def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: str | Path | None = None, progress_callback: Callable[[int], None] | None = None, narration_text: str | None = None) -> bytes | Path:
+def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: str | Path | None = None, progress_callback: Callable[[int], None] | None = None, narration_text: str | None = None, narration_requested: bool = False) -> bytes | Path:
     """Offline multi-shot text-to-video pipeline using locally stored model weights.
 
     Each storyboard shot is rendered as a keyframe with SDXL, animated with
@@ -160,6 +160,11 @@ def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: s
         music_path = root / "ambient-score.wav"
         generate_original_ambient_score(music_path, duration_seconds)
         voice_path = None
+        if narration_requested and not (narration_text and narration_text.strip()):
+            try:
+                narration_text = create_local_narration(prompt, duration_seconds)
+            except Exception as exc:
+                raise LocalAudioUnavailable("Local narration model could not draft the requested voice-over") from exc
         if narration_text and narration_text.strip():
             voice_path = root / "narration.wav"
             synthesize_persian_narration(narration_text.strip(), voice_path)
