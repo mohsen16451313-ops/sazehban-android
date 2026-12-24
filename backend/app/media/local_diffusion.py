@@ -8,6 +8,7 @@ from pathlib import Path
 from collections.abc import Callable
 
 from app.media.storyboard import Storyboard, create_storyboard
+from app.media.audio import generate_original_ambient_score, synthesize_persian_narration
 
 
 class LocalModelUnavailable(RuntimeError):
@@ -45,7 +46,7 @@ def _run(command: list[str], timeout: int = 300) -> None:
         raise RuntimeError("Local media processing command failed")
 
 
-def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: str | Path | None = None, progress_callback: Callable[[int], None] | None = None) -> bytes | Path:
+def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: str | Path | None = None, progress_callback: Callable[[int], None] | None = None, narration_text: str | None = None) -> bytes | Path:
     """Offline multi-shot text-to-video pipeline using locally stored model weights.
 
     Each storyboard shot is rendered as a keyframe with SDXL, animated with
@@ -153,11 +154,36 @@ def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: s
         ], timeout=180)
         if not output.is_file() or output.stat().st_size < 1024:
             raise RuntimeError("Local MP4 output is missing or invalid")
+
+        # Generate the ambient score locally. Narration is opt-in and requires
+        # a locally installed Persian Piper model.
+        music_path = root / "ambient-score.wav"
+        generate_original_ambient_score(music_path, duration_seconds)
+        voice_path = None
+        if narration_text and narration_text.strip():
+            voice_path = root / "narration.wav"
+            synthesize_persian_narration(narration_text.strip(), voice_path)
+
+        muxed = root / "sazehban-final.mp4"
+        command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(output)]
+        if voice_path is not None:
+            command.extend(["-i", str(voice_path), "-i", str(music_path),
+                "-filter_complex",
+                "[1:a]volume=1.0[voice];[2:a]volume=0.18[music];[voice][music]amix=inputs=2:duration=longest:dropout_transition=2[audio]",
+                "-map", "0:v:0", "-map", "[audio]"])
+        else:
+            command.extend(["-i", str(music_path), "-map", "0:v:0", "-map", "1:a:0"])
+        command.extend(["-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+                        "-t", str(duration_seconds), "-movflags", "+faststart", str(muxed)])
+        _run(command, timeout=180)
+        if not muxed.is_file() or muxed.stat().st_size < 1024:
+            raise RuntimeError("Local MP4 audio muxing failed")
+
         if output_path is not None:
             destination = Path(output_path).resolve()
             destination.parent.mkdir(parents=True, exist_ok=True)
             partial = destination.with_name(destination.name + ".partial")
-            shutil.copyfile(output, partial)
+            shutil.copyfile(muxed, partial)
             os.replace(partial, destination)
             return destination
-        return output.read_bytes()
+        return muxed.read_bytes()
