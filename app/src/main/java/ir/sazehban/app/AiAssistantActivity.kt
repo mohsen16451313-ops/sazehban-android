@@ -692,9 +692,26 @@ private fun AiAssistantScreen(projectName: String) {
                             Text("مدل‌های پیشنهادی: Qwen3 0.6B (گوشی‌های ۴ گیگابایتی) یا Qwen3 1.7B (ترجیحاً ۸ گیگابایت RAM). هر دو با مجوز Apache-2.0.", style = MaterialTheme.typography.bodySmall)
                             Text(modelStatus, style = MaterialTheme.typography.bodySmall)
                             Text(if (installedModel != null) installedModel!!.descriptor.displayName + " · " + installedModel!!.descriptor.estimatedSizeLabel else "فایل یکی از دو مدل رسمی را از صفحه همان مدل دریافت و در این قسمت انتخاب کنید. وزن مدل داخل APK قرار نمی‌گیرد.", style = MaterialTheme.typography.bodySmall)
+                            if (installedModel != null) {
+                                Text("مجوز مدل: " + installedModel!!.descriptor.license + " · حجم: " + installedModel!!.descriptor.estimatedSizeLabel, style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                Text("برای پاسخ‌گویی آزاد، یکی از مدل‌های پشتیبانی‌شده را دریافت و از اینجا وارد کنید. وزن مدل داخل APK قرار نمی‌گیرد و هیچ مدل ابری به‌طور پنهانی فعال نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { modelFilePicker.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.weight(1f)) { Text(if (installedModel == null) "انتخاب فایل مدل" else "جایگزینی مدل") }
                                 TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(SazehbanLocalModelCatalog.models[0].modelCardUrl))) }) { Text("مدل سبک") }
+                            }
+                            if (installedModel != null) {
+                                OutlinedButton(enabled = !busy, onClick = {
+                                    localLanguageModel.close()
+                                    if (modelInstaller.removeInstalledModel()) {
+                                        installedModel = null
+                                        modelStatus = modelInstaller.statusText()
+                                        status = "مدل زبانی محلی حذف شد؛ تاریخچه گفتگو و اطلاعات پروژه دست‌نخورده باقی ماند."
+                                    } else {
+                                        modelStatus = "حذف امن مدل انجام نشد؛ فایل یا اطلاعات نصب حفظ شد."
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("حذف مدل زبانی از این دستگاه") }
                             }
                             TextButton(
                                 onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(SazehbanLocalModelCatalog.models[1].modelCardUrl))) },
