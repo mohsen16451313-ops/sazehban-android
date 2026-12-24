@@ -29,7 +29,7 @@ fun PersianSpeechVoiceSelector(
             enabled = enabled,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("گوینده پاسخ: \${selected.displayName}")
+            Text("گوینده پاسخ: ${selected.displayName}")
         }
         DropdownMenu(
             expanded = expanded,
@@ -40,7 +40,7 @@ fun PersianSpeechVoiceSelector(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            "\${voice.displayName} · \${if (installed) "نصب‌شده" else "نیازمند ورود مدل"}",
+                            "${voice.displayName} · ${if (installed) "نصب‌شده" else "نیازمند ورود مدل"}",
                             color = if (installed) MaterialTheme.colorScheme.onSurface
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
