@@ -88,6 +88,20 @@ class Media3ExportWorkerTest {
             }
             assertNotNull("Room completion checkpoint was not persisted", checkpoint)
             assertEquals(reference, checkpoint?.outputReference)
+
+            val history = runBlocking(Dispatchers.IO) {
+                ir.sazehban.app.data.CreativeMediaExportHistoryRepository(database)
+                    .recent(organizationId, projectId)
+                    .singleOrNull { it.requestId == requestId }
+            }
+            assertNotNull("Durable export history was not persisted", history)
+            assertEquals(ir.sazehban.app.data.CreativeMediaExportEntity.COMPLETED, history?.status)
+            assertEquals(reference, history?.outputReference)
+            assertEquals("video/mp4", history?.mimeType)
+            assertTrue((history?.durationMs ?: 0L) >= 2_000L)
+            assertEquals(output.length(), history?.byteCount)
+            assertEquals(checksum, history?.sha256)
+            assertNotNull(history?.completedAt)
         } finally {
             manager.cancelWorkById(request.id)
             source.delete()

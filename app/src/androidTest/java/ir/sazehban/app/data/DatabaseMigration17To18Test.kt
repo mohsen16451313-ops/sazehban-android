@@ -51,7 +51,7 @@ class DatabaseMigration17To19Test {
         }
 
         val migrated = Room.databaseBuilder(context, SazehbanDatabase::class.java, databaseName)
-            .addMigrations(SazehbanDatabase.MIGRATION_17_18, SazehbanDatabase.MIGRATION_18_19)
+            .addMigrations(SazehbanDatabase.MIGRATION_17_18, SazehbanDatabase.MIGRATION_18_19, SazehbanDatabase.MIGRATION_19_20)
             .build()
         try {
             val sql = migrated.openHelper.writableDatabase

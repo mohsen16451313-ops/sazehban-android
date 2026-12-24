@@ -26,7 +26,7 @@ import androidx.media3.transformer.Transformer
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.WorkManager
-import org.json.JSONArray
+import ir.sazehban.app.data.CreativeMediaExportHistoryRepository\nimport ir.sazehban.app.data.SazehbanDatabase\nimport kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.runBlocking\nimport org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -53,14 +53,38 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
         val organizationId = inputData.getString(KEY_ORGANIZATION_ID) ?: return Result.failure()
         val requestId = inputData.getString(KEY_REQUEST_ID) ?: return Result.failure()
         if (!requestId.matches(Regex("[a-f0-9]{32}"))) return Result.failure()
+
+        val history = CreativeMediaExportHistoryRepository(SazehbanDatabase.get(applicationContext))
+        fun <T> persist(action: suspend (CreativeMediaExportHistoryRepository) -> T): T =
+            runBlocking(Dispatchers.IO) { action(history) }
+        fun failure(reason: String): Result {
+            runCatching { persist { it.markFailed(requestId, organizationId, projectId, reason, System.currentTimeMillis()) } }
+            return Result.failure(androidx.work.Data.Builder()
+                .putString(KEY_FAILURE_REASON, reason.take(1_000))
+                .build())
+        }
+        fun cancelled(reason: String): Result {
+            runCatching { persist { it.markCancelled(requestId, organizationId, projectId, reason, System.currentTimeMillis()) } }
+            return Result.failure(androidx.work.Data.Builder()
+                .putString(KEY_FAILURE_REASON, reason.take(1_000))
+                .build())
+        }
+
+        try {
+            persist { it.enqueue(requestId, organizationId, projectId, System.currentTimeMillis()) }
+        } catch (error: Exception) {
+            return Result.failure(androidx.work.Data.Builder()
+                .putString(KEY_FAILURE_REASON, "ثبت تاریخچه درخواست رسانه ناموفق بود: ${error.message}".take(1_000))
+                .build())
+        }
+
         try {
             // Promote before opening media inputs; Android may otherwise stop a long export.
             setForegroundAsync(createForegroundInfo(requestId)).get(15, TimeUnit.SECONDS)
         } catch (error: Exception) {
-            return Result.failure(androidx.work.Data.Builder()
-                .putString(KEY_FAILURE_REASON, "شروع اجرای پیش‌زمینه رسانه ناموفق بود: ${error.message}".take(1_000))
-                .build())
+            return failure("شروع اجرای پیش‌زمینه رسانه ناموفق بود: ${error.message}")
         }
+
         val requestFile = requestFile(applicationContext, requestId)
         val request = runCatching {
             require(requestFile.isFile && requestFile.length() in 2L..(128L * 1024L))
@@ -69,9 +93,7 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
                 require(it.getString("projectId") == projectId)
                 require(it.getString("organizationId") == organizationId)
             }
-        }.getOrElse { return Result.failure(androidx.work.Data.Builder()
-            .putString(KEY_FAILURE_REASON, "پرونده پایدار درخواست رسانه معتبر یا در دسترس نیست.")
-            .build()) }
+        }.getOrElse { return failure("پرونده پایدار درخواست رسانه معتبر یا در دسترس نیست.") }
         val seconds = request.optInt("secondsPerImage", 5)
         val audio = request.optString("audioUri", "")
         val loop = request.optBoolean("loopAudio", false)
@@ -81,10 +103,16 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
             List(array.length()) { index ->
                 array.getString(index).also { require(it.length in 1..2048) }
             }
-        }.getOrElse { return Result.failure(androidx.work.Data.Builder()
-            .putString(KEY_FAILURE_REASON, "فهرست تصاویر درخواست رسانه نامعتبر است.")
-            .build()) }
-        if (seconds !in 2..15 || images.size * seconds > 240) return Result.failure()
+        }.getOrElse { return failure("فهرست تصاویر درخواست رسانه نامعتبر است.") }
+        if (seconds !in 2..15 || images.size * seconds > 240) {
+            return failure("مدت یا تعداد تصاویر درخواست رسانه خارج از محدوده مجاز است.")
+        }
+
+        try {
+            persist { it.markRunning(requestId, organizationId, projectId, System.currentTimeMillis()) }
+        } catch (error: Exception) {
+            return failure("ثبت وضعیت اجرای رسانه ناموفق بود: ${error.message}")
+        }
 
         val engine = Media3ExportEngine(applicationContext, cancellation) { value ->
             setProgressAsync(androidx.work.Data.Builder().putInt(KEY_PROGRESS, value).build())
@@ -105,7 +133,7 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
         )
         return try {
             val params = linkedMapOf(
-                PARAM_IMAGES to images.joinToString("\n"),
+                PARAM_IMAGES to images.joinToString("\\n"),
                 PARAM_SECONDS to seconds.toString(),
                 PARAM_LOOP_AUDIO to loop.toString(),
                 PARAM_OUTPUT_NAME to "$requestId.mp4"
@@ -120,26 +148,33 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
                 parameters = params
             )
             val result = orchestrator.execute(projectId, listOf(task), cancellation)
-            if (result.cancelled || cancellation.get() || isStopped) Result.failure()
-            else if (result.successful) {
-                val output = result.outputs[task.taskId] ?: return Result.failure()
+            if (result.cancelled || cancellation.get() || isStopped) {
+                cancelled("پردازش رسانه لغو شد.")
+            } else if (result.successful) {
+                val output = result.outputs[task.taskId] ?: return failure("خروجی نهایی رسانه توسط موتور برگردانده نشد.")
+                val byteCount = output.metadata["bytes"]?.toLongOrNull() ?: return failure("اندازه خروجی رسانه نامعتبر است.")
+                val checksum = output.metadata["sha256"].orEmpty()
+                val durationMs = output.metadata["durationMs"]?.toLongOrNull() ?: return failure("مدت خروجی رسانه نامعتبر است.")
+                val mimeType = output.metadata["format"] ?: "video/mp4"
+                persist {
+                    it.markCompleted(
+                        requestId, organizationId, projectId, output.outputReference,
+                        mimeType, durationMs, byteCount, checksum, System.currentTimeMillis()
+                    )
+                }
                 Result.success(androidx.work.Data.Builder()
                     .putString(KEY_OUTPUT_REFERENCE, output.outputReference)
-                    .putLong(KEY_OUTPUT_BYTES, output.metadata["bytes"]?.toLongOrNull() ?: 0L)
-                    .putString(KEY_SHA256, output.metadata["sha256"])
+                    .putLong(KEY_OUTPUT_BYTES, byteCount)
+                    .putString(KEY_SHA256, checksum)
                     .build())
-            } else Result.failure(androidx.work.Data.Builder()
-                .putString(KEY_FAILURE_REASON, result.failures.joinToString("; ") { "${it.taskId}: ${it.reason}" }.take(1_000))
-                .build())
+            } else {
+                failure(result.failures.joinToString("; ") { "${it.taskId}: ${it.reason}" }.ifBlank { "پردازش رسانه ناموفق بود." })
+            }
         } catch (error: InterruptedException) {
             cancellation.set(true)
-            Result.failure(androidx.work.Data.Builder()
-                .putString(KEY_FAILURE_REASON, error.message ?: "تدوین لغو شد.")
-                .build())
+            cancelled(error.message ?: "تدوین لغو شد.")
         } catch (error: Exception) {
-            Result.failure(androidx.work.Data.Builder()
-                .putString(KEY_FAILURE_REASON, "${error.javaClass.simpleName}: ${error.message}".take(1_000))
-                .build())
+            failure("${error.javaClass.simpleName}: ${error.message}")
         } finally {
             orchestrator.close()
         }
