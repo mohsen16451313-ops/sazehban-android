@@ -294,7 +294,8 @@ object BackendApiClient {
         context: Context,
         prompt: String,
         durationSeconds: Int = 12,
-        narrationText: String? = null
+        narrationText: String? = null,
+        onProgress: (Int) -> Unit = {}
     ): Uri = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "شرح فیلم خالی است." }
         require(durationSeconds in 6..30) { "مدت فیلم باید بین ۶ تا ۳۰ ثانیه باشد." }
@@ -305,6 +306,7 @@ object BackendApiClient {
             .put("prompt", prompt.take(4000))
             .put("duration_seconds", durationSeconds)
             .put("idempotency_key", UUID.randomUUID().toString())
+            .apply { narrationText?.takeIf { it.isNotBlank() }?.let { put("narration_text", it.take(5000)) } }
         val queued = execute(
             endpoint(base, "api/v1/media/video/jobs"), "POST", requestBody, token
         )
@@ -320,6 +322,8 @@ object BackendApiClient {
                 endpoint(base, "api/v1/media/video/jobs/$jobId"), "GET", null, token
             )
             status = snapshot.optString("status", "unknown")
+            val percent = snapshot.optInt("progress_percent", 0).coerceIn(0, 100)
+            withContext(Dispatchers.Main) { onProgress(percent) }
             if (status == "succeeded") {
                 expectedHash = snapshot.optString("sha256")
                 expectedSize = snapshot.optLong("byte_size", -1L)
