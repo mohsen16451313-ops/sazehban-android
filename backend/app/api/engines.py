@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import shutil
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request
 
@@ -42,7 +44,18 @@ def engine_status(settings: Settings) -> dict:
         "external_processing_enabled": settings.external_ai_enabled,
         "router_status": "ready" if text_ready else "not_ready",
         "supported_tasks": ["text", "code"],
-        "planned_tasks": ["media_image", "media_video", "media_audio", "math"],
+        "planned_tasks": ["media_image", "media_audio", "math"],
+        "local_media": {
+            "media_video": {
+                "engine": "sazehban_local_ffmpeg",
+                "status": "ready" if shutil.which("ffmpeg") and any(Path(p).is_file() for p in (
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+                    "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+                )) else "dependencies_missing",
+                "api_key_required": False,
+            }
+        },
         "providers": providers,
     }
 
