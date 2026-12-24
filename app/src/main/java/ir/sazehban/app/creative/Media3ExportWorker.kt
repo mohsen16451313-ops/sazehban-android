@@ -77,7 +77,7 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
                 taskId = "media3-export",
                 engineId = Media3ExportEngine.ENGINE_ID,
                 demand = CreativeResourceDemand(cpuUnits = 1, ramMb = 512),
-                maxAttempts = 1,
+                maxAttempts = 2,
                 idempotencyKey = requestId,
                 parameters = params
             )
