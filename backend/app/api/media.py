@@ -8,8 +8,6 @@ from pydantic import BaseModel, Field
 from app.api.dependencies import require_permissions
 from app.core.security import Principal
 from app.media.local_diffusion import LocalModelUnavailable, generate_local_video
-from app.media.renderer import RendererUnavailable, render_motion_graphic
-from app.media.storyboard import create_storyboard
 
 router = APIRouter(prefix="/api/v1/media", tags=["media"])
 
