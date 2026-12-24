@@ -66,7 +66,7 @@ class Media3ExportWorkerTest {
                     "WorkManager work record disappeared while waiting for completion."
                 }
             }
-            assertEquals("WorkManager export failed: ${info.state}", WorkInfo.State.SUCCEEDED, info.state)
+            assertEquals("WorkManager export failed: ${info.state}; reason=${info.outputData.getString(Media3ExportWorker.KEY_FAILURE_REASON)}", WorkInfo.State.SUCCEEDED, info.state)
             val reference = info.outputData.getString(Media3ExportWorker.KEY_OUTPUT_REFERENCE)
             assertNotNull(reference)
             val output = File(Uri.parse(requireNotNull(reference)).path!!)

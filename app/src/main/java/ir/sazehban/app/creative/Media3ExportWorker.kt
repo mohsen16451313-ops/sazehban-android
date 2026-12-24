@@ -93,12 +93,18 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
                     .putLong(KEY_OUTPUT_BYTES, output.metadata["bytes"]?.toLongOrNull() ?: 0L)
                     .putString(KEY_SHA256, output.metadata["sha256"])
                     .build())
-            } else Result.failure()
-        } catch (_: InterruptedException) {
+            } else Result.failure(androidx.work.Data.Builder()
+                .putString(KEY_FAILURE_REASON, result.failures.joinToString("; ") { "${it.taskId}: ${it.reason}" }.take(1_000))
+                .build())
+        } catch (error: InterruptedException) {
             cancellation.set(true)
-            Result.failure()
-        } catch (_: Exception) {
-            Result.failure()
+            Result.failure(androidx.work.Data.Builder()
+                .putString(KEY_FAILURE_REASON, error.message ?: "تدوین لغو شد.")
+                .build())
+        } catch (error: Exception) {
+            Result.failure(androidx.work.Data.Builder()
+                .putString(KEY_FAILURE_REASON, "${error.javaClass.simpleName}: ${error.message}".take(1_000))
+                .build())
         } finally {
             orchestrator.close()
         }
@@ -116,6 +122,7 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
         const val KEY_OUTPUT_BYTES = "output_bytes"
         const val KEY_SHA256 = "sha256"
         const val KEY_PROGRESS = "progress"
+        const val KEY_FAILURE_REASON = "failure_reason"
         const val PARAM_IMAGES = "image_uris"
         const val PARAM_SECONDS = "seconds_per_image"
         const val PARAM_AUDIO = "audio_uri"
