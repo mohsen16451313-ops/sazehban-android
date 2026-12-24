@@ -142,6 +142,52 @@ class LegacyProjectIndexMigrationInstrumentedTest {
     }
 
     @Test
+    fun restoringBackupExpensesCreatesProjectAndNeverOverwritesExistingRows() = runBlocking {
+        val projectName = "پروژه بازیابی"
+        val existing = LegacyExpenseMigration.saveNewExpense(
+            database,
+            LegacyProjectIndexMigration.ORGANIZATION_ID,
+            projectName,
+            "هزینه موجود",
+            1000L,
+            "ثبت‌کننده"
+        )
+        val records = listOf(
+            LegacyExpenseRecord("هزینه پشتیبان", 2000L, projectName, "کاربر پشتیبان")
+        )
+
+        val first = LegacyExpenseMigration.importRestoredExpenses(
+            database,
+            LegacyProjectIndexMigration.ORGANIZATION_ID,
+            projectName,
+            records,
+            backupFingerprint = "backup-fingerprint-1"
+        )
+        val second = LegacyExpenseMigration.importRestoredExpenses(
+            database,
+            LegacyProjectIndexMigration.ORGANIZATION_ID,
+            projectName,
+            records,
+            backupFingerprint = "backup-fingerprint-1"
+        )
+        val rows = database.finance().expenses(
+            LegacyProjectIndexMigration.ORGANIZATION_ID,
+            LegacyExpenseMigration.projectId(projectName)
+        )
+        val project = database.projects().findByNameForOrganization(
+            LegacyProjectIndexMigration.ORGANIZATION_ID,
+            projectName
+        )
+
+        assertEquals(1, first)
+        assertEquals(0, second)
+        assertEquals(2, rows.size)
+        assertTrue(rows.any { it.id == existing.id && it.amount == 1000L })
+        assertTrue(rows.any { it.title == "هزینه پشتیبان" && it.approvalState == "RESTORED_UNVERIFIED" })
+        assertEquals(projectName, project?.name)
+    }
+
+    @Test
     fun globalLegacyExpenseListIsImportedOnlyOnceAcrossProjects() = runBlocking {
         preferences.edit().putString(
             "expenses",
