@@ -73,6 +73,10 @@ private fun BackendConnectionScreen(onClose: () -> Unit) {
                 }
                 .onFailure {
                     engineReady = false
+                    if (remoteEnabled) {
+                        remoteEnabled = false
+                        BackendSecureStore.setRemoteEnabled(context, false)
+                    }
                     status = it.message ?: "دریافت وضعیت موتورها ناموفق بود."
                 }
         }
