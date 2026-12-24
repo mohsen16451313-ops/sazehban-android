@@ -464,12 +464,15 @@ private fun AiAssistantScreen(projectName: String) {
                     }
                 }
             } catch (error: Exception) {
-                val failureMessage = error.message ?: "اجرای موتور داخلی ناموفق بود."
-                answer = failureMessage
+                val failureMessage = error.message ?: "خطای نامشخص در موتور داخلی"
+                val safeMessage = "در پردازش این درخواست مشکلی پیش آمد. هیچ رکورد یا اطلاعات پروژه‌ای تغییر نکرد. می‌توانید علت را در «امکانات بیشتر ← جزئیات فنی موتور» بررسی کنید."
+                engineDetailsText = failureMessage
+                showEngineDetails = false
+                answer = safeMessage
                 activeSessionId?.let { sessionId ->
-                    runCatching { persistChatMessage(sessionId, "ASSISTANT", failureMessage) }
+                    runCatching { persistChatMessage(sessionId, "ASSISTANT", safeMessage) }
                 }
-                status = failureMessage
+                status = "پردازش ناموفق بود؛ جزئیات فنی در امکانات بیشتر موجود است."
             } finally {
                 busy = false
             }
