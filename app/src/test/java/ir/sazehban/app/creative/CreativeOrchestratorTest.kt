@@ -230,31 +230,71 @@ class CreativeOrchestratorTest {
         }
     }
 
-    @Test fun checkpointFailureDoesNotImmediatelyRegenerateOutput() {
-        val calls = AtomicInteger()
-        val failingCheckpoint = object : CreativeOrchestrationCheckpoint {
-            override fun completed(projectId: String, taskId: String, idempotencyKey: String) = null
+    @Test fun checkpointPersistenceFailureDoesNotPenalizeEngineOrCallMarkFailed() {
+        val firstTaskCalls = AtomicInteger()
+        val markFailedCalls = AtomicInteger()
+        val secondTaskStarted = CountDownLatch(1)
+        val checkpoint = object : CreativeOrchestrationCheckpoint {
+            private val saved = mutableMapOf<String, CreativeTaskOutput>()
+            override fun completed(projectId: String, taskId: String, idempotencyKey: String): CreativeTaskOutput? =
+                synchronized(saved) { saved["$projectId::$taskId::$idempotencyKey"] }
+
             override fun markCompleted(
                 projectId: String, taskId: String, idempotencyKey: String, output: CreativeTaskOutput
             ) {
-                error("disk unavailable")
+                if (taskId == "checkpoint-fails") error("disk unavailable")
+                synchronized(saved) { saved["$projectId::$taskId::$idempotencyKey"] = output }
             }
-            override fun markFailed(projectId: String, taskId: String, reason: String, retryable: Boolean) = Unit
+
+            override fun markFailed(projectId: String, taskId: String, reason: String, retryable: Boolean) {
+                markFailedCalls.incrementAndGet()
+            }
         }
         val engine = object : CreativeTaskEngine {
             override val engineId = "engine"
             override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
-                calls.incrementAndGet()
-                return CreativeTaskOutput("generated-once", 90)
+                if (input.task.taskId == "checkpoint-fails") firstTaskCalls.incrementAndGet()
+                if (input.task.taskId == "must-still-run") secondTaskStarted.countDown()
+                return CreativeTaskOutput("generated-${input.task.taskId}", 90)
             }
         }
-        val orchestrator = CreativeOrchestrator(budget, listOf(engine), failingCheckpoint, retryBaseDelayMs = 0)
+        val serialBudget = budget.copy(maxParallelTasks = 1)
+        val orchestrator = CreativeOrchestrator(
+            serialBudget,
+            listOf(engine),
+            checkpoint,
+            retryBaseDelayMs = 0,
+            maxConsecutiveEngineFailures = 1,
+            circuitCooldownMs = 10_000L
+        )
+        var result: CreativeOrchestrationResult? = null
+        val worker = Thread {
+            result = orchestrator.execute(
+                "project-checkpoint",
+                listOf(task("checkpoint-fails", attempts = 3), task("must-still-run", attempts = 1))
+            )
+        }
         try {
-            val result = orchestrator.execute("project-checkpoint", listOf(task("checkpoint-task", attempts = 3)))
-            assertFalse(result.successful)
-            assertEquals("checkpoint failure must not trigger engine retries", 1, calls.get())
+            worker.start()
+            val secondTaskWasScheduled = secondTaskStarted.await(2, TimeUnit.SECONDS)
+            if (!secondTaskWasScheduled) orchestrator.close()
+            assertTrue(
+                "checkpoint persistence failure must not open the engine circuit",
+                secondTaskWasScheduled
+            )
+            worker.join(2_000)
+            assertFalse("orchestration should finish after both tasks", worker.isAlive)
+            assertNotNull(result)
+            assertFalse(result!!.successful)
+            assertEquals("successful generation must not be retried after checkpoint failure", 1, firstTaskCalls.get())
+            assertEquals("persistence failure must not call markFailed", 0, markFailedCalls.get())
+            assertTrue(result!!.failures.any {
+                it.taskId == "checkpoint-fails" && it.reason.contains("checkpoint")
+            })
+            assertTrue(result!!.outputs.containsKey("must-still-run"))
         } finally {
             orchestrator.close()
+            worker.join(1_000)
         }
     }
 
