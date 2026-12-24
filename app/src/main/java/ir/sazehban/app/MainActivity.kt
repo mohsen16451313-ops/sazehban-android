@@ -42,6 +42,7 @@ import java.util.Locale
 import androidx.room.withTransaction
 import ir.sazehban.app.data.SazehbanDatabase
 import ir.sazehban.app.data.LegacyProjectIndexMigration
+import ir.sazehban.app.data.LegacyExpenseMigration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -363,6 +364,8 @@ private fun SazehbanApp() {
     var title by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var expenseRecorder by remember { mutableStateOf("") }
+    var isSavingExpense by remember(project) { mutableStateOf(false) }
+    var expenseStorageReady by remember(project) { mutableStateOf(false) }
     var expenseSearch by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -471,6 +474,31 @@ private fun SazehbanApp() {
                 SazehbanDatabase.get(context).projectProfiles().units("local-default-organization", scopedProjectId)
             }
         }.getOrDefault(emptyList())
+    }
+    LaunchedEffect(project) {
+        expenseStorageReady = false
+        val database = SazehbanDatabase.get(context)
+        val projectId = LegacyExpenseMigration.projectId(project)
+        runCatching {
+            withContext(Dispatchers.IO) {
+                LegacyExpenseMigration.migrateProjectOnce(
+                    preferences = prefs,
+                    database = database,
+                    organizationId = LegacyProjectIndexMigration.ORGANIZATION_ID,
+                    projectName = project
+                )
+                database.finance().expenses(LegacyProjectIndexMigration.ORGANIZATION_ID, projectId)
+            }
+        }.onSuccess { storedExpenses ->
+            expenses.clear()
+            expenses.addAll(storedExpenses.map { row ->
+                Expense(row.title, row.amount, project, row.employeeName)
+            })
+            expenseStorageReady = true
+            error = ""
+        }.onFailure { failure ->
+            error = "هزینه‌ها از پایگاه داده بارگذاری نشدند؛ داده‌های قدیمی حفظ شده‌اند. ${failure.message.orEmpty()}"
+        }
     }
     val total = expenses.sumOf { it.amount }
     var financeDashboardRows by remember(project) {
@@ -699,6 +727,7 @@ private fun SazehbanApp() {
                                     Text("پرونده و عملیات پروژه", fontWeight = FontWeight.Bold, color = Ink)
                                     Text("تمام مشخصات، واحدها، مالکین، گردش مالی و ابزارهای اجرایی پروژه از صفحه پرونده جامع قابل دسترسی است.", color = Muted, style = MaterialTheme.typography.bodySmall)
                                     Button(
+                                        enabled = expenseStorageReady && !isSavingExpense,
                                         onClick = { context.startActivity(Intent(context, ProjectWorkspaceActivity::class.java).putExtra("project_name", project)) },
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(14.dp),
@@ -1055,19 +1084,41 @@ private fun SazehbanApp() {
                                             val activeProjectName = project.trim()
                                             if (title.isBlank() || expenseRecorder.isBlank() || activeProjectName.isBlank() || value == null || value <= 0L) {
                                                 error = "نام ثبت‌کننده، پروژه، شرح و مبلغ معتبر را وارد کنید."
+                                            } else if (!expenseStorageReady || isSavingExpense) {
+                                                error = "پایگاه داده هزینه‌ها هنوز آماده نیست؛ پس از تکمیل بارگذاری دوباره تلاش کنید."
                                             } else {
-                                                expenses.add(0, Expense(title.trim(), value, activeProjectName, expenseRecorder.trim()))
-                                                saveExpenses(prefs, expenses, activeProjectName)
-                                                title = ""
-                                                amount = ""
-                                                expenseRecorder = ""
-                                                error = ""
+                                                isSavingExpense = true
+                                                projectRenameScope.launch {
+                                                    val saved = runCatching {
+                                                        withContext(Dispatchers.IO) {
+                                                            LegacyExpenseMigration.saveNewExpense(
+                                                                database = SazehbanDatabase.get(context),
+                                                                organizationId = LegacyProjectIndexMigration.ORGANIZATION_ID,
+                                                                projectName = activeProjectName,
+                                                                title = title.trim(),
+                                                                amountRial = value,
+                                                                recordedBy = expenseRecorder.trim()
+                                                            )
+                                                        }
+                                                    }
+                                                    saved.onSuccess { row ->
+                                                        expenses.add(0, Expense(row.title, row.amount, activeProjectName, row.employeeName))
+                                                        saveExpenses(prefs, expenses, activeProjectName)
+                                                        title = ""
+                                                        amount = ""
+                                                        expenseRecorder = ""
+                                                        error = ""
+                                                    }.onFailure { failure ->
+                                                        error = "ثبت هزینه در پایگاه داده انجام نشد: ${failure.message.orEmpty()}"
+                                                    }
+                                                    isSavingExpense = false
+                                                }
                                             }
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(14.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Navy)
-                                    ) { Text(tr("ذخیره هزینه")) }
+                                    ) { Text(if (isSavingExpense) tr("در حال ثبت…") else tr("ذخیره هزینه")) }
                                 }
                             }
                         }
