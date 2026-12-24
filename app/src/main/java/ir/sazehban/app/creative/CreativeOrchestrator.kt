@@ -126,7 +126,8 @@ class CreativeOrchestrator(
     private val checkpoint: CreativeOrchestrationCheckpoint,
     private val retryBaseDelayMs: Long = 150L,
     private val maxConsecutiveEngineFailures: Int = 3,
-    private val circuitCooldownMs: Long = 30_000L
+    private val circuitCooldownMs: Long = 30_000L,
+    private val healthMonitor: CreativeEngineHealthMonitor = CreativeEngineHealthMonitor()
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
     private val openCircuitsUntil = mutableMapOf<String, Long>()
@@ -259,7 +260,7 @@ class CreativeOrchestrator(
                     reserve(task, true)
                     pending.remove(task.taskId)
                     val future = completion.submit(Callable {
-                        runTask(projectId, task, engine, dependencyOutputs, executionCancellation)
+                        runTask(projectId, task, engine, dependencyOutputs, executionCancellation, healthMonitor)
                     })
                     running[future] = task
                     peakParallel = maxOf(peakParallel, running.size)
@@ -365,10 +366,12 @@ class CreativeOrchestrator(
         task: CreativeTaskSpec,
         engine: CreativeTaskEngine,
         dependencies: Map<String, String>,
-        cancelled: AtomicBoolean
+        cancelled: AtomicBoolean,
+        healthMonitor: CreativeEngineHealthMonitor
     ): CompletedTask {
         var last: Exception? = null
         repeat(task.maxAttempts) { attempt ->
+            val startedAtNanos = System.nanoTime()
             if (cancelled.get() || Thread.currentThread().isInterrupted) {
                 throw InterruptedException("وظیفه لغو شد.")
             }
@@ -384,6 +387,10 @@ class CreativeOrchestrator(
                 throw error
             } catch (error: Exception) {
                 last = error
+                healthMonitor.recordFailure(
+                    task.engineId,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAtNanos).coerceAtLeast(0L)
+                )
                 if (attempt + 1 < task.maxAttempts) {
                     val delay = retryBaseDelayMs * (1L shl attempt.coerceAtMost(10))
                     if (delay > 0L) {
@@ -398,6 +405,13 @@ class CreativeOrchestrator(
                 return@repeat
             }
 
+            // Record engine quality separately from checkpoint persistence.
+            // A storage failure must not rewrite a successful engine observation.
+            healthMonitor.recordSuccess(
+                task.engineId,
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAtNanos).coerceAtLeast(0L),
+                output.qualityScore
+            )
             // Checkpoint failure is not an engine failure: never regenerate immediately.
             // A later resume must reuse the same idempotency key at the provider boundary.
             try {
