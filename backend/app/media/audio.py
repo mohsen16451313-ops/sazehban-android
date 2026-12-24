@@ -4,7 +4,6 @@ import os
 import wave
 from pathlib import Path
 
-import numpy as np
 
 
 class LocalAudioUnavailable(RuntimeError):
@@ -17,6 +16,10 @@ def piper_model_path() -> Path | None:
         return None
     path = Path(value).resolve()
     return path if path.is_file() and Path(str(path) + ".json").is_file() else None
+
+
+def piper_model_configured() -> bool:
+    return piper_model_path() is not None
 
 
 def piper_voice_ready() -> bool:
@@ -47,6 +50,8 @@ def synthesize_persian_narration(text: str, output_path: Path) -> None:
 def generate_original_ambient_score(output_path: Path, duration_seconds: int,
                                     sample_rate: int = 22050) -> None:
     """Create an original, deterministic ambient pad locally; no music API or sample is used."""
+    import numpy as np
+
     duration = max(6, min(30, int(duration_seconds)))
     count = duration * sample_rate
     time = np.arange(count, dtype=np.float32) / sample_rate
@@ -62,11 +67,11 @@ def generate_original_ambient_score(output_path: Path, duration_seconds: int,
     right = np.zeros(count, dtype=np.float32)
     for index, chord in enumerate(chords):
         mask = section == index
-        local_t = time[mask]
+        local_t = time[mask] - index * (duration / 4)
         if local_t.size == 0:
             continue
-        envelope = np.minimum(1.0, local_t / 1.8) * np.minimum(
-            1.0, (duration / 4 - local_t) / 1.8
+        envelope = np.minimum(1.0, local_t / 0.45) * np.minimum(
+            1.0, (duration / 4 - local_t) / 0.45
         )
         envelope = np.clip(envelope, 0.0, 1.0)
         for note_index, frequency in enumerate(chord):
