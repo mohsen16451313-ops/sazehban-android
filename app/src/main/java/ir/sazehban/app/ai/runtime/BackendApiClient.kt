@@ -39,6 +39,11 @@ data class BackendMessage(
     val jobId: String?
 )
 
+data class BackendEngineStatus(
+    val ready: Boolean,
+    val message: String
+)
+
 /**
  * Server URL and organization label are non-secret preferences.
  * The bearer token is encrypted with an Android Keystore AES-GCM key.
@@ -215,7 +220,7 @@ object BackendApiClient {
             ?: throw IOException("سرور توکن ورود معتبر برنگرداند.")
     }
 
-    suspend fun engineStatus(context: Context): String = withContext(Dispatchers.IO) {
+    suspend fun engineStatus(context: Context): BackendEngineStatus = withContext(Dispatchers.IO) {
         val token = BackendSecureStore.accessToken(context)
             ?: throw IOException("ابتدا به سرور وارد شوید.")
         val result = execute(
@@ -223,19 +228,21 @@ object BackendApiClient {
             "GET", null, token
         )
         val providers = result.optJSONArray("providers") ?: JSONArray()
-        if (providers.length() == 0) {
+        val ready = result.optString("router_status") == "ready"
+        val message = if (providers.length() == 0) {
             "اتصال برقرار است؛ هنوز هیچ موتور متنی فعالی در سرور تنظیم نشده است."
         } else {
             buildString {
-                append("وضعیت مسیریاب: ").append(result.optString("router_status")).append('\n')
+                append("وضعیت مسیریاب: ").append(result.optString("router_status")).append('\\n')
                 for (i in 0 until providers.length()) {
                     val item = providers.optJSONObject(i) ?: continue
                     append(item.optString("provider_key"))
                         .append(" — ").append(item.optString("status"))
-                        .append(" — ").append(item.optString("model")).append('\n')
+                        .append(" — ").append(item.optString("model")).append('\\n')
                 }
             }.trim()
         }
+        BackendEngineStatus(ready, message)
     }
 
     suspend fun enqueueChat(
