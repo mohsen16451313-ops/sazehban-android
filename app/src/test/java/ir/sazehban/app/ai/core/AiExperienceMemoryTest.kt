@@ -52,7 +52,7 @@ class AiExperienceMemoryTest {
             feedback(
                 id = index.toString(),
                 request = "گزارش هزینه پروژه",
-                correction = if (index <= 2) "یک اصلاح تکراری" else "اصلاح شماره $index",
+                correction = if (index >= 4) "یک اصلاح تکراری" else "اصلاح شماره $index",
                 createdAt = index.toLong()
             )
         }
