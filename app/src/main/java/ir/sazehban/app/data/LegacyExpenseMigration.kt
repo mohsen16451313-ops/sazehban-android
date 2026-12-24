@@ -134,6 +134,51 @@ internal object LegacyExpenseMigration {
         return insertedCount
     }
 
+    suspend fun importRestoredExpenses(
+        database: SazehbanDatabase,
+        organizationId: String,
+        projectName: String,
+        records: List<LegacyExpenseRecord>,
+        backupFingerprint: String
+    ): Int {
+        require(projectName.isNotBlank() && backupFingerprint.isNotBlank())
+        var insertedCount = 0
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            val existingProject = database.projects().findByNameForOrganization(organizationId, projectName)
+            if (existingProject == null) {
+                database.projects().insertIfAbsent(
+                    LocalProjectEntity(
+                        id = projectId(projectName),
+                        organizationId = organizationId,
+                        name = projectName,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            } else if (existingProject.archived) {
+                check(database.projects().restoreByNameForOrganization(organizationId, projectName, now) == 1) {
+                    "بازیابی پروژه مقصد انجام نشد."
+                }
+            }
+            records.forEachIndexed { index, record ->
+                val source = listOf(
+                    "restore", backupFingerprint, index.toString(), record.title,
+                    record.amountRial.toString(), record.projectName, record.recordedBy
+                ).joinToString("\u001f")
+                val stableId = MessageDigest.getInstance("SHA-256")
+                    .digest(source.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+                val entity = toEntity(record, organizationId, stableId, now = 0L).copy(
+                    approvalState = "RESTORED_UNVERIFIED",
+                    note = "بازیابی از فایل پشتیبان؛ تاریخ، وضعیت تأیید و وضعیت پرداخت در داده مبدأ قابل احراز نیست."
+                )
+                if (database.finance().insertExpenseIfAbsent(entity) != -1L) insertedCount++
+            }
+        }
+        return insertedCount
+    }
+
     suspend fun saveNewExpense(
         database: SazehbanDatabase,
         organizationId: String,
