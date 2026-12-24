@@ -275,7 +275,7 @@ private fun PersianGeometryMark(modifier: Modifier = Modifier) {
     }
 }
 @Composable
-private fun EngineStatusRow(title: String, status: String, detail: String), onSettings: () -> Unit {
+private fun EngineStatusRow(title: String, status: String, detail: String, onSettings: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
