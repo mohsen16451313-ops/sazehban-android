@@ -166,6 +166,9 @@ interface LocalProjectDao {
     @Query("UPDATE local_projects SET archived = 0, updatedAt = :updatedAt WHERE organizationId = :organizationId AND name = :name COLLATE NOCASE")
     suspend fun restoreByNameForOrganization(organizationId: String, name: String, updatedAt: Long): Int
 
+    @Query("UPDATE local_projects SET archived = 1, updatedAt = :updatedAt WHERE organizationId = :organizationId AND name = :name COLLATE NOCASE AND archived = 0")
+    suspend fun archiveByNameForOrganization(organizationId: String, name: String, updatedAt: Long): Int
+
     @Query("SELECT * FROM local_projects WHERE id = :projectId AND organizationId = :organizationId LIMIT 1")
     suspend fun findByIdForOrganization(projectId: String, organizationId: String): LocalProjectEntity?
 
