@@ -20,8 +20,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.3,<9.0", "psycopg[binary,pool]>=3.2,<4.0", "PyYAML>=6.0,<7.0"]
+media = ["torch>=2.4", "diffusers>=0.32", "transformers>=4.45", "accelerate>=1.0", "safetensors>=0.4"]
 
-[project.optional-dependencies.media]\ndiffusers = ["torch>=2.4", "diffusers>=0.32", "transformers>=4.45", "accelerate>=1.0", "safetensors>=0.4"]\n\n[tool.setuptools.packages.find]
+[tool.setuptools.packages.find]
 where = ["."]
 include = ["app*"]
 
