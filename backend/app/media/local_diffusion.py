@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from collections.abc import Callable
 
 from app.media.storyboard import Storyboard, create_storyboard
 
@@ -44,7 +45,7 @@ def _run(command: list[str], timeout: int = 300) -> None:
         raise RuntimeError("Local media processing command failed")
 
 
-def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: str | Path | None = None) -> bytes | Path:
+def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: str | Path | None = None, progress_callback: Callable[[int], None] | None = None) -> bytes | Path:
     """Offline multi-shot text-to-video pipeline using locally stored model weights.
 
     Each storyboard shot is rendered as a keyframe with SDXL, animated with
@@ -111,6 +112,8 @@ def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: s
                     frame.save(shot_dir / f"frame-{frame_index:04d}.png")
                 del keyframe, frames
                 torch.cuda.empty_cache()
+                if progress_callback is not None:
+                    progress_callback(10 + int(80 * shot.index / len(storyboard.shots)))
         except LocalModelUnavailable:
             raise
         except Exception as exc:
