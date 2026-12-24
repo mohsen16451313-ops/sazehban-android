@@ -33,6 +33,19 @@ class CreativeEngineHealthMonitorTest {
         assertEquals(listOf("fast-good"), monitor.snapshot().map { it.engineId })
     }
 
+    @Test fun latencyAverageIncludesFailuresBeforeSuccess() {
+        val monitor = CreativeEngineHealthMonitor()
+        monitor.recordFailure("provider", 500)
+        monitor.recordSuccess("provider", 100, 90)
+
+        val stats = monitor.snapshot().single()
+        assertEquals(2L, stats.attempts)
+        assertEquals(1L, stats.failures)
+        assertEquals(1L, stats.successes)
+        assertEquals(420.0, stats.averageLatencyMs, 0.001)
+        assertEquals(90.0, stats.averageQuality, 0.001)
+    }
+
     @Test fun rejectsInvalidMeasurements() {
         val monitor = CreativeEngineHealthMonitor()
         try {
