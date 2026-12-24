@@ -29,4 +29,17 @@ class LocalConversationResponderTest {
     @Test fun respondsToCapabilityQuestion() {
         assertTrue(LocalConversationResponder.reply("چه کارهایی می‌تونی انجام بدی؟")!!.contains("مدل زبانی مولد"))
     }
+
+    @Test fun startsAnExplicitGettingToKnowConversation() {
+        val reply = LocalConversationResponder.reply("می‌خوام من رو بشناسی ابتدا")
+        assertNotNull(reply)
+        assertTrue(reply!!.contains("چه نقشی داری"))
+        assertTrue(reply.contains("اطلاعات خصوصی"))
+    }
+
+    @Test fun explainsCurrentKnowledgeWithoutPretendingToKnowTheUser() {
+        val reply = LocalConversationResponder.reply("تو منو می‌شناسی؟")
+        assertNotNull(reply)
+        assertTrue(reply!!.contains("حدس"))
+    }
 }
