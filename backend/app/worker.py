@@ -73,9 +73,9 @@ async def write_engine_events(database, organization_id, job_id, events):
 async def process_job(database: Database, job: dict, settings):
     org_id, job_id, payload = job["organization_id"], job["id"], job["payload"]
     audit = MemoryAudit()
-    engines = configured_engines(settings.providers)
+    engines = configured_engines(settings.providers) if settings.external_ai_enabled else []
     result = None
-    error_code = "NO_PROVIDER_CONFIGURED"
+    error_code = "NO_PROVIDER_CONFIGURED" if settings.external_ai_enabled else "EXTERNAL_AI_DISABLED"
     if engines:
         router = EngineRouter(engines, audit, max_concurrency=2)
         try:
@@ -122,7 +122,8 @@ async def process_job(database: Database, job: dict, settings):
                 """, (org_id, job_id, job_id, result.provider_key)
             )
         else:
-            retry = job["attempts"] < settings.worker_max_attempts
+            retry = (job["attempts"] < settings.worker_max_attempts
+                     and error_code not in {"NO_PROVIDER_CONFIGURED", "EXTERNAL_AI_DISABLED"})
             await connection.execute(
                 """
                 UPDATE background_jobs

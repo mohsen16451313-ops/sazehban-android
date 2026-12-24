@@ -35,6 +35,9 @@ organizational AI product is production-complete.
    role must not own tables, be superuser, or have BYPASSRLS.
 3. Copy `.env.example` to a protected environment file and replace every
    placeholder. Configure at least one provider and its separate API-key env var.
+   External provider processing is disabled by default; set
+   `SAZEHBAN_EXTERNAL_AI_ENABLED=true` only after the organization has approved
+   sending prompts to the configured provider. Provider endpoints must use HTTPS.
 4. Install: `pip install -e ".[dev]"`.
 5. Start API: `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 6. Start a separate worker: `python -m app.worker`.
@@ -46,7 +49,8 @@ preserving a worker boundary; Redis can be introduced behind the queue interface
 when throughput requires it.
 
 ## Important limits
-- Provider adapters in this slice support OpenAI-compatible text/code chat only.
+- External provider calls are disabled by default and require an explicit server-side
+  opt-in. Provider adapters in this slice support OpenAI-compatible text/code chat only.
   Image/video/audio generation, mathematics execution, tools, streaming and
   provider credential management UI are not implemented.
 - Cost estimates are preflight estimates. Actual provider usage is checked

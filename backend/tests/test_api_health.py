@@ -9,7 +9,7 @@ def settings_without_database():
         database_url=None, jwt_secret=None, bootstrap_token=None,
         jwt_issuer="sazehban-test", jwt_audience="sazehban-test-client",
         jwt_ttl_minutes=60, max_request_cost_minor=100,
-        max_output_tokens=4096, worker_poll_seconds=1.0,
+        max_output_tokens=4096, worker_poll_seconds=1.0, external_ai_enabled=False,
         worker_max_attempts=3, providers=(),
     )
 

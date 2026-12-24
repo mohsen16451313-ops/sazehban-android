@@ -5,6 +5,7 @@ import os
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
+from urllib.parse import urlparse
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class Settings:
     max_output_tokens: int
     worker_poll_seconds: float
     worker_max_attempts: int
+    external_ai_enabled: bool
     providers: tuple[ProviderConfig, ...]
 
 
@@ -55,6 +57,11 @@ def _provider_configs(raw: str) -> tuple[ProviderConfig, ...]:
         api_key_env = str(item.get("api_key_env", "")).strip()
         if not all((key, base_url, model, api_key_env)) or key in seen:
             raise ValueError("Provider key, base_url, model and unique api_key_env are required")
+        parsed_url = urlparse(base_url)
+        if parsed_url.scheme != "https" and parsed_url.hostname not in {"localhost", "127.0.0.1"}:
+            raise ValueError("Provider base_url must use HTTPS except for local development")
+        if parsed_url.username or parsed_url.password:
+            raise ValueError("Provider credentials must not be embedded in base_url")
         tasks = tuple(str(t) for t in item.get("tasks", ["text"]))
         if not tasks or any(t not in {"text", "code"} for t in tasks):
             raise ValueError("This MVP enables only text and code provider tasks")
@@ -90,5 +97,6 @@ def get_settings() -> Settings:
         max_output_tokens=max(128, min(32768, int(os.getenv("SAZEHBAN_MAX_OUTPUT_TOKENS", "4096")))),
         worker_poll_seconds=max(0.25, min(30.0, float(os.getenv("SAZEHBAN_WORKER_POLL_SECONDS", "1.0")))),
         worker_max_attempts=max(1, min(10, int(os.getenv("SAZEHBAN_WORKER_MAX_ATTEMPTS", "3")))),
+        external_ai_enabled=os.getenv("SAZEHBAN_EXTERNAL_AI_ENABLED", "false").lower() == "true",
         providers=_provider_configs(os.getenv("SAZEHBAN_AI_PROVIDERS", "")),
     )

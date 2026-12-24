@@ -116,7 +116,16 @@ async def enqueue_chat(
             """, (principal.organization_id, idem)
         )).fetchone()
         if previous is not None:
-            if previous["payload"].get("content") != body.content:
+            old_payload = previous["payload"]
+            same_request = (
+                old_payload.get("content") == body.content
+                and old_payload.get("task_type", "text") == body.task_type
+                and old_payload.get("max_cost_minor") == max_cost
+                and old_payload.get("max_output_tokens") == max_tokens
+                and (body.conversation_id is None
+                     or old_payload.get("conversation_id") == str(body.conversation_id))
+            )
+            if not same_request:
                 raise HTTPException(status_code=409, detail="Idempotency key already used")
             return {
                 "job_id": str(previous["id"]),
@@ -162,7 +171,16 @@ async def enqueue_chat(
                 WHERE organization_id=%s AND idempotency_key=%s
                 """, (principal.organization_id, idem)
             )).fetchone()
-            if existing is None or existing["payload"].get("content") != body.content:
+            old_payload = existing["payload"] if existing else {}
+            same_request = (
+                old_payload.get("content") == body.content
+                and old_payload.get("task_type", "text") == body.task_type
+                and old_payload.get("max_cost_minor") == max_cost
+                and old_payload.get("max_output_tokens") == max_tokens
+                and (body.conversation_id is None
+                     or old_payload.get("conversation_id") == str(body.conversation_id))
+            )
+            if not same_request:
                 raise HTTPException(status_code=409, detail="Idempotency key already used")
             return {
                 "job_id": str(existing["id"]),
