@@ -190,7 +190,7 @@ async def process_media_video(database: Database, job: dict, settings):
         destination.unlink(missing_ok=True)
         destination.with_name(destination.name + ".partial").unlink(missing_ok=True)
         code = getattr(exc, "code", type(exc).__name__.upper())
-        retryable = not isinstance(exc, (LocalModelUnavailable, ValueError))
+        retryable = not isinstance(exc, (LocalModelUnavailable, LocalAudioUnavailable, ValueError))
         await _fail_job(database, job, code, settings, "MEDIA_VIDEO_FAILED", retryable)
     finally:
         lease_task.cancel()
