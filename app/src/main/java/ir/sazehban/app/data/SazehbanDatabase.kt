@@ -377,6 +377,9 @@ interface AiResponseFeedbackDao {
     @Query("SELECT * FROM ai_response_feedback ORDER BY createdAt DESC LIMIT :limit")
     suspend fun recent(limit: Int = 100): List<AiResponseFeedbackEntity>
 
+    @Query("SELECT * FROM ai_response_feedback WHERE projectId = :projectId ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun recentForProject(projectId: String, limit: Int = 100): List<AiResponseFeedbackEntity>
+
     @Query("SELECT COUNT(*) FROM ai_response_feedback WHERE rating = :rating")
     suspend fun countByRating(rating: String): Int
 
