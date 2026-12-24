@@ -44,7 +44,7 @@ def _run(command: list[str], timeout: int = 300) -> None:
         raise RuntimeError("Local media processing command failed")
 
 
-def generate_local_video(prompt: str, duration_seconds: int = 12) -> bytes:
+def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: str | Path | None = None) -> bytes | Path:
     """Offline multi-shot text-to-video pipeline using locally stored model weights.
 
     Each storyboard shot is rendered as a keyframe with SDXL, animated with
@@ -150,4 +150,11 @@ def generate_local_video(prompt: str, duration_seconds: int = 12) -> bytes:
         ], timeout=180)
         if not output.is_file() or output.stat().st_size < 1024:
             raise RuntimeError("Local MP4 output is missing or invalid")
+        if output_path is not None:
+            destination = Path(output_path).resolve()
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            partial = destination.with_name(destination.name + ".partial")
+            shutil.copyfile(output, partial)
+            os.replace(partial, destination)
+            return destination
         return output.read_bytes()
