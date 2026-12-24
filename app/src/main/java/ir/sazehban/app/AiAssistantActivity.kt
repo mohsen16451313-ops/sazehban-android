@@ -80,8 +80,9 @@ private fun AiAssistantScreen(projectName: String) {
     DisposableEffect(localLanguageModel) {
         onDispose { localLanguageModel.close() }
     }
-    DisposableEffect(Unit) {
-        onDispose { speechPlayer?.release(); speechPlayer = null }
+    DisposableEffect(speechPlayer) {
+        val player = speechPlayer
+        onDispose { runCatching { player?.release() } }
     }
     var prompt by remember { mutableStateOf("") }
     var pendingClarificationRequest by remember { mutableStateOf("") }
@@ -792,17 +793,23 @@ private fun AiAssistantScreen(projectName: String) {
                                         runCatching { speechPlayer?.release() }
                                         val player = MediaPlayer()
                                         speechPlayer = player
-                                        player.setDataSource(file.absolutePath)
-                                        player.setOnPreparedListener { it.start(); speechStatus = "در حال پخش صدای محلی سازه‌بان." }
-                                        player.setOnCompletionListener { it.release(); if (speechPlayer === it) speechPlayer = null; speechStatus = "پخش پاسخ پایان یافت." }
-                                        player.setOnErrorListener { p, _, _ -> p.release(); if (speechPlayer === p) speechPlayer = null; speechStatus = "پخش فایل صوتی ناموفق بود."; true }
-                                        player.prepareAsync()
+                                        runCatching {
+                                            player.setDataSource(file.absolutePath)
+                                            player.setOnPreparedListener { it.start(); speechStatus = "در حال پخش صدای محلی سازه‌بان." }
+                                            player.setOnCompletionListener { it.release(); if (speechPlayer === it) speechPlayer = null; speechStatus = "پخش پاسخ پایان یافت." }
+                                            player.setOnErrorListener { p, _, _ -> p.release(); if (speechPlayer === p) speechPlayer = null; speechStatus = "پخش فایل صوتی ناموفق بود."; true }
+                                            player.prepareAsync()
+                                        }.onFailure {
+                                            player.release()
+                                            speechPlayer = null
+                                            speechStatus = "آماده‌سازی پخش صوت ناموفق بود: ${it.message ?: "خطای پخش"}"
+                                        }
                                     }
                                     .onFailure { speechStatus = "تولید گفتار ناموفق بود: ${it.message ?: "خطای موتور صوتی"}" }
                             }
                         }) { Text("خواندن پاسخ با صدای داخلی") }
                         OutlinedButton(enabled = speechPlayer != null, onClick = {
-                            speechPlayer?.runCatching { stop(); release() }
+                            runCatching { speechPlayer?.stop(); speechPlayer?.release() }
                             speechPlayer = null
                             speechStatus = "پخش گفتار متوقف شد."
                         }) { Text("توقف صدا") }
