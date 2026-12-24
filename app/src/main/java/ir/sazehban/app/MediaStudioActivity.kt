@@ -189,7 +189,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             status = "موتور گفتار گوشی هنوز آماده نیست."
             return
         }
-        val directory = File(context.cacheDir, "media_exports").apply { mkdirs() }
+        val directory = File(context.filesDir, "media_exports").apply { mkdirs() }
         val target = File(directory, "narration_${System.currentTimeMillis()}.wav")
         val utteranceId = "sazehban-narration-${System.currentTimeMillis()}"
         val languageStatus = engine.setLanguage(Locale("fa", "IR"))
@@ -227,6 +227,10 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         if (exporting) return
         if (images.isEmpty()) {
             status = "برای ساخت ویدئو دست‌کم یک تصویر انتخاب کنید."
+            return
+        }
+        if (images.size * secondsPerImage > 240) {
+            status = "برای پایداری پردازش پس‌زمینه، مدت هر خروجی حداکثر ۴ دقیقه است؛ تعداد تصاویر یا زمان نمایش را کاهش دهید."
             return
         }
         val imagePayload = JSONArray().apply { images.forEach { put(it.toString()) } }.toString()
@@ -360,7 +364,11 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 ) { Text(if (exporting) "در حال ساخت ویدئو…" else "ساخت ویدئوی MP4 روی گوشی") }
                 if (exporting) {
                     LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-                    Text("پیشرفت تقریبی: $progress٪")
+                    Text("درخواست در صف/حال پردازش است؛ پیشرفت دقیق موتور هنوز گزارش نمی‌شود.")
+                    OutlinedButton(
+                        onClick = { exportWorkId?.let { WorkManager.getInstance(context).cancelWorkById(it) } },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("لغو پردازش") }
                 }
                 Button(
                     onClick = { shareOutput() },

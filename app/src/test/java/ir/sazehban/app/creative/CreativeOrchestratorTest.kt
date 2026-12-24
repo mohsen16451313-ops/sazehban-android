@@ -298,4 +298,32 @@ class CreativeOrchestratorTest {
         }
     }
 
+    @Test fun taskParametersArePassedToEngineAndValidatedAtBoundary() {
+        val engine = object : CreativeTaskEngine {
+            override val engineId = "engine"
+            override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
+                assertEquals("hello", input.task.parameters["payload"])
+                return CreativeTaskOutput("parameter-output", 90)
+            }
+        }
+        val orchestrator = CreativeOrchestrator(budget, listOf(engine), MemoryCheckpoint())
+        try {
+            val result = orchestrator.execute("project-parameters", listOf(
+                task("parameter-task").copy(parameters = mapOf("payload" to "hello"))
+            ))
+            assertTrue(result.successful)
+            assertEquals("parameter-output", result.outputs["parameter-task"]?.outputReference)
+            try {
+                task("too-large").copy(parameters = mapOf("payload" to "x".repeat(8_193)))
+                    .validate(budget)
+                fail("oversized task parameter must be rejected")
+            } catch (_: IllegalArgumentException) {
+                // Expected: bounded immutable engine input contract.
+            }
+        } finally {
+            orchestrator.close()
+        }
+    }
+
+
 }

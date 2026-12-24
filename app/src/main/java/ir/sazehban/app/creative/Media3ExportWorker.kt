@@ -46,7 +46,8 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
             require(array.length() in 1..40)
             List(array.length()) { index -> array.getString(index).also { require(it.length in 1..2048) } }
         }.getOrElse { return Result.failure() }
-        if (seconds !in 2..15 || !requestId.matches(Regex("[a-f0-9]{32}"))) return Result.failure()
+        if (seconds !in 2..15 || images.size * seconds > 240 ||
+            !requestId.matches(Regex("[a-f0-9]{32}"))) return Result.failure()
 
         val engine = Media3ExportEngine(applicationContext, cancellation)
         val registry = CreativeEngineRegistry().apply {
