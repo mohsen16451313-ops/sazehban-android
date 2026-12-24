@@ -1,13 +1,18 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import Response
-from pydantic import BaseModel, Field
+import hashlib
+import os
+from pathlib import Path
+from uuid import UUID, uuid4
 
-from app.api.dependencies import require_permissions
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from psycopg.types.json import Jsonb
+
+from app.api.dependencies import get_database, require_permissions
+from app.core.database import Database
 from app.core.security import Principal
-from app.media.local_diffusion import LocalModelUnavailable, generate_local_video
 
 router = APIRouter(prefix="/api/v1/media", tags=["media"])
 
@@ -15,24 +20,118 @@ router = APIRouter(prefix="/api/v1/media", tags=["media"])
 class VideoRenderRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=4000)
     duration_seconds: int = Field(default=12, ge=6, le=30)
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=100)
 
 
-@router.post("/video/render", response_class=Response)
-async def render_video(
+def _media_root() -> Path:
+    return Path(os.getenv("SAZEHBAN_MEDIA_ROOT", "/var/lib/sazehban/media")).resolve()
+
+
+def _asset_path(storage_key: str) -> Path:
+    root = _media_root()
+    candidate = (root / storage_key).resolve()
+    if candidate == root or root not in candidate.parents:
+        raise HTTPException(status_code=500, detail="Invalid media asset location")
+    return candidate
+
+
+@router.post("/video/jobs", status_code=202)
+async def enqueue_video(
     body: VideoRenderRequest,
     principal: Principal = Depends(require_permissions("chat.use")),
-) -> Response:
-    del principal  # Authentication and tenant permission are enforced by dependency.
-    try:
-        mp4 = await run_in_threadpool(generate_local_video, body.prompt, body.duration_seconds)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except LocalModelUnavailable as exc:
-        raise HTTPException(status_code=503, detail="موتور محلی ویدئو آماده نیست؛ مدل‌های محلی و GPU باید روی سرور نصب شوند.") from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=500, detail="Local video rendering failed") from exc
-    return Response(
-        content=mp4, media_type="video/mp4",
-        headers={"Content-Disposition": 'attachment; filename="sazehban-video.mp4"',
-                 "Cache-Control": "no-store"},
-    )
+    database: Database = Depends(get_database),
+) -> dict:
+    prompt = body.prompt.strip()
+    if not prompt:
+        raise HTTPException(status_code=422, detail="شرح فیلم خالی است.")
+    idem = body.idempotency_key or str(uuid4())
+    payload = {
+        "prompt": prompt,
+        "duration_seconds": body.duration_seconds,
+        "requested_by": str(principal.user_id),
+    }
+    async with database.connection(principal.organization_id) as connection:
+        await connection.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+            (str(principal.organization_id), idem),
+        )
+        existing = await (await connection.execute(
+            """SELECT id,status,payload FROM background_jobs
+               WHERE organization_id=%s AND idempotency_key=%s""",
+            (principal.organization_id, idem),
+        )).fetchone()
+        if existing:
+            if (existing["payload"].get("prompt") != prompt or
+                existing["payload"].get("duration_seconds") != body.duration_seconds):
+                raise HTTPException(status_code=409, detail="کلید تکرار برای درخواست دیگری استفاده شده است.")
+            return {"job_id": str(existing["id"]), "status": existing["status"],
+                    "idempotent_replay": True}
+        row = await (await connection.execute(
+            """INSERT INTO background_jobs(
+                   organization_id,job_type,status,idempotency_key,payload
+               ) VALUES (%s,'ai_media_video','queued',%s,%s)
+               RETURNING id,status,created_at""",
+            (principal.organization_id, idem, Jsonb(payload)),
+        )).fetchone()
+        await connection.execute(
+            """INSERT INTO audit_logs(
+                   organization_id,actor_user_id,actor_type,action,resource_type,
+                   resource_id,request_id,result,metadata
+               ) VALUES (%s,%s,'user','MEDIA_VIDEO_ENQUEUED','background_job',
+                         %s,%s,'success',jsonb_build_object('duration_seconds',%s))""",
+            (principal.organization_id, principal.user_id, row["id"], row["id"],
+             body.duration_seconds),
+        )
+    return {"job_id": str(row["id"]), "status": "queued", "idempotent_replay": False}
+
+
+@router.get("/video/jobs/{job_id}")
+async def get_video_job(
+    job_id: UUID,
+    principal: Principal = Depends(require_permissions("chat.use")),
+    database: Database = Depends(get_database),
+) -> dict:
+    async with database.connection(principal.organization_id) as connection:
+        row = await (await connection.execute(
+            """SELECT j.id,j.status,j.progress_percent,j.attempts,j.last_error,
+                      j.created_at,j.completed_at,a.byte_size,a.sha256
+               FROM background_jobs j
+               LEFT JOIN media_assets a
+                 ON a.organization_id=j.organization_id AND a.job_id=j.id
+               WHERE j.organization_id=%s AND j.id=%s AND j.job_type='ai_media_video'""",
+            (principal.organization_id, job_id),
+        )).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="وضعیت درخواست ویدئو پیدا نشد.")
+    return {
+        "job_id": str(row["id"]), "status": row["status"],
+        "progress_percent": row["progress_percent"], "attempts": row["attempts"],
+        "error": ("پردازش ویدئو انجام نشد؛ جزئیات فنی در گزارش مدیر ثبت شده است."
+                  if row["last_error"] else None),
+        "created_at": row["created_at"], "completed_at": row["completed_at"],
+        "byte_size": row["byte_size"], "sha256": row["sha256"],
+        "download_url": (f"/api/v1/media/video/jobs/{job_id}/download"
+                         if row["byte_size"] else None),
+    }
+
+
+@router.get("/video/jobs/{job_id}/download", response_class=FileResponse)
+async def download_video(
+    job_id: UUID,
+    principal: Principal = Depends(require_permissions("chat.use")),
+    database: Database = Depends(get_database),
+) -> FileResponse:
+    async with database.connection(principal.organization_id) as connection:
+        row = await (await connection.execute(
+            """SELECT storage_key,byte_size FROM media_assets
+               WHERE organization_id=%s AND job_id=%s""",
+            (principal.organization_id, job_id),
+        )).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="فایل ویدئو هنوز آماده نیست.")
+    path = _asset_path(row["storage_key"])
+    if not path.is_file() or path.stat().st_size != row["byte_size"]:
+        raise HTTPException(status_code=410, detail="فایل خروجی در دسترس نیست.")
+    return FileResponse(path, media_type="video/mp4",
+                        filename=f"sazehban-{job_id}.mp4",
+                        headers={"Cache-Control": "private, no-store"})
