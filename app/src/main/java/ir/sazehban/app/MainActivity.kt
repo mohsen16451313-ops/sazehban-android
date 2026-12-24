@@ -440,6 +440,7 @@ private fun SazehbanApp() {
                     require(value > 0L) { "مبلغ یکی از هزینه‌ها معتبر نیست." }
                     restored.add(Expense(item.optString("title"), value, item.optString("project"), item.optString("recordedBy")))
                 }
+                val restoredExtras = linkedMapOf<String, String>()
                 val extraKeys = listOf("contractor_contracts", "ops_projects", "ops_employees", "ops_attendance", "ops_checks")
                 extraKeys.forEach { key ->
                     if (root.has(key)) {
@@ -449,16 +450,46 @@ private fun SazehbanApp() {
                             if (key == "contractor_contracts") convertLegacyContractsToRial(checkedArray)
                             else convertLegacyOperationsToRial(key, checkedArray)
                         }
-                        prefs.edit().putString(key, checkedArray.toString()).apply()
+                        restoredExtras[key] = checkedArray.toString()
                     }
                 }
-                val restoredProject = root.optString("project", project)
-                project = restoredProject
-                prefs.edit().putString("project_name", restoredProject).apply()
-                expenses.clear()
-                expenses.addAll(restored)
-                saveExpenses(prefs, expenses, project)
-                error = "بازیابی انجام شد؛ ${restored.size} هزینه بارگذاری شد."
+                val restoredProject = root.optString("project", project).trim()
+                require(restoredProject.isNotBlank()) { "نام پروژه داخل فایل پشتیبان معتبر نیست." }
+                val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(raw.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+                projectRenameScope.launch {
+                    val importResult = runCatching {
+                        withContext(Dispatchers.IO) {
+                            val records = restored.map { item ->
+                                ir.sazehban.app.data.LegacyExpenseRecord(
+                                    title = item.title,
+                                    amountRial = item.amount,
+                                    projectName = item.project.ifBlank { restoredProject },
+                                    recordedBy = item.recordedBy
+                                )
+                            }
+                            LegacyExpenseMigration.importRestoredExpenses(
+                                database = SazehbanDatabase.get(context),
+                                organizationId = LegacyProjectIndexMigration.ORGANIZATION_ID,
+                                projectName = restoredProject,
+                                records = records,
+                                backupFingerprint = fingerprint
+                            )
+                        }
+                    }
+                    importResult.onSuccess {
+                        restoredExtras.forEach { (key, value) -> prefs.edit().putString(key, value).apply() }
+                        project = restoredProject
+                        prefs.edit().putString("project_name", restoredProject).apply()
+                        expenses.clear()
+                        expenses.addAll(restored)
+                        saveExpenses(prefs, expenses, restoredProject)
+                        error = "بازیابی انجام شد؛ ${restored.size} هزینه به پایگاه داده منتقل شد. سوابق قبلی حذف نشدند."
+                    }.onFailure { failure ->
+                        error = "بازیابی هزینه‌ها در پایگاه داده انجام نشد؛ اطلاعات فعلی حفظ شدند. ${failure.message.orEmpty()}"
+                    }
+                }
             } catch (e: Exception) {
                 error = "بازیابی ناموفق بود: ${e.message ?: "فایل نامعتبر است."}"
             }
