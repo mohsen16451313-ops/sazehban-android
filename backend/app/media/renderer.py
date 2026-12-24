@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import tempfile
@@ -40,7 +39,8 @@ def render_motion_graphic(storyboard: Storyboard) -> bytes:
             title_file = root / f"title-{shot.index}.txt"
             body_file = root / f"body-{shot.index}.txt"
             title_file.write_text(shot.title, encoding="utf-8")
-            body_file.write_text(shot.description, encoding="utf-8")
+            import textwrap
+            body_file.write_text(textwrap.fill(shot.description, width=54), encoding="utf-8")
             clip = root / f"shot-{shot.index}.mp4"
             # Paths are generated locally; all process arguments are passed
             # without a shell. Text is read from files to avoid filter injection.
@@ -67,7 +67,7 @@ def render_motion_graphic(storyboard: Storyboard) -> bytes:
 
         concat_file = root / "concat.txt"
         concat_file.write_text(
-            "".join(f"file '{clip.as_posix()}'\\n" for clip in clips), encoding="utf-8"
+            "".join("file " + chr(39) + clip.as_posix() + chr(39) + chr(10) for clip in clips), encoding="utf-8"
         )
         output = root / "sazehban-output.mp4"
         completed = subprocess.run(
