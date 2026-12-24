@@ -41,6 +41,7 @@ import java.text.NumberFormat
 import java.util.Locale
 import androidx.room.withTransaction
 import ir.sazehban.app.data.SazehbanDatabase
+import ir.sazehban.app.data.LegacyProjectIndexMigration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -220,6 +221,15 @@ private fun SazehbanApp() {
             val legacy = prefs.getString("project_name", "پروژه نمونه")?.trim().orEmpty()
             if (legacy.isNotBlank() && !contains(legacy)) add(legacy)
             if (isEmpty()) add("پروژه نمونه")
+        }
+    }
+    LaunchedEffect(Unit) {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                LegacyProjectIndexMigration.migrateOnce(prefs, SazehbanDatabase.get(context))
+            }
+        }.onFailure { failure ->
+            projectMessage = "انتقال فهرست پروژه‌های قدیمی به پایگاه داده انجام نشد؛ اطلاعات قبلی حفظ شده است. ${failure.message.orEmpty()}"
         }
     }
     var showRenameProjectDialog by remember { mutableStateOf(false) }
