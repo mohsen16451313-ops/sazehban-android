@@ -21,3 +21,16 @@ def test_storyboard_rejects_empty_prompt():
 def test_storyboard_enforces_duration_bounds():
     with pytest.raises(ValueError):
         create_storyboard("یک سناریو", duration_seconds=5)
+
+
+def test_storyboard_bounds_number_of_shots_and_keeps_total_duration():
+    prompt = " ".join(f"صحنه شماره {i}." for i in range(1, 12))
+    result = create_storyboard(prompt, duration_seconds=17)
+    assert 3 <= len(result.shots) <= 5
+    assert result.total_seconds == 17
+    assert all(shot.duration_seconds >= 1 for shot in result.shots)
+
+
+def test_storyboard_rejects_duration_over_limit():
+    with pytest.raises(ValueError):
+        create_storyboard("سناریوی آزمایشی", duration_seconds=31)
