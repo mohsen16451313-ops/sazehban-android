@@ -16,6 +16,7 @@ organizational AI product is production-complete.
   environment variables and are never sent to the Android client.
 - Engine usage metadata and append-only audit events.
 - Safe engine-status endpoint and permission-gated paginated audit history.
+- Self-hosted storyboard planning and local FFmpeg MP4 motion-graphic rendering; no external API key or remote generation service is used.
 - Sales and inventory APIs: customers, products, warehouses, stock receipts,
   draft invoices, independently approved invoice issuance, stock depletion and
   daily/monthly sales reporting.
@@ -37,6 +38,7 @@ organizational AI product is production-complete.
 - `POST /api/v1/ai/chat` (202; returns a queue job ID)
 - `GET /api/v1/jobs/{job_id}`
 - `GET /api/v1/engines` (safe provider status; no secret values)
+- `POST /api/v1/media/video/render` (authenticated local MP4 motion-graphic renderer; prompt and duration in JSON)
 - `GET /api/v1/audit?limit=50&before_id=...` (permission-gated audit history)
 - `GET /api/v1/accounting/accounts`, `POST /api/v1/accounting/accounts`
 - `POST /api/v1/accounting/journal-entries`, `GET /api/v1/accounting/journal-entries`
@@ -93,10 +95,8 @@ preserving a worker boundary; Redis can be introduced behind the queue interface
 when throughput requires it.
 
 ## Important limits
-- External provider calls are disabled by default and require an explicit server-side
-  opt-in. Provider adapters in this slice support OpenAI-compatible text/code chat only.
-  Image/video/audio generation, mathematics execution, tools, streaming and
-  provider credential management UI are not implemented.
+- External provider calls are disabled by default. Text/code chat adapters remain separate from the local media renderer.
+- The first local video renderer creates animated typographic/storyboard scenes with FFmpeg. It is an executable self-hosted MP4 pipeline, but it does not yet synthesize photorealistic characters, natural scene footage, speech, or music. The media worker host must install FFmpeg with libx264 and a font with Arabic/Persian shaping support.
 - Cost estimates are preflight estimates. Actual provider usage is checked
   against the hard request cap after the response; a provider that bills beyond
   the cap is audited and its result is not returned.
