@@ -435,10 +435,12 @@ private fun SazehbanApp() {
                 val restored = mutableListOf<Expense>()
                 for (i in 0 until imported.length()) {
                     val item = imported.getJSONObject(i)
+                    val title = item.optString("title").trim()
                     val rawValue = item.optLong("amount", -1L)
                     val value = if (format == "sazehban-backup-v2") rawValue else runCatching { Math.multiplyExact(rawValue, 10L) }.getOrDefault(-1L)
+                    require(title.isNotBlank()) { "شرح یکی از هزینه‌ها خالی است." }
                     require(value > 0L) { "مبلغ یکی از هزینه‌ها معتبر نیست." }
-                    restored.add(Expense(item.optString("title"), value, item.optString("project"), item.optString("recordedBy")))
+                    restored.add(Expense(title, value, item.optString("project"), item.optString("recordedBy")))
                 }
                 val restoredExtras = linkedMapOf<String, String>()
                 val extraKeys = listOf("contractor_contracts", "ops_projects", "ops_employees", "ops_attendance", "ops_checks")
@@ -481,6 +483,7 @@ private fun SazehbanApp() {
                     importResult.onSuccess {
                         restoredExtras.forEach { (key, value) -> prefs.edit().putString(key, value).apply() }
                         project = restoredProject
+                        if (projects.none { it.equals(restoredProject, ignoreCase = true) }) projects.add(0, restoredProject)
                         prefs.edit().putString("project_name", restoredProject).apply()
                         expenses.clear()
                         expenses.addAll(restored)
