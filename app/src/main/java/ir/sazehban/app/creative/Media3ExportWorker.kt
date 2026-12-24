@@ -1,0 +1,211 @@
+package ir.sazehban.app.creative
+
+import android.content.Context
+import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import org.json.JSONArray
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * WorkManager-backed local MP4 export, coordinated and checkpointed by the
+ * creative orchestrator. Only URI references and bounded options enter Work Data.
+ */
+class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker(appContext, params) {
+    private val cancellation = AtomicBoolean(false)
+
+    override fun onStopped() {
+        cancellation.set(true)
+        super.onStopped()
+    }
+
+    override fun doWork(): Result {
+        val projectId = inputData.getString(KEY_PROJECT_ID) ?: return Result.failure()
+        val organizationId = inputData.getString(KEY_ORGANIZATION_ID) ?: return Result.failure()
+        val requestId = inputData.getString(KEY_REQUEST_ID) ?: return Result.failure()
+        val imagesJson = inputData.getString(KEY_IMAGE_URIS) ?: return Result.failure()
+        val seconds = inputData.getInt(KEY_SECONDS_PER_IMAGE, 5)
+        val audio = inputData.getString(KEY_AUDIO_URI).orEmpty()
+        val loop = inputData.getBoolean(KEY_LOOP_AUDIO, false)
+        val images = runCatching {
+            val array = JSONArray(imagesJson)
+            require(array.length() in 1..40)
+            List(array.length()) { index ->
+                array.getString(index).also { require(it.length in 1..2048) }
+            }
+        }.getOrElse { return Result.failure() }
+        if (seconds !in 2..15 || !requestId.matches(Regex("[a-f0-9]{32}"))) return Result.failure()
+
+        val engine = Media3ExportEngine(applicationContext, cancellation)
+        val registry = CreativeEngineRegistry().apply {
+            register(engine, CreativeEngineDescriptor(
+                engineId = Media3ExportEngine.ENGINE_ID,
+                engineVersion = "1.0.0",
+                capabilities = setOf("media.video.export"),
+                priority = 10
+            ))
+        }
+        val orchestrator = CreativeOrchestratorFactory.create(
+            context = applicationContext,
+            organizationId = organizationId,
+            budget = CreativeResourceBudget(1, 1, 768, 0, 0),
+            engineRegistry = registry
+        )
+        return try {
+            val parameters = linkedMapOf(
+                PARAM_IMAGES to images.joinToString("\n"),
+                PARAM_SECONDS to seconds.toString(),
+                PARAM_LOOP_AUDIO to loop.toString(),
+                PARAM_OUTPUT_NAME to "$requestId.mp4"
+            )
+            if (audio.isNotBlank()) parameters[PARAM_AUDIO] = audio
+            val task = CreativeTaskSpec(
+                taskId = "media3-export",
+                engineId = Media3ExportEngine.ENGINE_ID,
+                demand = CreativeResourceDemand(cpuUnits = 1, ramMb = 512),
+                maxAttempts = 1,
+                idempotencyKey = requestId,
+                parameters = parameters
+            )
+            val result = orchestrator.execute(projectId, listOf(task), cancellation)
+            if (result.cancelled || cancellation.get() || isStopped) {
+                Result.failure()
+            } else if (result.successful) {
+                val output = result.outputs[task.taskId] ?: return Result.failure()
+                Result.success(androidx.work.Data.Builder()
+                    .putString(KEY_OUTPUT_REFERENCE, output.outputReference)
+                    .putLong(KEY_OUTPUT_BYTES, output.metadata["bytes"]?.toLongOrNull() ?: 0L)
+                    .putString(KEY_SHA256, output.metadata["sha256"])
+                    .build())
+            } else Result.failure()
+        } catch (_: InterruptedException) {
+            cancellation.set(true)
+            Result.failure()
+        } catch (_: Exception) {
+            Result.failure()
+        } finally {
+            orchestrator.close()
+        }
+    }
+
+    companion object {
+        const val KEY_PROJECT_ID = "project_id"
+        const val KEY_ORGANIZATION_ID = "organization_id"
+        const val KEY_REQUEST_ID = "request_id"
+        const val KEY_IMAGE_URIS = "image_uris"
+        const val KEY_SECONDS_PER_IMAGE = "seconds_per_image"
+        const val KEY_AUDIO_URI = "audio_uri"
+        const val KEY_LOOP_AUDIO = "loop_audio"
+        const val KEY_OUTPUT_REFERENCE = "output_reference"
+        const val KEY_OUTPUT_BYTES = "output_bytes"
+        const val KEY_SHA256 = "sha256"
+        const val PARAM_IMAGES = "image_uris"
+        const val PARAM_SECONDS = "seconds_per_image"
+        const val PARAM_AUDIO = "audio_uri"
+        const val PARAM_LOOP_AUDIO = "loop_audio"
+        const val PARAM_OUTPUT_NAME = "output_name"
+    }
+}
+
+private class Media3ExportEngine(
+    private val context: Context,
+    private val cancellation: AtomicBoolean
+) : CreativeTaskEngine {
+    override val engineId = ENGINE_ID
+
+    override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
+        val params = input.task.parameters
+        val images = params[Media3ExportWorker.PARAM_IMAGES]
+            ?.split("\n")?.filter(String::isNotBlank) ?: emptyList()
+        require(images.isNotEmpty() && images.size <= 40)
+        val seconds = params[Media3ExportWorker.PARAM_SECONDS]?.toIntOrNull() ?: 5
+        require(seconds in 2..15)
+        val audioUri = params[Media3ExportWorker.PARAM_AUDIO]?.takeIf(String::isNotBlank)
+        val loopAudio = params[Media3ExportWorker.PARAM_LOOP_AUDIO].toBoolean()
+        val outputName = params[Media3ExportWorker.PARAM_OUTPUT_NAME]
+            ?: throw IllegalArgumentException("نام خروجی وجود ندارد.")
+        require(outputName.matches(Regex("[a-f0-9]{32}\\.mp4")))
+        val outputDir = File(context.filesDir, "media_exports").apply { mkdirs() }
+        val target = File(outputDir, outputName)
+        if (target.exists()) target.delete()
+
+        val videoItems = images.map { raw ->
+            val item = MediaItem.Builder().setUri(Uri.parse(raw))
+                .setImageDurationMs(seconds * 1000L).build()
+            EditedMediaItem.Builder(item).setFrameRate(30).build()
+        }
+        val sequences = mutableListOf(EditedMediaItemSequence.withVideoFrom(videoItems))
+        audioUri?.let { raw ->
+            val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.parse(raw)))
+                .setRemoveVideo(true).build()
+            sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+                .addItem(audioItem).setIsLooping(loopAudio).build()
+        }
+
+        val latch = CountDownLatch(1)
+        @Volatile var exportFailure: ExportException? = null
+        val transformer = Transformer.Builder(context)
+            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    latch.countDown()
+                }
+                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                    exportFailure = exportException
+                    latch.countDown()
+                }
+            }).build()
+        try {
+            transformer.start(Composition.Builder(sequences).build(), target.absolutePath)
+            while (!latch.await(250, TimeUnit.MILLISECONDS)) {
+                if (cancellation.get() || Thread.currentThread().isInterrupted) {
+                    transformer.cancel()
+                    throw InterruptedException("تدوین لغو شد.")
+                }
+            }
+            exportFailure?.let { throw IllegalStateException("Media3: ${it.message}", it) }
+            check(target.exists() && target.length() > 4096L) { "فایل MP4 خروجی معتبر نیست." }
+            val digest = MessageDigest.getInstance("SHA-256")
+            target.inputStream().use { stream ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    if (cancellation.get() || Thread.currentThread().isInterrupted) {
+                        throw InterruptedException("محاسبه checksum لغو شد.")
+                    }
+                    val read = stream.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            val checksum = digest.digest().joinToString("") { "%02x".format(it) }
+            return CreativeTaskOutput(
+                outputReference = Uri.fromFile(target).toString(),
+                qualityScore = 80,
+                metadata = mapOf(
+                    "bytes" to target.length().toString(),
+                    "sha256" to checksum,
+                    "format" to "video/mp4"
+                )
+            )
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        }
+    }
+
+    companion object { const val ENGINE_ID = "media3.local.export" }
+}
