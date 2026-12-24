@@ -160,5 +160,5 @@ SELECT organization_id,id,'sales.issue'
 FROM organization_roles WHERE role_key='owner'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO permissions(permission_key,description)\nVALUES ('sales.issue','Independently approve and issue sales invoices')\nON CONFLICT (permission_key) DO NOTHING;\n\nINSERT INTO organization_role_permissions(organization_id,role_id,permission_key)\nSELECT organization_id,id,'sales.issue' FROM organization_roles WHERE role_key='owner'\nON CONFLICT DO NOTHING;\n\nUPDATE sazehban_schema_version SET version=6,applied_at=now()
+UPDATE sazehban_schema_version SET version=6,applied_at=now()
 WHERE singleton=TRUE;

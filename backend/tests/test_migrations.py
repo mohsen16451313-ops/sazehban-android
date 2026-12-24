@@ -168,7 +168,7 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
                 INSERT INTO organization_invitations(
                     organization_id,email,role_id,token_hash,created_by,expires_at
                 ) VALUES (%s,'cross-tenant@test.invalid',%s,%s,%s,now()+interval '1 day')
-                """, (org_b,role_b,"c"*64,creator)
+                """, (org_b,role_b,"c"*64,approver)
             )
 
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
