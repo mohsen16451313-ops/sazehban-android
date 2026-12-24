@@ -131,6 +131,14 @@ def create_storyboard(prompt: str, duration_seconds: int = 12) -> Storyboard:
         sentences = [part for part in chunks if part]
     if not sentences:
         sentences = [brief]
+    if len(sentences) == 1:
+        sentences = [
+            f"نمای آغازین و معرفی: {brief}",
+            f"نمای اصلی و جزئیات موضوع: {brief}",
+            f"نمای پایانی و جمع‌بندی: {brief}",
+        ]
+    elif len(sentences) == 2:
+        sentences.append(f"نمای پایانی و جمع‌بندی: {sentences[-1]}")
 
     model_shots = _local_llm_shots(brief, duration_seconds)
     if model_shots is not None:
