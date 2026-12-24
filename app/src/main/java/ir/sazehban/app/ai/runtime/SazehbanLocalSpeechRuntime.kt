@@ -1,9 +1,7 @@
 package ir.sazehban.app.ai.runtime
 
-import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
@@ -201,7 +199,7 @@ class SazehbanLocalSpeechRuntime {
             ),
             maxNumSentences = 1
         )
-        val engine = OfflineTts(config)
+        val engine = OfflineTts(config = config)
         try {
             val generated = engine.generateWithConfigAndCallback(
                 text = normalized,
