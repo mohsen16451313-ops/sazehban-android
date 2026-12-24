@@ -193,4 +193,66 @@ class CreativeOrchestratorTest {
         }
     }
 
+
+
+    @Test fun openCircuitWaitsForCooldownAndAllowsSingleProbe() {
+        val calls = AtomicInteger()
+        val engine = object : CreativeTaskEngine {
+            override val engineId = "engine"
+            override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
+                calls.incrementAndGet()
+                if (input.task.taskId == "a-first") error("temporary provider outage")
+                return CreativeTaskOutput("recovered-after-cooldown", 90)
+            }
+        }
+        val orchestrator = CreativeOrchestrator(
+            budget, listOf(engine), MemoryCheckpoint(),
+            retryBaseDelayMs = 0,
+            maxConsecutiveEngineFailures = 1,
+            circuitCooldownMs = 1_000L
+        )
+        val startedAt = System.currentTimeMillis()
+        try {
+            val result = orchestrator.execute("project-circuit", listOf(
+                task("a-first", attempts = 1),
+                task("b-after-cooldown", attempts = 1)
+            ))
+            val elapsed = System.currentTimeMillis() - startedAt
+            assertFalse(result.successful) // The first task remains a recorded failure.
+            assertTrue(result.outputs.containsKey("b-after-cooldown"))
+            assertTrue("scheduler must wait for cooldown, elapsed=$elapsed", elapsed >= 800L)
+            assertEquals(2, calls.get())
+        } finally {
+            orchestrator.close()
+        }
+    }
+
+    @Test fun checkpointFailureDoesNotImmediatelyRegenerateOutput() {
+        val calls = AtomicInteger()
+        val failingCheckpoint = object : CreativeOrchestrationCheckpoint {
+            override fun completed(projectId: String, taskId: String, idempotencyKey: String) = null
+            override fun markCompleted(
+                projectId: String, taskId: String, idempotencyKey: String, output: CreativeTaskOutput
+            ) {
+                error("disk unavailable")
+            }
+            override fun markFailed(projectId: String, taskId: String, reason: String, retryable: Boolean) = Unit
+        }
+        val engine = object : CreativeTaskEngine {
+            override val engineId = "engine"
+            override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
+                calls.incrementAndGet()
+                return CreativeTaskOutput("generated-once", 90)
+            }
+        }
+        val orchestrator = CreativeOrchestrator(budget, listOf(engine), failingCheckpoint, retryBaseDelayMs = 0)
+        try {
+            val result = orchestrator.execute("project-checkpoint", listOf(task("checkpoint-task", attempts = 3)))
+            assertFalse(result.successful)
+            assertEquals("checkpoint failure must not trigger engine retries", 1, calls.get())
+        } finally {
+            orchestrator.close()
+        }
+    }
+
 }
