@@ -70,14 +70,31 @@ services:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8000:8000"
+    environment:
+      SAZEHBAN_MEDIA_ROOT: /var/lib/sazehban/media
+    volumes:
+      - sazehban_media:/var/lib/sazehban/media:ro
     restart: unless-stopped
 
   worker:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile.media-worker
     command: ["python", "-m", "app.worker"]
     env_file: .env
     environment:
       DATABASE_URL: postgresql://sazehban_app:${SAZEHBAN_APP_DB_PASSWORD:?Set SAZEHBAN_APP_DB_PASSWORD}@db:5432/${SAZEHBAN_DB_NAME:-sazehban}
+    environment:
+      SAZEHBAN_MEDIA_ROOT: /var/lib/sazehban/media
+    volumes:
+      - sazehban_media:/var/lib/sazehban/media
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -85,3 +102,4 @@ services:
 
 volumes:
   sazehban_pgdata:
+  sazehban_media:
