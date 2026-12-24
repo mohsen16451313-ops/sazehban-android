@@ -86,11 +86,11 @@ or multi-region topology.
    External provider processing is disabled by default; set
    `SAZEHBAN_EXTERNAL_AI_ENABLED=true` only after the organization has approved
    sending prompts to the configured provider. Provider endpoints must use HTTPS.
-4. Install: `pip install -e ".[dev]"`.
+4. Install: `pip install -e ".[dev,media]"` on the CUDA media worker; install only `.[dev]` on the API/chat host.
 5. Start API: `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 6. Start the chat worker: `python -m app.worker`.
-7. Start the GPU media worker on a CUDA host: `python -m app.media_worker`.
-8. Call bootstrap exactly once using the bootstrap header; then disable
+7. Provision local weights using `bash scripts/install_diffusion_models.sh`, `bash scripts/install_persian_piper_voice.sh`, and `bash scripts/install_storyboard_model.sh`; review and accept each model license first.\n8. Start the GPU media worker on a CUDA host: `python -m app.media_worker`.
+9. Call bootstrap exactly once using the bootstrap header; then disable
    `SAZEHBAN_BOOTSTRAP_TOKEN` and restart the API.
 
 The queue uses PostgreSQL in this slice. This avoids a Redis dependency while
@@ -99,7 +99,7 @@ when throughput requires it.
 
 ## Important limits
 - External provider calls are disabled by default. Text/code chat adapters remain separate from the local media renderer.
-- The local diffusion engine uses SDXL to create keyframes and Stable Video Diffusion to animate them. The CPU chat worker and CUDA media worker are separate; start the latter with Compose profile `gpu`. Install optional dependencies with `pip install -e ".[media]"`, install FFmpeg with libx264, and place compatible model weights on the server. Set `SAZEHBAN_IMAGE_MODEL_PATH` and `SAZEHBAN_VIDEO_MODEL_PATH` to those local directories. The inference path is offline-only and requires an NVIDIA CUDA GPU. The pipeline plans 3–5 shots, generates one SDXL keyframe per shot, animates each with Stable Video Diffusion, assembles the requested duration, adds an original locally synthesized ambient score and optionally mixes Persian Piper narration, then exports an MP4. The PostgreSQL queue stores tenant-scoped job state and retry metadata; a dedicated CUDA worker renews its lease during inference and writes MP4 files atomically to the shared media volume. The API serves only authenticated, tenant-checked downloads and exposes a SHA-256 checksum. Original ambient music is generated locally. Persian narration uses local Piper ONNX voices; install them with `bash scripts/install_persian_piper_voice.sh`, set `SAZEHBAN_TTS_MODEL_PATH`, and optionally configure `SAZEHBAN_TTS_VOICE_MAP` for different named characters. Lip-sync and locally generated character dialogue are not yet implemented.
+- The local diffusion engine uses SDXL to create keyframes and Stable Video Diffusion to animate them. The CPU chat worker and CUDA media worker are separate; start the latter with Compose profile `gpu`. Install optional dependencies with `pip install -e ".[media]"`, install FFmpeg with libx264, and place compatible model weights on the server. Set `SAZEHBAN_IMAGE_MODEL_PATH` and `SAZEHBAN_VIDEO_MODEL_PATH` to those local directories. The inference path is offline-only and requires an NVIDIA CUDA GPU. The pipeline plans 3–5 shots, generates one SDXL keyframe per shot, animates each with Stable Video Diffusion, assembles the requested duration, adds an original locally synthesized ambient score, and can draft Persian narration with the local instruct model before mixing one or more Piper character voices, then exports an MP4. The PostgreSQL queue stores tenant-scoped job state and retry metadata; a dedicated CUDA worker renews its lease during inference and writes MP4 files atomically to the shared media volume. The API serves only authenticated, tenant-checked downloads and exposes a SHA-256 checksum. Original ambient music is generated locally. Persian narration can be drafted by the local Qwen instruct model and synthesized by local Piper ONNX voices. Install the models with the scripts in `MEDIA_MODELS.md`, set `SAZEHBAN_TTS_MODEL_PATH` and `SAZEHBAN_STORY_MODEL_PATH`, and optionally configure `SAZEHBAN_TTS_VOICE_MAP` for named characters.
 - Cost estimates are preflight estimates. Actual provider usage is checked
   against the hard request cap after the response; a provider that bills beyond
   the cap is audited and its result is not returned.
