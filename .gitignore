@@ -1,0 +1,21 @@
+# Local secrets and model weights
+.env
+backend/.env
+backend/models/
+models/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+
+# Local generated media
+*.mp4
+*.wav
