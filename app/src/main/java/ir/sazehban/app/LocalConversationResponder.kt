@@ -65,9 +65,10 @@ internal object LocalConversationResponder {
             text.contains("من رو بشناس") || text.contains("من رو بشناسی") ||
             text.contains("منو بشناسی") || text.contains("من را بشناسی") ||
             text.contains("با من آشنا") || text.contains("اول منو") ||
-            text.contains("اول من را") || text.contains("اول من رو")
+            text.contains("اول من را") || text.contains("اول من رو") ||
+            text.contains("من رو ابتدا بشناس")
         return asksToKnow && (text.contains("ابتدا") || text.contains("اول") ||
-            text.contains("میخوام") || text.contains("می خواهم") || text.contains("باید"))
+            text.contains("میخوام") || text.contains("می خوام") || text.contains("می خواهم") || text.contains("باید"))
     }
 
     private fun greetingReply() =
