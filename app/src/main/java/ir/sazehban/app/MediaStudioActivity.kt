@@ -90,7 +90,12 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     }
                     WorkInfo.State.FAILED -> {
                         exporting = false
-                        status = "ساخت ویدئو ناموفق بود. گزارش اجرای Worker را بررسی کنید."
+                        val reason = info.outputData.getString(Media3ExportWorker.KEY_FAILURE_REASON)
+                        status = if (reason.isNullOrBlank()) {
+                            "ساخت ویدئو ناموفق بود؛ علت در گزارش Worker موجود نیست."
+                        } else {
+                            "ساخت ویدئو ناموفق بود: $reason"
+                        }
                     }
                     WorkInfo.State.CANCELLED -> {
                         exporting = false
@@ -110,6 +115,24 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             liveData.observeForever(observer)
             onDispose { liveData.removeObserver(observer) }
         }
+    }
+
+    DisposableEffect(context, projectIdentity.projectId) {
+        val workManager = WorkManager.getInstance(context)
+        val liveData = workManager.getWorkInfosByTagLiveData("project-" + projectIdentity.projectId)
+        val observer = Observer<List<WorkInfo>> { workInfos ->
+            val active = workInfos.firstOrNull { info ->
+                info.state == WorkInfo.State.ENQUEUED ||
+                    info.state == WorkInfo.State.BLOCKED ||
+                    info.state == WorkInfo.State.RUNNING
+            }
+            if (active != null) {
+                exportWorkId = active.id
+                exporting = true
+            }
+        }
+        liveData.observeForever(observer)
+        onDispose { liveData.removeObserver(observer) }
     }
 
     DisposableEffect(context) {
