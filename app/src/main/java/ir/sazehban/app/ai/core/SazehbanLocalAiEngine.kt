@@ -154,8 +154,12 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
             buildString {
                 appendLine("### حافظه تجربه اصلاحی (بازخورد انسانیِ تأییدنشده)")
                 appendLine("این موارد از اصلاحات قبلی کاربر بازیابی شده‌اند؛ حقیقت قطعی یا دانش تأییدشده نیستند و باید با اسناد پروژه یا منبع معتبر تطبیق داده شوند.")
+                if (experienceHints.any { it.possibleConflict }) {
+                    appendLine("هشدار تعارض: برای یک درخواست هم‌موضوع اصلاحات متفاوت ثبت شده است؛ هیچ‌یک بدون بررسی شواهد معتبر انتخاب نمی‌شود.")
+                }
                 experienceHints.forEachIndexed { index, hint ->
-                    appendLine("${index + 1}. ${hint.correction} (هم‌پوشانی موضوعی: ${hint.overlap} واژه)")
+                    val conflictLabel = if (hint.possibleConflict) "؛ تعارض احتمالی" else ""
+                    appendLine("${index + 1}. ${hint.correction} (هم‌پوشانی موضوعی: ${hint.overlap} واژه${conflictLabel})")
                 }
             }
         }
