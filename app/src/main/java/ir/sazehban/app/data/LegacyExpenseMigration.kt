@@ -20,6 +20,7 @@ internal data class LegacyExpenseRecord(
 internal object LegacyExpenseMigration {
     private const val KEY_PREFIX = "legacy_expenses_room_v1_"
     private const val GLOBAL_KEY = "expenses"
+    private const val GLOBAL_MARKER = "legacy_global_expenses_room_v1"
 
     fun projectId(projectName: String): String =
         MessageDigest.getInstance("SHA-256")
@@ -107,8 +108,9 @@ internal object LegacyExpenseMigration {
             Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
         )
         val scopedKey = "expenses_project_$encodedProject"
-        val raw = preferences.getString(scopedKey, null)
-            ?: preferences.getString(GLOBAL_KEY, null)
+        val scopedRaw = preferences.getString(scopedKey, null)
+        val usedGlobalFallback = scopedRaw == null && !preferences.getBoolean(GLOBAL_MARKER, false)
+        val raw = scopedRaw ?: if (usedGlobalFallback) preferences.getString(GLOBAL_KEY, null) else null
         val records = parse(raw, projectName)
         var insertedCount = 0
 
@@ -124,7 +126,9 @@ internal object LegacyExpenseMigration {
                 }
             }
         }
-        check(preferences.edit().putBoolean(marker, true).commit()) {
+        val markerEdit = preferences.edit().putBoolean(marker, true)
+        if (usedGlobalFallback && raw != null) markerEdit.putBoolean(GLOBAL_MARKER, true)
+        check(markerEdit.commit()) {
             "ثبت نشانگر انتقال هزینه‌ها انجام نشد؛ اجرای دوباره امن است."
         }
         return insertedCount
