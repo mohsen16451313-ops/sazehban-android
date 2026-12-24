@@ -7,9 +7,44 @@ from uuid import uuid4
 
 from app.core.config import get_settings
 from app.core.database import Database
+from psycopg.types.json import Jsonb
+
 from app.worker import claim_one, process_media_video
+from app.media.local_diffusion import local_video_models_ready
+from app.media.audio import piper_voice_ready
+from app.media.storyboard import local_storyboard_model_ready
 
 logger = logging.getLogger("sazehban.media_worker")
+
+
+async def _write_heartbeat(database: Database, worker_id: str):
+    video_ready = local_video_models_ready()
+    capabilities = {
+        "video": video_ready,
+        "persian_narration": piper_voice_ready(),
+        "storyboard": local_storyboard_model_ready(),
+        "ambient_music": True,
+    }
+    async with database.connection() as connection:
+        await connection.execute(
+            """INSERT INTO service_heartbeats(
+                   worker_id,worker_type,is_ready,capabilities,last_seen
+               ) VALUES (%s,'media_gpu',%s,%s,now())
+               ON CONFLICT (worker_id) DO UPDATE SET
+                   is_ready=EXCLUDED.is_ready,
+                   capabilities=EXCLUDED.capabilities,
+                   last_seen=now()""",
+            (worker_id, video_ready, Jsonb(capabilities)),
+        )
+
+
+async def _heartbeat_loop(database: Database, worker_id: str):
+    while True:
+        try:
+            await _write_heartbeat(database, worker_id)
+        except Exception:
+            logger.exception("Could not publish media worker heartbeat")
+        await asyncio.sleep(30)
 
 
 async def run_media_worker():
@@ -20,6 +55,7 @@ async def run_media_worker():
     await database.open()
     worker_id = f"{socket.gethostname()}-media-{uuid4().hex[:8]}"
     logger.info("Local GPU media worker started: %s", worker_id)
+    heartbeat_task = asyncio.create_task(_heartbeat_loop(database, worker_id))
     try:
         while True:
             processed = False
@@ -35,6 +71,10 @@ async def run_media_worker():
             if not processed:
                 await asyncio.sleep(settings.worker_poll_seconds)
     finally:
+        heartbeat_task.cancel()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
+        async with database.connection() as connection:
+            await connection.execute("DELETE FROM service_heartbeats WHERE worker_id=%s", (worker_id,))
         await database.close()
 
 
