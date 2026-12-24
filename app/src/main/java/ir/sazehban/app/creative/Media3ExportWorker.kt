@@ -11,6 +11,7 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.work.Worker
 import androidx.work.WorkerParameters
@@ -50,7 +51,9 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
         if (seconds !in 2..15 || images.size * seconds > 240 ||
             !requestId.matches(Regex("[a-f0-9]{32}"))) return Result.failure()
 
-        val engine = Media3ExportEngine(applicationContext, cancellation)
+        val engine = Media3ExportEngine(applicationContext, cancellation) { value ->
+            setProgressAsync(androidx.work.Data.Builder().putInt(KEY_PROGRESS, value).build())
+        }
         val registry = CreativeEngineRegistry().apply {
             register(engine, CreativeEngineDescriptor(
                 engineId = Media3ExportEngine.ENGINE_ID,
@@ -112,6 +115,7 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
         const val KEY_OUTPUT_REFERENCE = "output_reference"
         const val KEY_OUTPUT_BYTES = "output_bytes"
         const val KEY_SHA256 = "sha256"
+        const val KEY_PROGRESS = "progress"
         const val PARAM_IMAGES = "image_uris"
         const val PARAM_SECONDS = "seconds_per_image"
         const val PARAM_AUDIO = "audio_uri"
@@ -123,7 +127,8 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
 @OptIn(UnstableApi::class)
 private class Media3ExportEngine(
     private val context: Context,
-    private val cancellation: AtomicBoolean
+    private val cancellation: AtomicBoolean,
+    private val onProgress: (Int) -> Unit
 ) : CreativeTaskEngine {
     override val engineId = ENGINE_ID
 
@@ -172,10 +177,16 @@ private class Media3ExportEngine(
             }).build()
         try {
             transformer.start(Composition.Builder(sequences).build(), target.absolutePath)
-            while (!latch.await(250, TimeUnit.MILLISECONDS)) {
+            val progressHolder = ProgressHolder()
+            var lastProgress = 0
+            while (!latch.await(500, TimeUnit.MILLISECONDS)) {
                 if (cancellation.get() || Thread.currentThread().isInterrupted) {
                     transformer.cancel()
                     throw InterruptedException("تدوین لغو شد.")
+                }
+                if (transformer.getProgress(progressHolder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                    lastProgress = progressHolder.progress.coerceIn(lastProgress, 99)
+                    onProgress(lastProgress)
                 }
             }
             failure.get()?.let { throw IllegalStateException("Media3 export: ${it.message}", it) }
@@ -193,6 +204,7 @@ private class Media3ExportEngine(
                 }
             }
             val checksum = digest.digest().joinToString("") { "%02x".format(it) }
+            onProgress(100)
             return CreativeTaskOutput(
                 outputReference = Uri.fromFile(target).toString(),
                 qualityScore = 80,

@@ -98,6 +98,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     }
                     WorkInfo.State.RUNNING -> {
                         exporting = true
+                        progress = info.progress.getInt(Media3ExportWorker.KEY_PROGRESS, progress).coerceIn(0, 99)
                         status = "موتور Media3 در حال تدوین روی گوشی است…"
                     }
                     WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
@@ -364,7 +365,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 ) { Text(if (exporting) "در حال ساخت ویدئو…" else "ساخت ویدئوی MP4 روی گوشی") }
                 if (exporting) {
                     LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-                    Text("درخواست در صف/حال پردازش است؛ پیشرفت دقیق موتور هنوز گزارش نمی‌شود.")
+                    Text("پیشرفت واقعی تدوین: $progress٪")
                     OutlinedButton(
                         onClick = { exportWorkId?.let { WorkManager.getInstance(context).cancelWorkById(it) } },
                         modifier = Modifier.fillMaxWidth()
