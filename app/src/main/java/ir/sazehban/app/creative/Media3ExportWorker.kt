@@ -25,6 +25,7 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import androidx.work.WorkManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -167,7 +168,7 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 "لغو پردازش",
-                createCancelPendingIntent()
+                WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
             )
             .build()
         val notificationId = NOTIFICATION_ID + (requestId.hashCode() and 0x7fff)
@@ -179,9 +180,6 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
     }
 
     companion object {
-        private const val CHANNEL_ID = "sazehban_media_exports"
-        private const val NOTIFICATION_ID = 73021
-
         private const val CHANNEL_ID = "sazehban_media_exports"
         private const val NOTIFICATION_ID = 73021
 
