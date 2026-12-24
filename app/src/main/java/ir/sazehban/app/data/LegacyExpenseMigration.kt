@@ -83,6 +83,25 @@ internal object LegacyExpenseMigration {
         )
     }
 
+    private suspend fun ensureProject(database: SazehbanDatabase, organizationId: String, projectName: String, now: Long) {
+        val existing = database.projects().findByNameForOrganization(organizationId, projectName)
+        if (existing == null) {
+            database.projects().insertIfAbsent(
+                LocalProjectEntity(
+                    id = projectId(projectName),
+                    organizationId = organizationId,
+                    name = projectName,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        } else if (existing.archived) {
+            check(database.projects().restoreByNameForOrganization(organizationId, projectName, now) == 1) {
+                "بازیابی پروژه مقصد انجام نشد: $projectName"
+            }
+        }
+    }
+
     private fun stableExpenseId(projectName: String, index: Int, record: LegacyExpenseRecord): String {
         val source = listOf(
             projectId(projectName), index.toString(), record.title,
@@ -115,6 +134,9 @@ internal object LegacyExpenseMigration {
         var insertedCount = 0
 
         database.withTransaction {
+            (records.map { it.projectName } + projectName).distinct().forEach { targetProject ->
+                ensureProject(database, organizationId, targetProject, System.currentTimeMillis())
+            }
             records.forEachIndexed { index, record ->
                 val entity = toEntity(
                     record = record,
@@ -145,21 +167,8 @@ internal object LegacyExpenseMigration {
         var insertedCount = 0
         val now = System.currentTimeMillis()
         database.withTransaction {
-            val existingProject = database.projects().findByNameForOrganization(organizationId, projectName)
-            if (existingProject == null) {
-                database.projects().insertIfAbsent(
-                    LocalProjectEntity(
-                        id = projectId(projectName),
-                        organizationId = organizationId,
-                        name = projectName,
-                        createdAt = now,
-                        updatedAt = now
-                    )
-                )
-            } else if (existingProject.archived) {
-                check(database.projects().restoreByNameForOrganization(organizationId, projectName, now) == 1) {
-                    "بازیابی پروژه مقصد انجام نشد."
-                }
+            (records.map { it.projectName } + projectName).distinct().forEach { targetProject ->
+                ensureProject(database, organizationId, targetProject, now)
             }
             records.forEachIndexed { index, record ->
                 val source = listOf(
