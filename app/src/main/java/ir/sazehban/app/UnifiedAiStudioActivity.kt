@@ -26,7 +26,8 @@ import androidx.compose.ui.unit.dp
 class UnifiedAiStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val project = intent.getStringExtra("project_name").orEmpty()
+        val projectIdentity = ProjectIdentity.fromIntent(intent)
+        val project = projectIdentity.projectName
         setContent {
             SazehbanTheme {
                 UnifiedAiStudioScreen(
@@ -35,7 +36,7 @@ class UnifiedAiStudioActivity : ComponentActivity() {
                         startActivity(Intent(this, AiAssistantActivity::class.java).putExtra("project_name", project))
                     },
                     onOpenMedia = {
-                        startActivity(Intent(this, MediaStudioActivity::class.java).putExtra("project_name", project))
+                        startActivity(projectIdentity.attachTo(Intent(this, MediaStudioActivity::class.java)))
                     }
                 )
             }
