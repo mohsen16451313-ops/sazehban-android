@@ -41,3 +41,15 @@ def test_short_single_sentence_still_creates_three_cinematic_shots():
     result = create_storyboard("یک نمای سینمایی از شیراز", duration_seconds=9)
     assert len(result.shots) == 3
     assert sum(shot.duration_seconds for shot in result.shots) == 9
+
+
+def test_local_storyboard_model_readiness_requires_weights_and_tokenizer(monkeypatch, tmp_path):
+    model = tmp_path / "instruct"
+    model.mkdir()
+    (model / "config.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("SAZEHBAN_STORY_MODEL_PATH", str(model))
+    from app.media.storyboard import local_storyboard_model_ready
+    assert local_storyboard_model_ready() is False
+    (model / "model.safetensors").write_bytes(b"weights")
+    (model / "tokenizer.json").write_text("{}", encoding="utf-8")
+    assert local_storyboard_model_ready() is True
