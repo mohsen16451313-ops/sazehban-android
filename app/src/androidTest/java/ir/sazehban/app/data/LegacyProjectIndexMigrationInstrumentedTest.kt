@@ -74,6 +74,38 @@ class LegacyProjectIndexMigrationInstrumentedTest {
     }
 
     @Test
+    fun archivingProjectRemovesItFromActiveIndexButPreservesItsRecord() = runBlocking {
+        val name = "پروژه بایگانی"
+        val id = LegacyProjectIndexMigration.stableProjectId(name)
+        database.projects().insert(
+            LocalProjectEntity(
+                id = id,
+                organizationId = LegacyProjectIndexMigration.ORGANIZATION_ID,
+                name = name,
+                createdAt = 10L,
+                updatedAt = 10L
+            )
+        )
+
+        val changed = database.projects().archiveByNameForOrganization(
+            LegacyProjectIndexMigration.ORGANIZATION_ID,
+            name,
+            99L
+        )
+        val active = database.projects().activeProjects(LegacyProjectIndexMigration.ORGANIZATION_ID)
+        val retained = database.projects().findByIdForOrganization(
+            id,
+            LegacyProjectIndexMigration.ORGANIZATION_ID
+        )
+
+        assertEquals(1, changed)
+        assertTrue(active.none { it.id == id })
+        assertEquals(name, retained?.name)
+        assertTrue(retained?.archived == true)
+        assertEquals(99L, retained?.updatedAt)
+    }
+
+    @Test
     fun existingArchivedProjectIsReactivatedWithoutDuplicate() = runBlocking {
         val name = "پروژه قدیمی"
         val id = LegacyProjectIndexMigration.stableProjectId(name)
