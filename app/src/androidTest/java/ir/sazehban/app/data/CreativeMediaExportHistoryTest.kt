@@ -85,6 +85,32 @@ class CreativeMediaExportHistoryTest {
     }
 
     @Test
+    fun completedOutputCanBeDeletedOnlyWithinItsProjectScope() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(
+            context, SazehbanDatabase::class.java
+        ).allowMainThreadQueries().build()
+        try {
+            val repository = CreativeMediaExportHistoryRepository(database)
+            repository.enqueue(requestId, organizationId, projectId, 100L)
+            repository.markRunning(requestId, organizationId, projectId, 200L)
+            repository.markCompleted(
+                requestId, organizationId, projectId,
+                "file:///private/media_exports/delete-test.mp4", "video/mp4",
+                1_000L, 8_192L, checksum, 300L
+            )
+
+            assertEquals(false, repository.deleteCompleted(requestId, organizationId, "another-project"))
+            assertEquals(1, repository.recent(organizationId, projectId).size)
+            assertEquals(true, repository.deleteCompleted(requestId, organizationId, projectId))
+            assertTrue(repository.recent(organizationId, projectId).isEmpty())
+            assertEquals(false, repository.deleteCompleted(requestId, organizationId, projectId))
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun completedHistorySurvivesDatabaseCloseAndReopen() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "creative-media-history-reopen-test.db"
