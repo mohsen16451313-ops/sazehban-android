@@ -269,6 +269,7 @@ object BackendApiClient {
             .put("content", content)
             .put("task_type", "text")
             .put("idempotency_key", UUID.randomUUID().toString())
+            .apply { narrationText?.takeIf { it.isNotBlank() }?.let { put("narration_text", it.take(5000)) } }
         if (!conversationId.isNullOrBlank()) body.put("conversation_id", conversationId)
         val result = execute(
             endpoint(BackendSecureStore.serverUrl(context), "api/v1/ai/chat"),
@@ -292,7 +293,8 @@ object BackendApiClient {
     suspend fun generateVideo(
         context: Context,
         prompt: String,
-        durationSeconds: Int = 12
+        durationSeconds: Int = 12,
+        narrationText: String? = null
     ): Uri = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "شرح فیلم خالی است." }
         require(durationSeconds in 6..30) { "مدت فیلم باید بین ۶ تا ۳۰ ثانیه باشد." }
