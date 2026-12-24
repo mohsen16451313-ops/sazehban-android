@@ -98,6 +98,7 @@ services:
       SAZEHBAN_MEDIA_ROOT: /var/lib/sazehban/media
     volumes:
       - sazehban_media:/var/lib/sazehban/media
+      - ./models:/models:ro
     deploy:
       resources:
         reservations:
