@@ -151,7 +151,7 @@ async def process_media_video(database: Database, job: dict, settings):
     try:
         await asyncio.to_thread(
             generate_local_video, payload["prompt"],
-            int(payload.get("duration_seconds", 12)), destination, report_progress, payload.get("narration_text")
+            int(payload.get("duration_seconds", 12)), destination, report_progress, payload.get("narration_text"), bool(payload.get("narration_requested", False))
         )
         if not destination.is_file() or destination.stat().st_size < 1024:
             raise RuntimeError("MEDIA_OUTPUT_INVALID")
