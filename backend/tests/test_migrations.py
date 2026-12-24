@@ -26,7 +26,7 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
               AND c.relname IN (
                 'engine_providers', 'engine_runs', 'accounts',
                 'journal_entries', 'journal_lines', 'sales_invoices',
-                'stock_movements', 'audit_logs', 'organization_invitations', 'sales_invoice_lines'
+                'stock_movements', 'audit_logs', 'organization_invitations', 'sales_invoice_lines', 'media_assets'
               )
             """
         ).fetchall()
@@ -34,7 +34,7 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
         assert {
             "engine_providers", "engine_runs", "accounts",
             "journal_entries", "journal_lines", "sales_invoices",
-            "stock_movements", "audit_logs", "organization_invitations", "sales_invoice_lines",
+            "stock_movements", "audit_logs", "organization_invitations", "sales_invoice_lines", "media_assets",
         }.issubset(secured)
 
         runtime_columns = connection.execute(
@@ -43,7 +43,7 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
             WHERE table_schema='public' AND (
                 (table_name='users' AND column_name='password_hash')
                 OR (table_name='background_jobs' AND column_name IN
-                    ('locked_at','worker_id','last_error','completed_at'))
+                    ('locked_at','worker_id','last_error','completed_at','progress_percent'))
                 OR (table_name='engine_runs' AND column_name IN ('provider_key','currency_code'))
                 OR (table_name='sales_invoice_lines' AND column_name='warehouse_id')
                 OR (table_name='sales_invoices' AND column_name IN ('approved_by','issued_at'))
@@ -52,11 +52,15 @@ def test_all_postgres_migrations_apply_and_enable_tenant_isolation():
         ).fetchall()
         runtime_column_names = {row[0] for row in runtime_columns}
         assert {"password_hash", "locked_at", "worker_id", "last_error",
-                "completed_at", "provider_key", "currency_code", "warehouse_id",
+                "completed_at", "progress_percent", "provider_key", "currency_code", "warehouse_id",
                 "approved_by", "issued_at"}.issubset(runtime_column_names)
         assert connection.execute(
             "SELECT version FROM sazehban_schema_version WHERE singleton=TRUE"
-        ).fetchone()[0] == 6
+        ).fetchone()[0] == 8
+        assert connection.execute(
+            "SELECT COUNT(*) FROM information_schema.tables "
+            "WHERE table_schema='public' AND table_name='service_heartbeats'"
+        ).fetchone()[0] == 1
         assert connection.execute(
             "SELECT COUNT(*) FROM permissions WHERE permission_key IN ('chat.use','accounting.write','sales.write','upgrades.approve','accounting.approve','sales.issue')"
         ).fetchone()[0] == 6
