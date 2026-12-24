@@ -79,11 +79,26 @@ async def process_job(database: Database, job: dict, settings):
     if engines:
         router = EngineRouter(engines, audit, max_concurrency=2)
         try:
+            async with database.connection(org_id) as connection:
+                history_rows = await (await connection.execute(
+                    """
+                    SELECT role_key,content FROM conversation_messages
+                    WHERE organization_id=%s AND conversation_id=%s
+                      AND role_key IN ('user','assistant')
+                    ORDER BY created_at DESC,id DESC LIMIT 12
+                    """,
+                    (org_id, UUID(payload["conversation_id"])),
+                )).fetchall()
+            history = tuple(
+                {"role": row["role_key"], "content": row["content"][:3000]}
+                for row in reversed(history_rows)
+            )
             result = await router.dispatch(EngineRequest(
                 request_id=str(job_id), organization_id=str(org_id),
                 task=TaskType(payload.get("task_type", "text")), prompt=payload["content"],
                 max_cost_minor=int(payload["max_cost_minor"]),
                 max_output_tokens=int(payload["max_output_tokens"]),
+                context_messages=history,
             ))
             error_code = ""
         except Exception as exc:

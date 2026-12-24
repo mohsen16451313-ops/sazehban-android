@@ -29,7 +29,9 @@ class OpenAICompatibleEngine:
         await self._client.aclose()
 
     async def estimate_cost_minor(self, request: EngineRequest) -> int:
-        input_tokens = max(1, math.ceil(len(request.prompt) / 4))
+        input_chars = (sum(len(item.get("content", "")) for item in request.context_messages)
+                       if request.context_messages else len(request.prompt))
+        input_tokens = max(1, math.ceil(input_chars / 4))
         estimated = (input_tokens * self._config.input_cost_minor_per_1k
                      + request.max_output_tokens * self._config.output_cost_minor_per_1k)
         return math.ceil(estimated / 1000)
@@ -52,8 +54,10 @@ class OpenAICompatibleEngine:
                 headers={"Authorization": f"Bearer {self._api_key}",
                          "Content-Type": "application/json"},
                 json={"model": self._config.model,
-                      "messages": [{"role": "system", "content": system},
-                                   {"role": "user", "content": request.prompt}],
+                      "messages": ([{"role": "system", "content": system}]
+                                   + (list(request.context_messages)
+                                      if request.context_messages else
+                                      [{"role": "user", "content": request.prompt}])),
                       "max_tokens": request.max_output_tokens},
                 timeout=request.timeout_seconds,
             )
@@ -71,7 +75,9 @@ class OpenAICompatibleEngine:
             usage = data.get("usage") or {}
             if not isinstance(content, str) or not content.strip():
                 raise ValueError("empty response")
-            input_tokens = int(usage.get("prompt_tokens") or math.ceil(len(request.prompt) / 4))
+            input_chars = (sum(len(item.get("content", "")) for item in request.context_messages)
+                           if request.context_messages else len(request.prompt))
+            input_tokens = int(usage.get("prompt_tokens") or math.ceil(input_chars / 4))
             output_tokens = int(usage.get("completion_tokens") or math.ceil(len(content) / 4))
         except (ValueError, KeyError, TypeError, IndexError):
             raise ProviderError("Provider response format is invalid",

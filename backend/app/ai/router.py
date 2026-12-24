@@ -25,6 +25,7 @@ class EngineRequest:
     max_cost_minor: int
     max_output_tokens: int
     timeout_seconds: float = 45.0
+    context_messages: tuple[dict[str, str], ...] = ()
 
 
 @dataclass(frozen=True)

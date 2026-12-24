@@ -37,6 +37,9 @@
             android:name=".AiAssistantActivity"
             android:exported="false" />
         <activity
+            android:name=".BackendConnectionActivity"
+            android:exported="false" />
+        <activity
             android:name=".AiKnowledgeActivity"
             android:exported="false" />
         <activity
