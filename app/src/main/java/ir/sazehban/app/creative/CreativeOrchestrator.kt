@@ -6,6 +6,8 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -119,6 +121,8 @@ class CreativeOrchestrator(
     private val openCircuitsUntil = mutableMapOf<String, Long>()
     private val consecutiveFailures = mutableMapOf<String, Int>()
     private val halfOpenProbes = mutableSetOf<String>()
+    private val activeExecutors = ConcurrentHashMap.newKeySet<ExecutorService>()
+    private val activeCancellationSignals = ConcurrentHashMap.newKeySet<AtomicBoolean>()
 
     init {
         budget.validate()
@@ -156,7 +160,14 @@ class CreativeOrchestrator(
         val skipped = linkedSetOf<String>()
         val pending = byId.keys.toMutableSet()
         val running = linkedMapOf<java.util.concurrent.Future<CompletedTask>, CreativeTaskSpec>()
+        val executionCancellation = AtomicBoolean(false)
         val executor = Executors.newFixedThreadPool(budget.maxParallelTasks)
+        activeCancellationSignals.add(executionCancellation)
+        activeExecutors.add(executor)
+        if (closed.get()) {
+            executionCancellation.set(true)
+            executor.shutdownNow()
+        }
         val completion: CompletionService<CompletedTask> = ExecutorCompletionService(executor)
         var usedCpu = 0
         var usedRam = 0
@@ -181,7 +192,10 @@ class CreativeOrchestrator(
 
         try {
             while (pending.isNotEmpty() || running.isNotEmpty()) {
-                if (cancelled.get()) break
+                if (cancelled.get() || closed.get()) {
+                    executionCancellation.set(true)
+                    break
+                }
 
                 // Restore successful tasks before scheduling new work.
                 val restored = pending.toList().filter { id ->
@@ -218,7 +232,7 @@ class CreativeOrchestrator(
                     reserve(task, true)
                     pending.remove(task.taskId)
                     val future = completion.submit(Callable {
-                        runTask(projectId, task, engine, dependencyOutputs, cancelled)
+                        runTask(projectId, task, engine, dependencyOutputs, executionCancellation)
                     })
                     running[future] = task
                     peakParallel = maxOf(peakParallel, running.size)
@@ -248,6 +262,11 @@ class CreativeOrchestrator(
                 } catch (error: ExecutionException) {
                     val cause = error.cause ?: error
                     if (cause is Error) throw cause
+                    if (executionCancellation.get() || cause is InterruptedException) {
+                        executionCancellation.set(true)
+                        skipped.add(task.taskId)
+                        continue
+                    }
                     halfOpenProbes.remove(task.engineId)
                     val count = consecutiveFailures.getOrDefault(task.engineId, 0) + 1
                     consecutiveFailures[task.engineId] = count
@@ -260,9 +279,12 @@ class CreativeOrchestrator(
                 }
             }
         } finally {
-            if (cancelled.get()) skipped.addAll(running.values.map { it.taskId })
+            if (cancelled.get() || closed.get()) executionCancellation.set(true)
+            if (executionCancellation.get()) skipped.addAll(running.values.map { it.taskId })
             running.keys.forEach { it.cancel(true) }
             executor.shutdownNow()
+            activeExecutors.remove(executor)
+            activeCancellationSignals.remove(executionCancellation)
             try {
                 if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
                     // Engine adapters must honor interruption for prompt shutdown.
@@ -271,10 +293,11 @@ class CreativeOrchestrator(
                 Thread.currentThread().interrupt()
             }
         }
-        if (cancelled.get()) {
+        if (executionCancellation.get() || cancelled.get() || closed.get()) {
             pending.forEach { skipped.add(it) }
         }
-        return CreativeOrchestrationResult(outputs.toMap(), failures.toList(), skipped.toSet(), peakParallel, cancelled.get())
+        return CreativeOrchestrationResult(outputs.toMap(), failures.toList(), skipped.toSet(), peakParallel,
+            executionCancellation.get() || cancelled.get() || closed.get())
     }
 
     private fun runTask(
@@ -322,7 +345,9 @@ class CreativeOrchestrator(
     }
 
     override fun close() {
-        closed.set(true)
+        if (!closed.compareAndSet(false, true)) return
+        activeCancellationSignals.forEach { it.set(true) }
+        activeExecutors.forEach { it.shutdownNow() }
     }
 
     private data class CompletedTask(val taskId: String, val output: CreativeTaskOutput)
