@@ -33,6 +33,6 @@ Compose پوشه مدل‌ها را فقط‌خواندنی در `/models` به 
 - Docker و NVIDIA Container Toolkit
 - فضای ذخیره‌سازی پایدار برای وزن مدل‌ها و فایل‌های MP4
 
-اجرا: `docker compose --profile gpu up --build -d`
+اجرا: `docker compose --profile gpu up --build -d` سپس بررسی کامل: `docker compose --profile gpu exec media-worker bash scripts/verify_media_stack.sh`
 
 اگر GPU یا مدل‌های تصویر/ویدئو نصب نباشند، تولید انجام نمی‌شود و job به‌صورت خطای قابل پیگیری خاتمه می‌یابد. اگر متن گویندگی درخواست شود ولی مدل Piper آماده نباشد، سیستم موفقیت جعلی اعلام نمی‌کند.
