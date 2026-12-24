@@ -78,7 +78,7 @@ interface CreativeTaskCheckpointDao {
     @Transaction
     suspend fun saveCompleted(entity: CreativeTaskCheckpointEntity) {
         require(entity.status == CreativeTaskCheckpointEntity.STATUS_COMPLETED)
-        val inserted = insertIfAbsent(entity)
+        insertIfAbsent(entity)
         val stored = findCompleted(
             entity.organizationId, entity.projectId, entity.taskId, entity.idempotencyKey
         )
@@ -89,8 +89,6 @@ interface CreativeTaskCheckpointDao {
                 stored.qualityScore == entity.qualityScore &&
                 stored.metadataJson == entity.metadataJson
         ) { "کلید idempotency قبلاً به خروجی متفاوتی متصل شده است." }
-        // 'inserted' is intentionally observed to make the insert-vs-replay path explicit.
-        check(inserted != -1L || stored.status == CreativeTaskCheckpointEntity.STATUS_COMPLETED)
     }
 }
 
@@ -184,8 +182,10 @@ class RoomCreativeOrchestrationCheckpoint(
     }
 
     private fun validateIdentity(projectId: String, taskId: String, idempotencyKey: String) {
-        require(projectId.isNotBlank() && taskId.isNotBlank())
+        require(projectId.isNotBlank() && projectId.length <= 256)
+        require(taskId.matches(Regex("[A-Za-z0-9._:-]{1,128}")))
         require(idempotencyKey.matches(Regex("[A-Za-z0-9._:-]{16,128}")))
+        require(idempotencyKey != CreativeTaskCheckpointEntity.FAILURE_KEY) { "این کلید برای وضعیت شکست رزرو شده است." }
     }
 
     private fun requireBackgroundThread() {
