@@ -232,6 +232,40 @@ private fun AiAssistantScreen(projectName: String) {
         } else incomingText
         pendingClarificationQuestion = null
         pendingClarificationRequest = ""
+
+        // Handle ordinary conversational turns directly. The installed build has
+        // no generative model by default; do not route "سلام" through a project
+        // workflow and present a domain-analysis report as a chat reply.
+        if (previousQuestion == null) {
+            val conversationalReply = buildLocalConversationalReply(normalizedText)
+            if (conversationalReply != null) {
+                busy = true
+                prompt = ""
+                answer = ""
+                feedbackCorrection = ""
+                feedbackStatus = ""
+                feedbackSaved = false
+                lastAnsweredPrompt = normalizedText
+                lastAnsweredProject = activeProjectName
+                status = "پاسخ مکالمه‌ای پایه به‌صورت محلی آماده شد؛ مدل زبانی مولد نصب نیست."
+                scope.launch {
+                    try {
+                        val sessionId = ensureChatSession(normalizedText)
+                        persistChatMessage(sessionId, "USER", normalizedText)
+                        persistChatMessage(sessionId, "ASSISTANT", conversationalReply)
+                        answer = conversationalReply
+                    } catch (error: Exception) {
+                        prompt = normalizedText
+                        answer = ""
+                        status = error.message ?: "ذخیره پیام ناموفق بود؛ متن درخواست به کادر ورودی بازگردانده شد."
+                    } finally {
+                        busy = false
+                    }
+                }
+                return
+            }
+        }
+
         val parsedRequest = PersianVoiceCommandParser.parse(normalizedText)
         val clarification = AssistantClarificationPlanner.next(parsedRequest, activeProjectName)
         if (clarification != null) {
@@ -816,6 +850,38 @@ private fun feedbackProjectId(name: String): String {
     val digest = java.security.MessageDigest.getInstance("SHA-256")
         .digest(normalized.toByteArray(Charsets.UTF_8))
     return digest.take(16).joinToString("") { "%02x".format(Locale.ROOT, it) }
+}
+
+private fun buildLocalConversationalReply(input: String): String? {
+    val normalized = input
+        .replace('ي', 'ی')
+        .replace('ك', 'ک')
+        .replace(Regex("[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]"), "")
+        .lowercase(Locale.ROOT)
+        .replace(Regex("[؟?!،,.؛:]+"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+    return when {
+        normalized.matches(Regex("^(سلام|سلام علیکم|درود|صبح بخیر|عصر بخیر|شب بخیر)(\\s+.*)?$")) ||
+            normalized.startsWith("سلام خوبی") ||
+            normalized.startsWith("سلام حال") -> {
+            "سلام! ممنون، آماده‌ام کمکت کنم. 😊\n\nمی‌توانی درباره پروژه، هزینه‌ها، قراردادها، اسناد، خرید، انبار یا گزارش‌ها سؤال کنی. اگر پرسشت عمومی باشد، در این نسخه فقط در حد قابلیت‌های محلی پاسخ می‌دهم؛ برای گفت‌وگوی آزاد و پاسخ‌سازی گسترده هنوز باید مدل زبانی مولد نصب و فعال شود."
+        }
+        normalized.matches(Regex("^(خوبی|حالت چطوره|حال شما چطوره|چه خبر)(\\s+.*)?$")) -> {
+            "ممنون از احوال‌پرسی! آماده‌ام درخواستت را بررسی کنم. 😊"
+        }
+        normalized.matches(Regex("^(ممنون|متشکرم|مرسی|سپاس)(\\s+.*)?$")) -> {
+            "خواهش می‌کنم. هر زمان درخواست مشخصی داشته باشی، آن را بررسی می‌کنم."
+        }
+        normalized.matches(Regex("^(خداحافظ|فعلا|بدرود|خدانگهدار)(\\s+.*)?$")) -> {
+            "خدانگهدار. گفت‌وگوی فعلی در تاریخچه همین دستگاه باقی می‌ماند."
+        }
+        normalized.contains("چه کار") && (normalized.contains("میتونی") || normalized.contains("می توانی") || normalized.contains("انجام میدی")) -> {
+            "در این نسخه می‌توانم فرمان‌های فارسی را دسته‌بندی کنم، اطلاعات مجاز پروژه را از پایگاه داده محلی بخوانم، سوابق و اسناد ثبت‌شده را بررسی کنم، و برای هزینه، پرداخت و اسناد پیش‌نویس قابل بازبینی آماده کنم. ثبت مالی یا تغییر حساس بدون تأیید تو انجام نمی‌شود. گفت‌وگوی عمومی پیشرفته به مدل زبانی مولد نیاز دارد که فعلاً باید جداگانه نصب شود."
+        }
+        else -> null
+    }
 }
 
 private fun normalizeAssistantInput(value: String): String {
