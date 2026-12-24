@@ -81,6 +81,7 @@ dependencies {
     // Optional on-device Persian/Arabic OCR; language models are downloaded on demand.
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("androidx.media3:media3-transformer:1.9.0")
+    implementation("androidx.media3:media3-effect:1.9.0")
     // On-device generative language model runtime; model weights are imported separately, never bundled in the APK.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
     // Fully offline speech recognition/synthesis runtime; voice models execute in-process.
