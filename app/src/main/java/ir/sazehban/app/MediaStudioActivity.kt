@@ -46,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
 
 class MediaStudioActivity : ComponentActivity() {
@@ -481,21 +482,27 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                             }
                             if (item.status == CreativeMediaExportEntity.COMPLETED) {
                                 OutlinedButton(onClick = {
-                                    val expectedDirectory = File(context.filesDir, "media_exports").canonicalFile
-                                    val candidate = item.outputReference?.let { reference ->
-                                        val uri = Uri.parse(reference)
-                                        if (uri.scheme == "file") {
-                                            uri.path?.let { path ->
-                                                runCatching { File(path).canonicalFile }.getOrNull()
-                                            }
-                                        } else null
-                                    }
-                                    if (candidate != null && candidate.parentFile == expectedDirectory &&
-                                        candidate.isFile && candidate.length() == item.byteCount
-                                    ) {
-                                        outputFile = candidate
-                                        status = "خروجی قبلی بازیابی شد و برای اشتراک‌گذاری یا ذخیره آماده است."
-                                        scope.launch {
+                                    scope.launch {
+                                        val expectedDirectory = File(context.filesDir, "media_exports").canonicalFile
+                                        val candidate = item.outputReference?.let { reference ->
+                                            val uri = Uri.parse(reference)
+                                            if (uri.scheme == "file") {
+                                                uri.path?.let { path ->
+                                                    runCatching { File(path).canonicalFile }.getOrNull()
+                                                }
+                                            } else null
+                                        }
+                                        val valid = withContext(Dispatchers.IO) {
+                                            candidate != null &&
+                                                candidate.parentFile == expectedDirectory &&
+                                                candidate.isFile &&
+                                                candidate.length() == item.byteCount &&
+                                                !item.sha256.isNullOrBlank() &&
+                                                runCatching { sha256File(candidate) == item.sha256 }.getOrDefault(false)
+                                        }
+                                        if (valid && candidate != null) {
+                                            outputFile = candidate
+                                            status = "صحت فایل و اثرانگشت SHA-256 تأیید شد؛ خروجی قبلی آماده استفاده است."
                                             withContext(Dispatchers.IO) {
                                                 historyRepository.markAccessed(
                                                     item.requestId,
@@ -504,9 +511,10 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                                                     System.currentTimeMillis()
                                                 )
                                             }
+                                        } else {
+                                            outputFile = null
+                                            status = "فایل خروجی موجود نیست یا اندازه/اثر انگشت SHA-256 آن با سابقه ثبت‌شده مطابقت ندارد."
                                         }
-                                    } else {
-                                        status = "فایل این خروجی دیگر در محل امن برنامه موجود نیست یا اعتبارسنجی آن ناموفق بود."
                                     }
                                 }) { Text("بازیابی") }
                             }
@@ -522,4 +530,19 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+
+/** Recompute the persisted digest before trusting a recovered private media file. */
+private fun sha256File(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
 }
