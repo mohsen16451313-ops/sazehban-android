@@ -122,13 +122,12 @@ data class CreativeOrchestrationResult(
 
 class CreativeOrchestrator(
     private val budget: CreativeResourceBudget,
-    engines: List<CreativeTaskEngine>,
+    private val engineRegistry: CreativeEngineRegistry,
     private val checkpoint: CreativeOrchestrationCheckpoint,
     private val retryBaseDelayMs: Long = 150L,
     private val maxConsecutiveEngineFailures: Int = 3,
     private val circuitCooldownMs: Long = 30_000L
 ) : AutoCloseable {
-    private val engineById = engines.associateBy { it.engineId }
     private val closed = AtomicBoolean(false)
     private val openCircuitsUntil = mutableMapOf<String, Long>()
     private val consecutiveFailures = mutableMapOf<String, Int>()
@@ -136,9 +135,20 @@ class CreativeOrchestrator(
     private val activeExecutors = ConcurrentHashMap.newKeySet<ExecutorService>()
     private val activeCancellationSignals = ConcurrentHashMap.newKeySet<AtomicBoolean>()
 
+    constructor(
+        budget: CreativeResourceBudget,
+        engines: List<CreativeTaskEngine>,
+        checkpoint: CreativeOrchestrationCheckpoint,
+        retryBaseDelayMs: Long = 150L,
+        maxConsecutiveEngineFailures: Int = 3,
+        circuitCooldownMs: Long = 30_000L
+    ) : this(
+        budget, CreativeEngineRegistry.from(engines), checkpoint,
+        retryBaseDelayMs, maxConsecutiveEngineFailures, circuitCooldownMs
+    )
+
     init {
         budget.validate()
-        require(engineById.size == engines.size) { "شناسه موتور تکراری است." }
         require(retryBaseDelayMs in 0L..10_000L)
         require(maxConsecutiveEngineFailures in 1..20)
         require(circuitCooldownMs in 1_000L..600_000L)
@@ -163,7 +173,7 @@ class CreativeOrchestrator(
             require(task.dependencies.all { byId.containsKey(it) }) {
                 "وابستگی ناشناخته در وظیفه ${task.taskId}"
             }
-            require(engineById.containsKey(task.engineId)) { "موتور ${task.engineId} ثبت نشده است." }
+            require(engineRegistry.resolve(task.engineId) != null) { "موتور ${task.engineId} ثبت نشده یا غیرفعال است." }
         }
         validateAcyclic(byId)
 
@@ -239,7 +249,8 @@ class CreativeOrchestrator(
                     if (openUntil != null) {
                         if (System.currentTimeMillis() < openUntil || !halfOpenProbes.add(task.engineId)) continue
                     }
-                    val engine = engineById.getValue(task.engineId)
+                    val engine = engineRegistry.resolve(task.engineId)
+                        ?: throw IllegalStateException("موتور ${task.engineId} هنگام زمان‌بندی غیرفعال یا حذف شد.")
                     val dependencyOutputs = task.dependencies.associateWith { outputs.getValue(it).outputReference }
                     reserve(task, true)
                     pending.remove(task.taskId)
