@@ -46,6 +46,49 @@ class CreativeEngineHealthMonitorTest {
         assertEquals(90.0, stats.averageQuality, 0.001)
     }
 
+    @Test fun restoresAndPersistsAggregateMetricsWithoutPayloads() {
+        val persisted = linkedMapOf<String, CreativeEngineHealthSnapshot>()
+        val store = object : CreativeEngineHealthStore {
+            override fun load() = persisted.values.toList()
+            override fun save(snapshot: CreativeEngineHealthSnapshot) {
+                persisted[snapshot.engineId] = snapshot
+            }
+            override fun delete(engineId: String) {
+                persisted.remove(engineId)
+            }
+        }
+
+        val first = CreativeEngineHealthMonitor(store)
+        first.recordFailure("provider", 500)
+        first.recordSuccess("provider", 100, 90)
+        assertEquals(2L, persisted.getValue("provider").attempts)
+
+        val restored = CreativeEngineHealthMonitor(store).snapshot().single()
+        assertEquals(2L, restored.attempts)
+        assertEquals(1L, restored.failures)
+        assertEquals(1L, restored.successes)
+        assertEquals(420.0, restored.averageLatencyMs, 0.001)
+        assertEquals(90.0, restored.averageQuality, 0.001)
+
+        assertTrue(first.reset("provider"))
+        assertTrue(persisted.isEmpty())
+    }
+
+    @Test fun telemetryStoreFailureDoesNotBreakEngineObservation() {
+        val store = object : CreativeEngineHealthStore {
+            override fun load(): List<CreativeEngineHealthSnapshot> = emptyList()
+            override fun save(snapshot: CreativeEngineHealthSnapshot) {
+                error("simulated storage outage")
+            }
+            override fun delete(engineId: String) {
+                error("simulated storage outage")
+            }
+        }
+        val monitor = CreativeEngineHealthMonitor(store)
+        monitor.recordSuccess("provider", 100, 95)
+        assertEquals(1L, monitor.snapshot().single().successes)
+    }
+
     @Test fun rejectsInvalidMeasurements() {
         val monitor = CreativeEngineHealthMonitor()
         try {
