@@ -90,7 +90,7 @@ or multi-region topology.
 5. Start API: `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 6. Start the chat worker: `python -m app.worker`.
 7. Provision local weights using `bash scripts/install_diffusion_models.sh`, `bash scripts/install_persian_piper_voice.sh`, and `bash scripts/install_storyboard_model.sh`; review and accept each model license first.\n8. Start the GPU media worker on a CUDA host: `python -m app.media_worker`.
-9. Call bootstrap exactly once using the bootstrap header; then disable
+9. Verify the complete local media stack with `docker compose --profile gpu exec media-worker bash scripts/verify_media_stack.sh`.\n10. Call bootstrap exactly once using the bootstrap header; then disable
    `SAZEHBAN_BOOTSTRAP_TOKEN` and restart the API.
 
 The queue uses PostgreSQL in this slice. This avoids a Redis dependency while
