@@ -62,7 +62,8 @@ class DatabaseMigration15To16Test {
                 SazehbanDatabase.MIGRATION_15_16,
                 SazehbanDatabase.MIGRATION_16_17,
                 SazehbanDatabase.MIGRATION_17_18,
-                SazehbanDatabase.MIGRATION_18_19
+                SazehbanDatabase.MIGRATION_18_19,
+                SazehbanDatabase.MIGRATION_19_20
             )
             .build()
 

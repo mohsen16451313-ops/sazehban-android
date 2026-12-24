@@ -155,8 +155,11 @@ class DatabaseMigration17To19Test {
         // Reopen the same on-disk database with a fresh Room instance. This verifies
         // checkpoint durability across database close/reopen, not merely in-memory replay.
         val reopened = Room.databaseBuilder(context, SazehbanDatabase::class.java, databaseName)
-            .addMigrations(SazehbanDatabase.MIGRATION_17_18)
-            .build()
+            .addMigrations(
+                SazehbanDatabase.MIGRATION_17_18,
+                SazehbanDatabase.MIGRATION_18_19,
+                SazehbanDatabase.MIGRATION_19_20
+            ).build()
         try {
             val restoredHealth = withContext(Dispatchers.IO) {
                 ir.sazehban.app.creative.CreativeEngineHealthMonitor(
