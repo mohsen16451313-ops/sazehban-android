@@ -702,6 +702,9 @@ private fun AiAssistantScreen(projectName: String) {
                             Text("مغز زبانی محلی", style = MaterialTheme.typography.titleSmall)
                             Text("مدل‌های پیشنهادی: Qwen3 0.6B (گوشی‌های ۴ گیگابایتی) یا Qwen3 1.7B (ترجیحاً ۸ گیگابایت RAM). هر دو با مجوز Apache-2.0.", style = MaterialTheme.typography.bodySmall)
                             Text(modelStatus, style = MaterialTheme.typography.bodySmall)
+                            installedModel?.let { model ->
+                                Text(localModelReadiness(context, model.descriptor), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             Text(if (installedModel != null) installedModel!!.descriptor.displayName + " · " + installedModel!!.descriptor.estimatedSizeLabel else "فایل یکی از دو مدل رسمی را از صفحه همان مدل دریافت و در این قسمت انتخاب کنید. وزن مدل داخل APK قرار نمی‌گیرد.", style = MaterialTheme.typography.bodySmall)
                             if (installedModel != null) {
                                 Text("مجوز مدل: " + installedModel!!.descriptor.license + " · حجم: " + installedModel!!.descriptor.estimatedSizeLabel, style = MaterialTheme.typography.bodySmall)
@@ -942,6 +945,30 @@ private fun AiAssistantScreen(projectName: String) {
     }
 }
 
+
+private fun localModelReadiness(
+    context: android.content.Context,
+    descriptor: ir.sazehban.app.ai.runtime.SazehbanLocalModelDescriptor
+): String {
+    val manager = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+    val memory = android.app.ActivityManager.MemoryInfo()
+    manager.getMemoryInfo(memory)
+    val gib = 1024.0 * 1024.0 * 1024.0
+    val totalRam = memory.totalMem / gib
+    val freeRam = memory.availMem / gib
+    val totalText = String.format(Locale.ROOT, "%.1f", totalRam)
+    val freeText = String.format(Locale.ROOT, "%.1f", freeRam)
+    val minRecommended = descriptor.minRecommendedRamBytes / gib
+    val minAvailable = descriptor.minAvailableRamBytes / gib
+    return when {
+        memory.totalMem < descriptor.minRecommendedRamBytes ->
+            "این مدل برای این دستگاه توصیه نمی‌شود: RAM کل ${totalText}GB است و حداقل پیشنهادی ${String.format(Locale.ROOT, "%.1f", minRecommended)}GB است."
+        memory.lowMemory || memory.availMem < descriptor.minAvailableRamBytes ->
+            "فعلاً حافظه آزاد کافی نیست: ${freeText}GB آزاد است؛ حدود ${String.format(Locale.ROOT, "%.1f", minAvailable)}GB لازم است. برنامه‌های غیرضروری را ببندید یا مدل سبک‌تر را انتخاب کنید."
+        else ->
+            "بررسی اولیه حافظه موفق: RAM کل ${totalText}GB، حافظه آزاد ${freeText}GB. سازگاری نهایی و سرعت فقط هنگام بارگذاری واقعی مدل مشخص می‌شود."
+    }
+}
 
 private fun feedbackProjectId(name: String): String {
     val normalized = name.trim().lowercase(Locale.ROOT)
