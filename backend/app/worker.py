@@ -287,12 +287,6 @@ async def run_worker():
                     "SELECT id FROM organizations ORDER BY created_at"
                 )).fetchall()
             for item in organizations:
-                # The media queue is claimed separately so a text worker can
-                # never accidentally consume a GPU job.
-                media_job = await claim_one(database, item["id"], worker_id, "ai_media_video")
-                if media_job:
-                    processed = True
-                    await process_media_video(database, media_job, settings)
                 chat_job = await claim_one(database, item["id"], worker_id, "ai_chat")
                 if chat_job:
                     processed = True
