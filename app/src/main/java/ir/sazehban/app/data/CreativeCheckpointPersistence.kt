@@ -12,7 +12,7 @@ import ir.sazehban.app.creative.CreativeOrchestrationCheckpoint
 import ir.sazehban.app.creative.CreativeTaskOutput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import org.json.JSONObject
+import org.json.JSONArray
 
 /**
  * Durable, organization/project-scoped creative execution checkpoint.
@@ -33,7 +33,6 @@ data class CreativeTaskCheckpointEntity(
     val projectId: String,
     val taskId: String,
     val idempotencyKey: String,
-    val engineId: String,
     val status: String,
     val outputReference: String?,
     val qualityScore: Int?,
@@ -122,7 +121,7 @@ class RoomCreativeOrchestrationCheckpoint(
                 CreativeTaskOutput(
                     outputReference = requireNotNull(it.outputReference),
                     qualityScore = requireNotNull(it.qualityScore),
-                    metadata = JSONObject(it.metadataJson).toStringMap()
+                    metadata = decodeMetadata(it.metadataJson)
                 ).also(CreativeTaskOutput::validate)
             }
         }
@@ -143,11 +142,10 @@ class RoomCreativeOrchestrationCheckpoint(
             projectId = projectId,
             taskId = taskId,
             idempotencyKey = idempotencyKey,
-            engineId = "provider-neutral",
-            status = CreativeTaskCheckpointEntity.STATUS_COMPLETED,
+                        status = CreativeTaskCheckpointEntity.STATUS_COMPLETED,
             outputReference = output.outputReference,
             qualityScore = output.qualityScore,
-            metadataJson = JSONObject(output.metadata.toSortedMap()).toString(),
+            metadataJson = encodeMetadata(output.metadata),
             failureReason = null,
             retryable = false,
             createdAt = now,
@@ -176,7 +174,7 @@ class RoomCreativeOrchestrationCheckpoint(
                     status = CreativeTaskCheckpointEntity.STATUS_FAILED,
                     outputReference = null,
                     qualityScore = null,
-                    metadataJson = JSONObject(mapOf("retryable" to retryable)).toString(),
+                    metadataJson = "[]",
                     failureReason = reason.take(500),
                     retryable = retryable,
                     createdAt = now,
@@ -198,12 +196,21 @@ class RoomCreativeOrchestrationCheckpoint(
     }
 }
 
-private fun JSONObject.toStringMap(): Map<String, String> {
+private fun encodeMetadata(metadata: Map<String, String>): String {
+    val array = JSONArray()
+    metadata.toSortedMap().forEach { (key, value) ->
+        array.put(JSONArray().put(key).put(value))
+    }
+    return array.toString()
+}
+
+private fun decodeMetadata(json: String): Map<String, String> {
+    val array = JSONArray(json)
     val result = linkedMapOf<String, String>()
-    val iterator = keys()
-    while (iterator.hasNext()) {
-        val key = iterator.next()
-        result[key] = opt(key)?.toString().orEmpty()
+    for (index in 0 until array.length()) {
+        val pair = array.getJSONArray(index)
+        require(pair.length() == 2) { "ساختار metadata checkpoint نامعتبر است." }
+        result[pair.getString(0)] = pair.getString(1)
     }
     return result
 }
