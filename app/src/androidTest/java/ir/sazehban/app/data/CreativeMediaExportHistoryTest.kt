@@ -85,6 +85,47 @@ class CreativeMediaExportHistoryTest {
     }
 
     @Test
+    fun correctionFeedbackQueryIsProjectScopedBeforeApplyingLimit() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(
+            context, SazehbanDatabase::class.java
+        ).allowMainThreadQueries().build()
+        try {
+            val dao = database.aiResponseFeedback()
+            dao.insert(
+                AiResponseFeedbackEntity(
+                    id = "older-target-project",
+                    projectId = "target-project",
+                    requestText = "گزارش هزینه پروژه",
+                    responseDigest = "a".repeat(64),
+                    rating = "NEEDS_IMPROVEMENT",
+                    correction = "اصلاح معتبر پروژه هدف",
+                    createdAt = 1L
+                )
+            )
+            repeat(120) { index ->
+                dao.insert(
+                    AiResponseFeedbackEntity(
+                        id = "other-project-$index",
+                        projectId = "other-project",
+                        requestText = "گزارش هزینه پروژه",
+                        responseDigest = "b".repeat(64),
+                        rating = "NEEDS_IMPROVEMENT",
+                        correction = "بازخورد پروژه دیگر",
+                        createdAt = (index + 2).toLong()
+                    )
+                )
+            }
+
+            val scoped = dao.recentForProject("target-project", 500)
+            assertEquals(1, scoped.size)
+            assertEquals("older-target-project", scoped.single().id)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun completedOutputCanBeDeletedOnlyWithinItsProjectScope() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val database = Room.inMemoryDatabaseBuilder(
