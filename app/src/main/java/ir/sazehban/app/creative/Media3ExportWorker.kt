@@ -1,6 +1,8 @@
 package ir.sazehban.app.creative
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -207,6 +209,39 @@ private class Media3ExportEngine(
             }
             failure.get()?.let { throw IllegalStateException("Media3 export: ${it.message}", it) }
             check(target.exists() && target.length() > 4096L) { "فایل MP4 خروجی معتبر نیست." }
+            val extractor = MediaExtractor()
+            val videoFormat: MediaFormat
+            var hasAudioTrack = false
+            try {
+                extractor.setDataSource(target.absolutePath)
+                var detectedVideo: MediaFormat? = null
+                for (index in 0 until extractor.trackCount) {
+                    val format = extractor.getTrackFormat(index)
+                    val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+                    if (mime.startsWith("video/") && detectedVideo == null) detectedVideo = format
+                    if (mime.startsWith("audio/")) hasAudioTrack = true
+                }
+                videoFormat = requireNotNull(detectedVideo) { "ترک ویدئویی در MP4 پیدا نشد." }
+                val videoMime = videoFormat.getString(MediaFormat.KEY_MIME).orEmpty()
+                require(videoMime == MimeTypes.VIDEO_H264) { "کدک ویدئو با H.264 مورد انتظار سازگار نیست: $videoMime" }
+                val width = videoFormat.getInteger(MediaFormat.KEY_WIDTH)
+                val height = videoFormat.getInteger(MediaFormat.KEY_HEIGHT)
+                require(width > 0 && height > 0) { "ابعاد ویدئو معتبر نیست." }
+                val durationUs = runCatching { videoFormat.getLong(MediaFormat.KEY_DURATION) }.getOrNull()
+                    ?: error("مدت ترک ویدئو در MP4 موجود نیست.")
+                val durationMs = durationUs / 1_000L
+                val expectedDurationMs = images.size.toLong() * seconds.toLong() * 1_000L
+                require(durationMs in (expectedDurationMs - 1_500L).coerceAtLeast(1L)..(expectedDurationMs + 5_000L)) {
+                    "مدت واقعی ویدئو با زمان‌بندی تصاویر هم‌خوانی ندارد: ${durationMs}ms"
+                }
+                if (audio != null) require(hasAudioTrack) { "فایل صوتی انتخاب شده اما ترک صوتی در MP4 وجود ندارد." }
+            } finally {
+                extractor.release()
+            }
+            val videoMime = videoFormat.getString(MediaFormat.KEY_MIME).orEmpty()
+            val width = videoFormat.getInteger(MediaFormat.KEY_WIDTH)
+            val height = videoFormat.getInteger(MediaFormat.KEY_HEIGHT)
+            val durationMs = videoFormat.getLong(MediaFormat.KEY_DURATION) / 1_000L
             val digest = MessageDigest.getInstance("SHA-256")
             target.inputStream().use { stream ->
                 val buffer = ByteArray(64 * 1024)
@@ -223,8 +258,18 @@ private class Media3ExportEngine(
             onProgress(100)
             return CreativeTaskOutput(
                 outputReference = Uri.fromFile(target).toString(),
-                qualityScore = 80,
-                metadata = mapOf("bytes" to target.length().toString(), "sha256" to checksum, "format" to "video/mp4")
+                qualityScore = 100,
+                metadata = mapOf(
+                    "bytes" to target.length().toString(),
+                    "sha256" to checksum,
+                    "format" to "video/mp4",
+                    "videoMime" to videoMime,
+                    "width" to width.toString(),
+                    "height" to height.toString(),
+                    "durationMs" to durationMs.toString(),
+                    "hasAudio" to hasAudioTrack.toString(),
+                    "technicalQc" to "passed"
+                )
             )
         } catch (error: Exception) {
             target.delete()
