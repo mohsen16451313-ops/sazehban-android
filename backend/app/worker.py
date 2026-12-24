@@ -14,7 +14,7 @@ from app.ai.providers import configured_engines
 from app.ai.router import EngineRequest, EngineRouter, TaskType
 from app.core.config import get_settings
 from app.core.database import Database
-from app.media.local_diffusion import generate_local_video
+from app.media.local_diffusion import LocalModelUnavailable, generate_local_video
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("sazehban.worker")
@@ -78,9 +78,9 @@ async def write_engine_events(database, organization_id, job_id, events):
             )
 
 
-async def _fail_job(database, job, error_code: str, settings, action: str):
+async def _fail_job(database, job, error_code: str, settings, action: str, retryable: bool = True):
     org_id, job_id = job["organization_id"], job["id"]
-    retry = job["attempts"] < settings.worker_max_attempts
+    retry = retryable and job["attempts"] < settings.worker_max_attempts
     async with database.connection(org_id) as connection:
         await connection.execute(
             """
@@ -169,8 +169,10 @@ async def process_media_video(database: Database, job: dict, settings):
             )
     except Exception as exc:
         destination.unlink(missing_ok=True)
+        destination.with_name(destination.name + ".partial").unlink(missing_ok=True)
         code = getattr(exc, "code", type(exc).__name__.upper())
-        await _fail_job(database, job, code, settings, "MEDIA_VIDEO_FAILED")
+        retryable = not isinstance(exc, (LocalModelUnavailable, ValueError))
+        await _fail_job(database, job, code, settings, "MEDIA_VIDEO_FAILED", retryable)
     finally:
         lease_task.cancel()
         await asyncio.gather(lease_task, return_exceptions=True)
