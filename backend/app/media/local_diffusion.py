@@ -101,7 +101,7 @@ def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: s
                     generator=torch.Generator(device="cuda").manual_seed(20261225 + shot.index),
                 ).images[0]
                 frames = video_pipe(
-                    keyframe, num_frames=14, decode_chunk_size=2,
+                    keyframe, num_frames=25, decode_chunk_size=2,
                     generator=torch.Generator(device="cuda").manual_seed(20261225 + shot.index),
                     motion_bucket_id=127, noise_aug_strength=0.08,
                 ).frames[0]
@@ -129,7 +129,7 @@ def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: s
             clip = root / f"shot-{shot.index:02d}.mp4"
             _run([
                 ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-                "-framerate", "7", "-i", str(shot_dir / "frame-%04d.png"),
+                "-stream_loop", "-1", "-framerate", "7", "-i", str(shot_dir / "frame-%04d.png"),
                 "-vf", "minterpolate=fps=24,scale=1280:720:flags=lanczos,format=yuv420p",
                 "-t", str(shot.duration_seconds), "-an",
                 "-c:v", "libx264", "-preset", "medium", "-crf", "19",
