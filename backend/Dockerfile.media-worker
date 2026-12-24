@@ -17,4 +17,4 @@ RUN groupadd --system --gid 10001 sazehban \
     && mkdir -p /var/lib/sazehban/media \
     && chown -R sazehban:sazehban /var/lib/sazehban
 USER 10001:10001
-CMD ["python", "-m", "app.worker"]
+CMD ["python", "-m", "app.media_worker"]
