@@ -59,6 +59,39 @@ def _load_local_story_model(model_path: str):
     return tokenizer, model, torch
 
 
+def create_local_narration(brief: str, duration_seconds: int) -> str:
+    model_path = os.getenv("SAZEHBAN_STORY_MODEL_PATH", "").strip()
+    if not model_path or not local_storyboard_model_ready():
+        raise RuntimeError("A local instruction model is required to draft narration")
+    tokenizer, model, torch = _load_local_story_model(str(Path(model_path).resolve()))
+    prompt = (
+        "Write a natural, accurate Persian voice-over script for this short video. "
+        "Use only facts supplied in the brief; do not invent dates, quotations or claims. "
+        "Return only spoken Persian text, no headings, scene labels or JSON. "
+        f"Target length about {max(25, duration_seconds * 3)} words. Brief: {brief[:3000]}"
+    )
+    messages = [
+        {"role": "system", "content": "You write concise Persian documentary narration."},
+        {"role": "user", "content": prompt},
+    ]
+    if hasattr(tokenizer, "apply_chat_template"):
+        inputs = tokenizer.apply_chat_template(
+            messages, add_generation_prompt=True, return_tensors="pt"
+        )
+    else:
+        inputs = tokenizer(prompt, return_tensors="pt").input_ids
+    with torch.inference_mode():
+        generated = model.generate(
+            inputs, max_new_tokens=260, do_sample=False,
+            pad_token_id=tokenizer.eos_token_id,
+        )
+    result = tokenizer.decode(generated[0][inputs.shape[-1]:], skip_special_tokens=True)
+    result = _clean(result, 5000)
+    if len(result) < 12:
+        raise RuntimeError("The local language model did not produce narration")
+    return result
+
+
 def _local_llm_shots(brief: str, duration_seconds: int) -> tuple[Shot, ...] | None:
     model_path = os.getenv("SAZEHBAN_STORY_MODEL_PATH", "").strip()
     if not model_path or not local_storyboard_model_ready():
