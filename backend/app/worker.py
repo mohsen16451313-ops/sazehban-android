@@ -79,22 +79,29 @@ async def write_engine_events(database, organization_id, job_id, events):
             )
 
 
+class JobLeaseLost(RuntimeError):
+    """Raised when this worker no longer owns a running media job."""
+
+
 async def _fail_job(database, job, error_code: str, settings, action: str, retryable: bool = True):
     org_id, job_id = job["organization_id"], job["id"]
     retry = retryable and job["attempts"] < settings.worker_max_attempts
     async with database.connection(org_id) as connection:
-        await connection.execute(
+        cursor = await connection.execute(
             """
             UPDATE background_jobs
             SET status=%s,
                 available_at=CASE WHEN %s THEN now()+make_interval(secs => %s) ELSE available_at END,
                 completed_at=CASE WHEN %s THEN NULL ELSE now() END,
                 locked_at=NULL,worker_id=NULL,last_error=%s,progress_percent=0
-            WHERE organization_id=%s AND id=%s
+            WHERE organization_id=%s AND id=%s AND status='running' AND worker_id=%s
             """,
             ("queued" if retry else "failed", retry, min(900, 2 ** job["attempts"]),
-             retry, error_code[:100], org_id, job_id)
+             retry, error_code[:100], org_id, job_id, job["worker_id"])
         )
+        if cursor.rowcount != 1:
+            logger.warning("Worker %s no longer owns job %s; failure update ignored", job["worker_id"], job_id)
+            return False
         await connection.execute(
             """
             INSERT INTO audit_logs(
@@ -111,25 +118,29 @@ async def _fail_job(database, job, error_code: str, settings, action: str, retry
 
 async def _update_media_progress(database: Database, job: dict, percent: int):
     async with database.connection(job["organization_id"]) as connection:
-        await connection.execute(
+        cursor = await connection.execute(
             """UPDATE background_jobs
                SET progress_percent=GREATEST(progress_percent,%s),locked_at=now()
                WHERE organization_id=%s AND id=%s AND status='running'
                  AND worker_id=%s""",
             (max(5, min(95, percent)), job["organization_id"], job["id"], job["worker_id"]),
         )
+        if cursor.rowcount != 1:
+            raise JobLeaseLost(f"Worker lost ownership of job {job['id']}")
 
 
 async def _renew_media_lease(database: Database, job: dict):
     while True:
         await asyncio.sleep(45)
         async with database.connection(job["organization_id"]) as connection:
-            await connection.execute(
+            cursor = await connection.execute(
                 """UPDATE background_jobs SET locked_at=now()
                    WHERE organization_id=%s AND id=%s AND status='running'
                      AND worker_id=%s""",
                 (job["organization_id"], job["id"], job["worker_id"]),
             )
+            if cursor.rowcount != 1:
+                raise JobLeaseLost(f"Worker lost ownership of job {job['id']}")
 
 
 async def process_media_video(database: Database, job: dict, settings):
@@ -160,7 +171,18 @@ async def process_media_video(database: Database, job: dict, settings):
         with destination.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
+        if lease_task.done():
+            await lease_task
         async with database.connection(org_id) as connection:
+            cursor = await connection.execute(
+                """
+                UPDATE background_jobs SET status='succeeded',completed_at=now(),
+                    locked_at=NULL,worker_id=NULL,last_error=NULL,progress_percent=100
+                WHERE organization_id=%s AND id=%s AND status='running' AND worker_id=%s
+                """, (org_id, job_id, job["worker_id"])
+            )
+            if cursor.rowcount != 1:
+                raise JobLeaseLost(f"Worker lost ownership of job {job_id}")
             await connection.execute(
                 """
                 INSERT INTO media_assets(
@@ -173,13 +195,6 @@ async def process_media_video(database: Database, job: dict, settings):
             )
             await connection.execute(
                 """
-                UPDATE background_jobs SET status='succeeded',completed_at=now(),
-                    locked_at=NULL,worker_id=NULL,last_error=NULL,progress_percent=100
-                WHERE organization_id=%s AND id=%s
-                """, (org_id, job_id)
-            )
-            await connection.execute(
-                """
                 INSERT INTO audit_logs(
                     organization_id,actor_type,action,resource_type,resource_id,
                     request_id,result,metadata
@@ -188,10 +203,11 @@ async def process_media_video(database: Database, job: dict, settings):
                 """, (org_id, job_id, job_id, destination.stat().st_size, digest.hexdigest())
             )
     except Exception as exc:
-        destination.unlink(missing_ok=True)
-        destination.with_name(destination.name + ".partial").unlink(missing_ok=True)
+        if not isinstance(exc, JobLeaseLost):
+            destination.unlink(missing_ok=True)
+            destination.with_name(destination.name + ".partial").unlink(missing_ok=True)
         code = getattr(exc, "code", type(exc).__name__.upper())
-        retryable = not isinstance(exc, (LocalModelUnavailable, LocalAudioUnavailable, ValueError))
+        retryable = not isinstance(exc, (LocalModelUnavailable, LocalAudioUnavailable, ValueError, JobLeaseLost))
         await _fail_job(database, job, code, settings, "MEDIA_VIDEO_FAILED", retryable)
     finally:
         lease_task.cancel()
@@ -343,7 +359,16 @@ async def process_media_image(database: Database, job: dict, settings):
         with destination.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
+        if lease_task.done():
+            await lease_task
         async with database.connection(org_id) as connection:
+            cursor = await connection.execute(
+                """UPDATE background_jobs SET status='succeeded',completed_at=now(),
+                   locked_at=NULL,worker_id=NULL,last_error=NULL,progress_percent=100
+                   WHERE organization_id=%s AND id=%s AND status='running' AND worker_id=%s""",
+                (org_id, job_id, job["worker_id"]))
+            if cursor.rowcount != 1:
+                raise JobLeaseLost(f"Worker lost ownership of job {job_id}")
             await connection.execute(
                 """INSERT INTO media_assets(organization_id,job_id,storage_key,mime_type,byte_size,sha256)
                    VALUES (%s,%s,%s,'image/png',%s,%s)
@@ -352,19 +377,16 @@ async def process_media_image(database: Database, job: dict, settings):
                    sha256=EXCLUDED.sha256,created_at=now()""",
                 (org_id, job_id, relative_key, destination.stat().st_size, digest.hexdigest()))
             await connection.execute(
-                """UPDATE background_jobs SET status='succeeded',completed_at=now(),
-                   locked_at=NULL,worker_id=NULL,last_error=NULL,progress_percent=100
-                   WHERE organization_id=%s AND id=%s""", (org_id, job_id))
-            await connection.execute(
                 """INSERT INTO audit_logs(organization_id,actor_type,action,resource_type,
                    resource_id,request_id,result,metadata)
                    VALUES (%s,'worker','MEDIA_IMAGE_COMPLETED','background_job',%s,%s,
                    'success',jsonb_build_object('byte_size',%s,'sha256',%s))""",
                 (org_id, job_id, job_id, destination.stat().st_size, digest.hexdigest()))
     except Exception as exc:
-        destination.unlink(missing_ok=True)
+        if not isinstance(exc, JobLeaseLost):
+            destination.unlink(missing_ok=True)
         code = getattr(exc, "code", type(exc).__name__.upper())
-        retryable = not isinstance(exc, (LocalModelUnavailable, ValueError))
+        retryable = not isinstance(exc, (LocalModelUnavailable, ValueError, JobLeaseLost))
         await _fail_job(database, job, code, settings, "MEDIA_IMAGE_FAILED", retryable)
     finally:
         lease_task.cancel()
