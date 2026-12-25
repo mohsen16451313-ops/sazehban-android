@@ -93,9 +93,6 @@ class SazehbanLocalDiffusionModelInstaller(context: Context) {
                 }
             }
             require(copied >= MIN_MODEL_BYTES) { "فایل انتخاب‌شده برای یک مدل مولد معتبر بیش از حد کوچک است." }
-            require(copied >= MIN_MODEL_BYTES) {
-                "فایل انتخاب‌شده از حداقل اندازه لازم برای checkpoint تصویر کوچک‌تر است."
-            }
             require(declaredSize <= 0L || copied == declaredSize) { "اندازه فایل با مشخصات منبع یکسان نیست؛ فایل ناقص است." }
             require(StatFs(appContext.filesDir.absolutePath).availableBytes >= MIN_FREE_AFTER_IMPORT) {
                 "فضای ذخیره‌سازی برای تکمیل ورود مدل کافی نیست."
