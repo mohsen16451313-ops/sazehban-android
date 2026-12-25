@@ -335,7 +335,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 }
                 generatedImageFile = result.file
                 generatedImageBitmap = bitmap
-                status = "رندر واقعی محلی موفق شد: ${result.width}×${result.height}، زمان ${result.elapsedMs}ms، SHA-256: ${result.sha256.take(16)}…"
+                status = "تولید تصویر مولد محلی موفق شد (تصویر مفهومی، نه نقشه مهندسی): ${result.width}×${result.height}، زمان ${result.elapsedMs}ms، SHA-256: ${result.sha256.take(16)}…"
             } catch (error: Exception) {
                 status = "رندر محلی انجام نشد و هیچ خروجی موفقی ثبت نشد: ${error.message ?: "خطای موتور"}"
             } finally {
@@ -501,7 +501,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     enabled = installedDiffusionModel != null && !generatingImage && imagePrompt.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (generatingImage) "در حال رندر محلی…" else "رندر واقعی تصویر")
+                    Text(if (generatingImage) "در حال رندر محلی…" else "تولید تصویر با مدل مولد")
                 }
                 if (generatingImage) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -510,11 +510,11 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 generatedImageBitmap?.let { bitmap ->
                     Image(
                         bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "خروجی واقعی مدل تصویر محلی",
+                        contentDescription = "خروجی مدل مولد تصویر محلی",
                         modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
                         contentScale = ContentScale.Fit
                     )
-                    Text("PNG واقعی تولیدشده در حافظه خصوصی سازه‌بان ذخیره شد.")
+                    Text("تصویر PNG مدل مولد در حافظه خصوصی ذخیره شد؛ ابعاد و هندسه آن نقشه اجرایی یا مدل BIM محسوب نمی‌شود.")
                     OutlinedButton(
                         onClick = { saveImageLauncher.launch("sazehban-local-render.png") },
                         modifier = Modifier.fillMaxWidth()
