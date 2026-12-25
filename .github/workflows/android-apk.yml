@@ -83,7 +83,7 @@ jobs:
           lock_marker = "if: " + chr(36) + chr(123) + chr(123) + " false " + chr(125) + chr(125)
           locked_steps = [
               line.strip() for line in workflow.splitlines()
-              if line.strip().startswith("if: ") and line.strip() == lock_marker
+              if line.strip().startswith(lock_marker) and "Hard lock:" in line
           ]
           assert "SAZEHBAN_RELEASE_GATE_PASSED: 'false'" in workflow, "Release gate must remain false"
           assert len(locked_steps) == 4, f"Expected 4 hard-locked release steps, found {len(locked_steps)}"
