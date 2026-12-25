@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from fastapi import HTTPException
 
@@ -52,8 +54,7 @@ def test_media_asset_path_accepts_confined_png(monkeypatch, tmp_path):
 
 
 
-@pytest.mark.asyncio
-async def test_media_job_failure_is_ignored_after_worker_loses_lease():
+def test_media_job_failure_is_ignored_after_worker_loses_lease():
     from types import SimpleNamespace
     from uuid import uuid4
     from app.worker import _fail_job
@@ -93,9 +94,9 @@ async def test_media_job_failure_is_ignored_after_worker_loses_lease():
         "attempts": 1,
         "worker_id": "worker-old",
     }
-    result = await _fail_job(
+    result = asyncio.run(_fail_job(
         database, job, "TEST_FAILURE",
         SimpleNamespace(worker_max_attempts=3), "MEDIA_IMAGE_FAILED",
-    )
+    ))
     assert result is False
     assert database.connection_instance.calls == 1
