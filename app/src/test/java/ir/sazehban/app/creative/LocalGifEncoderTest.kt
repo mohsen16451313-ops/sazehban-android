@@ -189,6 +189,14 @@ class LocalGifEncoderTest {
         val indices = IntArray(width * height) { random.nextInt(256) }
         val first = IntArray(indices.size) { paletteColor(indices[it]) }
         val second = IntArray(indices.size) { paletteColor(indices[indices.lastIndex - it]) }
+        // Palette quantization is lossy by design; compare against the exact 3-3-2 indices
+        // produced by the encoder, not the pre-quantized random source values.
+        val expectedPaletteIndices = IntArray(first.size) { index ->
+            val color = first[index]
+            ((((color ushr 16) and 0xff) * 7 / 255) shl 5) or
+                ((((color ushr 8) and 0xff) * 7 / 255) shl 2) or
+                ((color and 0xff) * 3 / 255)
+        }
         val output = ByteArrayOutputStream()
         LocalGifEncoder.encode(
             listOf(GifArgbFrame(width, height, first), GifArgbFrame(width, height, second)),
@@ -197,7 +205,7 @@ class LocalGifEncoderTest {
         )
         val parsed = parseStructure(output.toByteArray())
         assertEquals(2, parsed.frameCount)
-        assertArrayEquals("Decoded palette indices must match the source frame", indices, decodeFirstFrameIndices(output.toByteArray()))
+        assertArrayEquals("Decoded palette indices must match the quantized frame", expectedPaletteIndices, decodeFirstFrameIndices(output.toByteArray()))
     }
 
     @Test fun rejectsMismatchedFramesAndOversizedInput() {
