@@ -525,6 +525,7 @@ private fun ProjectDocumentsScreen(project: String) {
     var ocrBusyId by remember { mutableStateOf<String?>(null) }
     var ocrModelsReady by remember { mutableStateOf(tesseractModelsReady(context)) }
     var ocrModelBusy by remember { mutableStateOf(false) }
+    val documentScope = rememberCoroutineScope()
     val ocrModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             ocrModelBusy = true
@@ -538,7 +539,6 @@ private fun ProjectDocumentsScreen(project: String) {
             }
         }
     }
-    val documentScope = rememberCoroutineScope()
     val ocrQueueMutex = remember { Mutex() }
     var reviewDocument by remember { mutableStateOf<ProjectDocument?>(null) }
     var reviewedText by remember { mutableStateOf("") }
