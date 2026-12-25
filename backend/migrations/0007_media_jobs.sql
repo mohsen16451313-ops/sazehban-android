@@ -11,7 +11,7 @@ CREATE TABLE media_assets (
     organization_id UUID NOT NULL REFERENCES organizations(id),
     job_id UUID NOT NULL,
     storage_key TEXT NOT NULL,
-    mime_type TEXT NOT NULL CHECK (mime_type = 'video/mp4'),
+    mime_type TEXT NOT NULL CHECK (mime_type IN ('video/mp4', 'image/png')),
     byte_size BIGINT NOT NULL CHECK (byte_size > 0),
     sha256 CHAR(64) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
