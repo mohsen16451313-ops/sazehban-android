@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+
+from app.ai.provider_probe import probe_openai_compatible_provider
 from app.media.local_diffusion import local_video_models_ready
 from app.media.audio import piper_model_configured
 from app.media.storyboard import local_storyboard_model_ready
@@ -109,4 +111,22 @@ async def list_engines(
     capabilities["worker_online"] = row is not None
     if row is not None:
         capabilities["video"] = bool(row["is_ready"] and capabilities.get("video"))
-    return engine_status(request.app.state.settings, capabilities)
+    settings = request.app.state.settings
+    result = engine_status(settings, capabilities)
+
+    # Configuration alone must never unlock the Android remote-chat switch.
+    # Verify each enabled provider with a short, non-billable /models request.
+    configs = {item.provider_key: item for item in settings.providers}
+    for provider in result["providers"]:
+        if provider["status"] != "ready":
+            continue
+        config = configs.get(provider["provider_key"])
+        if config is not None:
+            provider["status"] = await probe_openai_compatible_provider(config)
+
+    text_ready = any(
+        item["status"] == "ready" and "text" in item["tasks"]
+        for item in result["providers"]
+    )
+    result["router_status"] = "ready" if text_ready else "not_ready"
+    return result

@@ -13,6 +13,7 @@ on:
       - feature/receipt-invoice-extraction-v1
       - feature/executive-ai-voice-ocr-v2
       - feature/creative-orchestrator-core-pr-v1
+      - feature/live-provider-readiness-v1
       - feature/ai-self-learning-research-v1
       - feature/org-ai-backend-mvp-v1
   push:
@@ -50,6 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
+      SAZEHBAN_RELEASE_GATE_PASSED: 'false'
       ANDROID_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.SIGNING_ALIAS }}
@@ -107,14 +109,13 @@ jobs:
           compression-level: 6
       - name: Build debug APK (test only)
         run: gradle assembleDebug --stacktrace
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: sazehban-debug-test-only
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Withhold all APK artifacts until local AI and real-render acceptance passes
+        if: env.SAZEHBAN_RELEASE_GATE_PASSED != 'true'
+        run: |
+          echo "Release APK build and upload are intentionally blocked."
+          echo "Required gates: verified on-device model inference, real local image render, GIF and MP4 artifacts, airplane-mode validation, and physical-device acceptance."
       - name: Prepare and validate stable release signing key
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: env.ANDROID_KEYSTORE_BASE64 != '' && env.SAZEHBAN_RELEASE_GATE_PASSED == 'true'
         shell: bash
         run: |
           set -euo pipefail

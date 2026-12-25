@@ -63,16 +63,41 @@ organizational AI product is production-complete.
 1. Copy `.env.example` to `.env`. Generate the two database passwords
    independently with `openssl rand -hex 32` (hex avoids URL-encoding issues),
    and replace every placeholder. Never commit `.env`.
-2. Run `docker compose --profile gpu up --build -d` from this directory. The `gpu` profile starts the dedicated NVIDIA media worker. The role bootstrap,
-   ordered SQL migrations, API and worker start in dependency order.
+2. For CPU-only chat deployment, run `docker compose up --build -d` from this directory. This starts PostgreSQL, role bootstrap, ordered migrations, API and chat worker; it does not start or require an NVIDIA GPU.
 3. Put a TLS reverse proxy in front of the API. Compose binds API and PostgreSQL
    ports to loopback; do not expose plain HTTP publicly.
 4. Call `POST /api/v1/auth/bootstrap` once with `X-Bootstrap-Token`, then
    remove `SAZEHBAN_BOOTSTRAP_TOKEN` from the environment and restart API/worker.
+5. Only after configuring an approved, reachable OpenAI-compatible provider in the protected `.env`, setting its secret API key, and explicitly enabling external processing, verify `GET /api/v1/engines` reports a live text provider. A healthy API without a provider is not AI chat readiness.
 
 PostgreSQL data is stored in the named volume. Use an encrypted, tested backup
 procedure. Compose is a single-host MVP deployment, not a high-availability
 or multi-region topology.
+
+## Iran-accessible hosted text provider example (optional)
+
+For a provider that exposes an OpenAI-compatible API, the adapter can use a
+server-side gateway without installing a GPU on the Sazehban API host. One
+candidate to evaluate from Iran is ServerNet AI Gateway:
+
+- Base URL: `https://servernet.cloud/v1`
+- First inspect the live model catalog from the server environment:
+  `curl --fail --silent --show-error -H "Authorization: Bearer $SAZEHBAN_PRIMARY_API_KEY" https://servernet.cloud/v1/models`
+- Copy an exact available `id` from the returned `data` array into the
+  provider's `model` field. Do not guess or hardcode a model name from an
+  advertisement or an old example.
+- Configure `SAZEHBAN_AI_PROVIDERS` with that exact model ID and
+  `api_key_env=SAZEHBAN_PRIMARY_API_KEY`; set the secret only in the server
+  environment. Then explicitly set `SAZEHBAN_EXTERNAL_AI_ENABLED=true`.
+- Call authenticated `GET /api/v1/engines`. The backend performs a bounded
+  live `/models` probe and reports ready only if the exact configured model
+  appears in the live catalog.
+
+This is configuration guidance, not a claim that a ServerNet account, credit,
+API key, model availability, or live inference has been activated or tested.
+Review current pricing, data handling terms and budget limits before enabling
+billable requests. Do not put an API key in Git, an Android build, or client
+logs.
 
 ## Run locally
 1. Create PostgreSQL 16 database and apply SQL files in lexical order:
@@ -80,12 +105,13 @@ or multi-region topology.
    through `0008_worker_heartbeats.sql`.
 2. Run `deploy/create_app_role.sql` as migration administrator. The runtime
    role must not own tables, be superuser, or have BYPASSRLS.
-3. Copy `.env.example` to a protected environment file. Configure a self-hosted
-   OpenAI-compatible endpoint using `provider_type=self_hosted`; keep it on a
-   private network and use TLS where possible. Set `SAZEHBAN_LOCAL_AI_ENABLED=true`.
-   External provider processing remains disabled by default; set
-   `SAZEHBAN_EXTERNAL_AI_ENABLED=true` only after the organization approves
-   sending prompts to an external provider. External endpoints must use HTTPS.
+3. Copy `.env.example` to a protected environment file. For a CPU-only host,
+   configure a hosted OpenAI-compatible endpoint using `provider_type=external`,
+   set `SAZEHBAN_EXTERNAL_AI_ENABLED=true` only after the organization approves
+   the provider and data-processing terms, and provide its API key through the
+   named environment variable. External endpoints must use HTTPS. A self-hosted
+   `provider_type=self_hosted` endpoint is optional and requires a separately
+   reachable inference host; it is not supplied by this repository.
 4. Install: `pip install -e ".[dev,media]"` on the CUDA media worker; install only `.[dev]` on the API/chat host.
 5. Start API: `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 6. Start the chat worker: `python -m app.worker`.
@@ -98,7 +124,7 @@ preserving a worker boundary; Redis can be introduced behind the queue interface
 when throughput requires it.
 
 ## Important limits
-- External provider calls are disabled by default. Self-hosted text/code inference has a separate enable switch and can run without a third-party API key. The server must have a reachable private inference endpoint and a provisioned model; the repository does not claim that model weights or GPU hardware are already installed.
+- External provider calls are disabled by default. A CPU-only deployment can run the API, PostgreSQL queue and chat worker without an NVIDIA GPU, but it still needs a reachable, approved hosted text-inference endpoint to generate AI answers. The repository does not include provider credentials or a hosted model. A configured provider is not considered usable by the Android client until its OpenAI-compatible `/models` endpoint passes a bounded live connectivity probe. Self-hosted text/code inference is optional and requires a separately provisioned reachable inference endpoint and model weights.
 - The local diffusion engine uses SDXL to create keyframes and Stable Video Diffusion to animate them. The CPU chat worker and CUDA media worker are separate; start the latter with Compose profile `gpu`. Install optional dependencies with `pip install -e ".[media]"`, install FFmpeg with libx264, and place compatible model weights on the server. Set `SAZEHBAN_IMAGE_MODEL_PATH` and `SAZEHBAN_VIDEO_MODEL_PATH` to those local directories. The inference path is offline-only and requires an NVIDIA CUDA GPU. The pipeline plans 3–5 shots, generates one SDXL keyframe per shot, animates each with Stable Video Diffusion, assembles the requested duration, adds an original locally synthesized ambient score, and can draft Persian narration with the local instruct model before mixing one or more Piper character voices, then exports an MP4. The PostgreSQL queue stores tenant-scoped job state and retry metadata; a dedicated CUDA worker renews its lease during inference and writes MP4 files atomically to the shared media volume. The API serves only authenticated, tenant-checked downloads and exposes a SHA-256 checksum. Original ambient music is generated locally. Persian narration can be drafted by the local Qwen instruct model and synthesized by local Piper ONNX voices. Install the models with the scripts in `MEDIA_MODELS.md`, set `SAZEHBAN_TTS_MODEL_PATH` and `SAZEHBAN_STORY_MODEL_PATH`, and optionally configure `SAZEHBAN_TTS_VOICE_MAP` for named characters.
 - Cost estimates are preflight estimates. Actual provider usage is checked
   against the hard request cap after the response; a provider that bills beyond
@@ -116,9 +142,10 @@ when throughput requires it.
   returns, transfers, adjustments and stock valuation are not implemented yet.
 - This is not yet a full receivables/payables settlement, bank reconciliation,
   tax reporting or accounting-period close module.
-- The worker is at-least-once. A crash after provider execution but before the
-  success transaction can cause a retried provider call; provider-side
-  idempotency is not guaranteed.
+- The worker is at-least-once. The adapter sends the durable job ID as an
+  `Idempotency-Key` header, but providers may ignore that header; a crash after
+  provider execution can therefore still cause a duplicate billable call unless
+  the selected provider explicitly documents and honors idempotency.
 - The application role is deliberately separate from the migration owner.
   Readiness remains false until all migrations through 0008 are applied.
 - Do not expose `/docs` publicly. API docs are disabled by default.

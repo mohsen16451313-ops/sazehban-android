@@ -14,7 +14,8 @@ from app.ai.providers import configured_engines
 from app.ai.router import EngineRequest, EngineRouter, TaskType
 from app.core.config import get_settings
 from app.core.database import Database
-from app.media.local_diffusion import LocalModelUnavailable, generate_local_video, generate_local_image
+from app.media.local_diffusion import LocalModelUnavailable, generate_local_video
+from app.media.image_providers import configured_image_providers, generate_image, image_provider_ready
 from app.media.audio import LocalAudioUnavailable
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -232,6 +233,26 @@ async def process_media_video(database: Database, job: dict, settings):
         await asyncio.gather(lease_task, return_exceptions=True)
 
 
+async def load_chat_history(database: Database, organization_id: UUID,
+                           conversation_id: UUID, current_job_id: UUID) -> tuple[dict, ...]:
+    """Load prior turns only; the current user turn is already sent as prompt."""
+    async with database.connection(organization_id) as connection:
+        rows = await (await connection.execute(
+            """
+            SELECT role_key,content FROM conversation_messages
+            WHERE organization_id=%s AND conversation_id=%s
+              AND role_key IN ('user','assistant')
+              AND metadata->>'job_id' IS DISTINCT FROM %s
+            ORDER BY created_at DESC,id DESC LIMIT 12
+            """,
+            (organization_id, conversation_id, str(current_job_id)),
+        )).fetchall()
+    return tuple(
+        {"role": row["role_key"], "content": row["content"][:3000]}
+        for row in reversed(rows)
+    )
+
+
 async def process_chat_job(database: Database, job: dict, settings):
     org_id, job_id, payload = job["organization_id"], job["id"], job["payload"]
     audit = MemoryAudit()
@@ -245,19 +266,8 @@ async def process_chat_job(database: Database, job: dict, settings):
     if engines:
         router = EngineRouter(engines, audit, max_concurrency=2)
         try:
-            async with database.connection(org_id) as connection:
-                history_rows = await (await connection.execute(
-                    """
-                    SELECT role_key,content FROM conversation_messages
-                    WHERE organization_id=%s AND conversation_id=%s
-                      AND role_key IN ('user','assistant')
-                    ORDER BY created_at DESC,id DESC LIMIT 12
-                    """,
-                    (org_id, UUID(payload["conversation_id"])),
-                )).fetchall()
-            history = tuple(
-                {"role": row["role_key"], "content": row["content"][:3000]}
-                for row in reversed(history_rows)
+            history = await load_chat_history(
+                database, org_id, UUID(payload["conversation_id"]), job_id
             )
             result = await router.dispatch(EngineRequest(
                 request_id=str(job_id), organization_id=str(org_id),
@@ -367,6 +377,24 @@ if __name__ == "__main__":
     asyncio.run(run_worker())
 
 
+def _render_image_payload(payload: dict, staging: Path) -> Path:
+    providers = configured_image_providers()
+    external_enabled = (
+        os.getenv("SAZEHBAN_IMAGE_EXTERNAL_ENABLED", "false").lower() == "true"
+        and image_provider_ready(providers)
+    )
+    return generate_image(
+        providers,
+        external_enabled,
+        payload["prompt"],
+        staging,
+        int(payload.get("width", 1024)),
+        int(payload.get("height", 1024)),
+        payload.get("negative_prompt"),
+        payload.get("seed"),
+    )
+
+
 async def process_media_image(database: Database, job: dict, settings):
     org_id, job_id, payload = job["organization_id"], job["id"], job["payload"]
     root = Path(os.getenv("SAZEHBAN_MEDIA_ROOT", "/var/lib/sazehban/media")).resolve()
@@ -380,9 +408,7 @@ async def process_media_image(database: Database, job: dict, settings):
     try:
         await _update_media_progress(database, job, 10)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(generate_local_image, payload["prompt"], staging,
-            int(payload.get("width", 1024)), int(payload.get("height", 1024)),
-            payload.get("negative_prompt"), payload.get("seed"))
+        await asyncio.to_thread(_render_image_payload, payload, staging)
         if not staging.is_file() or staging.stat().st_size < 1024:
             raise RuntimeError("IMAGE_OUTPUT_INVALID")
         digest = hashlib.sha256()

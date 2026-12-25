@@ -210,7 +210,7 @@ async def get_image_job(job_id: UUID,
         readiness = await (await connection.execute(
             """SELECT EXISTS (
                    SELECT 1 FROM service_heartbeats
-                   WHERE worker_type='media_gpu' AND is_ready
+                   WHERE worker_type IN ('media_gpu','media') AND is_ready
                      AND capabilities->>'image'='true'
                      AND last_seen > now() - interval '90 seconds'
                ) AS model_ready"""
