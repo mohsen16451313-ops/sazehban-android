@@ -28,6 +28,7 @@ import androidx.lifecycle.Observer
 import ir.sazehban.app.creative.Media3ExportWorker
 import ir.sazehban.app.creative.AndroidGeometryPngRenderer
 import ir.sazehban.app.creative.LocalGifTaskEngine
+import ir.sazehban.app.creative.LocalAudioMasteringTaskEngine
 import ir.sazehban.app.creative.CreativeOrchestratorFactory
 import ir.sazehban.app.creative.CreativeEngineRegistry
 import ir.sazehban.app.creative.CreativeResourceBudget
@@ -99,6 +100,9 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var generatedImageFile by remember { mutableStateOf<File?>(null) }
     var generatedImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
+    var musicUri by remember { mutableStateOf<Uri?>(null) }
+    var audioMixBusy by remember { mutableStateOf(false) }
+    var audioMixStatus by remember { mutableStateOf("برای میکس، یک فایل گویندگی و یک فایل موسیقی انتخاب کنید.") }
     var narration by remember { mutableStateOf("") }
     var secondsPerImage by remember { mutableIntStateOf(5) }
     var motionPreset by remember { mutableStateOf(CreativeMotionPreset.KEN_BURNS) }
@@ -296,6 +300,77 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             }
         }
         status = if (selected == null) "انتخاب فایل صوتی لغو شد." else "فایل صوتی انتخاب شد."
+    }
+
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected ->
+        musicUri = selected
+        selected?.let { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+        audioMixStatus = if (selected == null) "انتخاب موسیقی لغو شد." else "موسیقی انتخاب شد؛ برای میکس محلی آماده است."
+    }
+
+    fun mixAudioTracks() {
+        val narrationSource = audioUri ?: return
+        val musicSource = musicUri ?: return
+        if (audioMixBusy) return
+        audioMixBusy = true
+        audioMixStatus = "در حال میکس و تنظیم سطح گویندگی و موسیقی روی دستگاه…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val orchestrator = CreativeOrchestratorFactory.create(
+                        context = context.applicationContext,
+                        organizationId = projectIdentity.organizationId,
+                        budget = CreativeResourceBudget(1, 2, 1024, 0, 0),
+                        engineRegistry = CreativeEngineRegistry()
+                    )
+                    try {
+                        val task = CreativeTaskSpec(
+                            taskId = "audio-master",
+                            engineId = LocalAudioMasteringTaskEngine.ENGINE_ID,
+                            maxAttempts = 1,
+                            idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
+                            parameters = mapOf(
+                                "clipUris" to listOf(narrationSource.toString(), musicSource.toString()).joinToString("\\n"),
+                                "clipKinds" to "NARRATION\\nMUSIC",
+                                "clipStartMs" to "0\\n0",
+                                "sampleRate" to "48000",
+                                "channels" to "2",
+                                "targetPeakDbfs" to "-1",
+                                "musicDuckingDb" to "-12"
+                            )
+                        )
+                        val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
+                        check(execution.successful) {
+                            execution.failures.joinToString("; ") { it.reason }.ifBlank { "میکس صوتی ناموفق بود." }
+                        }
+                        val output = execution.outputs[task.taskId]
+                            ?: error("فایل WAV میکس‌شده ایجاد نشد.")
+                        val uri = Uri.parse(output.outputReference)
+                        require(uri.scheme == "file" && File(uri.path.orEmpty()).let { it.isFile && it.length() > 44L }) {
+                            "فایل WAV خروجی معتبر نیست."
+                        }
+                        uri
+                    } finally {
+                        orchestrator.close()
+                    }
+                }
+            }
+            result.onSuccess { mixed ->
+                audioUri = mixed
+                musicUri = null
+                audioMixStatus = "میکس محلی آماده شد؛ گویندگی و موسیقی در WAV نهایی ترکیب شده‌اند."
+                status = "میکس صوتی با موتور محلی انجام شد و به پروژه ویدئو متصل شد."
+            }.onFailure { error ->
+                audioMixStatus = "میکس صوتی ناموفق بود: ${error.message ?: "خطای موتور"}"
+            }
+            audioMixBusy = false
+        }
     }
 
     val diffusionModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -809,14 +884,25 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 Button(onClick = { createNarrationFile() }, enabled = !exporting && speechModelReady && narration.isNotBlank()) {
                     Text("تولید گویندگی آفلاین")
                 }
-                OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }, enabled = !exporting) {
-                    Text("انتخاب فایل صوتی یا موسیقی")
+                OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) }, enabled = !exporting && !audioMixBusy) {
+                    Text("انتخاب گویندگی یا ترک اصلی (WAV)")
                 }
                 Text(
-                    if (audioUri == null) "صدای جداگانه انتخاب نشده است."
-                    else "یک فایل صوتی برای ترکیب با ویدئو انتخاب شده است.",
+                    if (audioUri == null) "گویندگی یا ترک اصلی انتخاب نشده است."
+                    else "ترک اصلی انتخاب شده است.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                OutlinedButton(onClick = { musicPicker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) }, enabled = !exporting && !audioMixBusy) {
+                    Text("انتخاب موسیقی پس‌زمینه (WAV)")
+                }
+                Text(if (musicUri == null) "موسیقی جداگانه انتخاب نشده است." else "موسیقی پس‌زمینه انتخاب شده است.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    onClick = { mixAudioTracks() },
+                    enabled = !exporting && !audioMixBusy && audioUri != null && musicUri != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (audioMixBusy) "در حال میکس صدا…" else "میکس گویندگی و موسیقی با موتور محلی") }
+                if (audioMixBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(audioMixStatus, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(checked = loopAudio, onCheckedChange = { loopAudio = it }, enabled = !exporting)
                     Text("تکرار صدای پس‌زمینه تا پایان ویدئو (مناسب موسیقی)")
