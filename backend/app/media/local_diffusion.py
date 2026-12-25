@@ -192,3 +192,77 @@ def generate_local_video(prompt: str, duration_seconds: int = 12, output_path: s
             os.replace(partial, destination)
             return destination
         return muxed.read_bytes()
+
+
+def local_image_models_ready() -> bool:
+    image_value = os.getenv("SAZEHBAN_IMAGE_MODEL_PATH", "").strip()
+    if not image_value:
+        return False
+    image_path = Path(image_value)
+    if not image_path.is_dir() or not (image_path / "model_index.json").is_file():
+        return False
+    try:
+        import importlib.util
+        if importlib.util.find_spec("diffusers") is None:
+            return False
+        import torch
+        return bool(torch.cuda.is_available())
+    except (ImportError, OSError, RuntimeError, ValueError):
+        return False
+
+
+def generate_local_image(prompt: str, output_path: str | Path,
+                         width: int = 1024, height: int = 1024,
+                         negative_prompt: str | None = None,
+                         seed: int | None = None) -> Path:
+    """Generate a PNG with local SDXL weights; inference never downloads models."""
+    image_value = os.getenv("SAZEHBAN_IMAGE_MODEL_PATH", "").strip()
+    if not image_value:
+        raise LocalModelUnavailable("Local image model path is not configured")
+    image_path = Path(image_value)
+    if not image_path.is_dir() or not (image_path / "model_index.json").is_file():
+        raise LocalModelUnavailable("Local SDXL model weights are missing")
+    try:
+        import torch
+        from diffusers import StableDiffusionXLPipeline
+    except ImportError as exc:
+        raise LocalModelUnavailable("Install optional local-media dependencies") from exc
+    if not torch.cuda.is_available():
+        raise LocalModelUnavailable("A CUDA-capable NVIDIA GPU is required")
+    if not prompt or not prompt.strip():
+        raise ValueError("IMAGE_PROMPT_EMPTY")
+    width = max(512, min(1536, (int(width) // 64) * 64))
+    height = max(512, min(1536, (int(height) // 64) * 64))
+    destination = Path(output_path).resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    partial = destination.with_name(destination.name + ".partial")
+    pipe = None
+    try:
+        pipe = StableDiffusionXLPipeline.from_pretrained(
+            str(image_path), torch_dtype=torch.float16, local_files_only=True,
+            use_safetensors=True,
+        )
+        pipe.enable_model_cpu_offload()
+        generator = torch.Generator(device="cuda")
+        generator.manual_seed(int(seed) if seed is not None else int.from_bytes(os.urandom(4), "big"))
+        result = pipe(
+            prompt=prompt.strip()[:4000],
+            negative_prompt=(negative_prompt or "text, watermark, blurry, low quality, malformed").strip()[:1000],
+            width=width, height=height, num_inference_steps=30,
+            guidance_scale=7.0, generator=generator,
+        )
+        result.images[0].save(partial, format="PNG", optimize=True)
+        if not partial.is_file() or partial.stat().st_size < 1024:
+            raise RuntimeError("IMAGE_OUTPUT_INVALID")
+        os.replace(partial, destination)
+        return destination
+    except LocalModelUnavailable:
+        raise
+    except Exception as exc:
+        raise RuntimeError("Local SDXL image inference failed") from exc
+    finally:
+        partial.unlink(missing_ok=True)
+        if pipe is not None:
+            del pipe
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
