@@ -275,6 +275,16 @@ async def process_chat_job(database: Database, job: dict, settings):
     await write_engine_events(database, org_id, job_id, audit.events)
     async with database.connection(org_id) as connection:
         if result is not None:
+            cursor = await connection.execute(
+                """
+                UPDATE background_jobs SET status='succeeded',completed_at=now(),
+                    locked_at=NULL,worker_id=NULL,last_error=NULL,progress_percent=100
+                WHERE organization_id=%s AND id=%s AND status='running' AND worker_id=%s
+                """, (org_id, job_id, job["worker_id"])
+            )
+            if cursor.rowcount != 1:
+                logger.warning("Stale chat worker %s cannot complete job %s", job["worker_id"], job_id)
+                return
             await connection.execute(
                 """
                 INSERT INTO conversation_messages(
@@ -288,13 +298,6 @@ async def process_chat_job(database: Database, job: dict, settings):
             )
             await connection.execute(
                 """
-                UPDATE background_jobs SET status='succeeded',completed_at=now(),
-                    locked_at=NULL,worker_id=NULL,last_error=NULL,progress_percent=100
-                WHERE organization_id=%s AND id=%s
-                """, (org_id, job_id)
-            )
-            await connection.execute(
-                """
                 INSERT INTO audit_logs(
                     organization_id,actor_type,action,resource_type,resource_id,
                     request_id,result,metadata
@@ -305,18 +308,21 @@ async def process_chat_job(database: Database, job: dict, settings):
         else:
             retry = (job["attempts"] < settings.worker_max_attempts
                      and error_code not in {"NO_PROVIDER_CONFIGURED", "AI_ROUTER_DISABLED"})
-            await connection.execute(
+            cursor = await connection.execute(
                 """
                 UPDATE background_jobs
                 SET status=%s,
                     available_at=CASE WHEN %s THEN now()+make_interval(secs => %s) ELSE available_at END,
                     completed_at=CASE WHEN %s THEN NULL ELSE now() END,
                     locked_at=NULL,worker_id=NULL,last_error=%s,progress_percent=0
-                WHERE organization_id=%s AND id=%s
+                WHERE organization_id=%s AND id=%s AND status='running' AND worker_id=%s
                 """,
                 ("queued" if retry else "failed", retry, min(300, 2 ** job["attempts"]),
-                 retry, error_code or "PROCESSING_FAILED", org_id, job_id)
+                 retry, error_code or "PROCESSING_FAILED", org_id, job_id, job["worker_id"])
             )
+            if cursor.rowcount != 1:
+                logger.warning("Stale chat worker %s cannot fail job %s", job["worker_id"], job_id)
+                return
             await connection.execute(
                 """
                 INSERT INTO audit_logs(
