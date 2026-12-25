@@ -328,7 +328,28 @@ private class Media3ExportEngine(
         // discarded when a previous process died before the atomic publish step.
         if (working.exists()) check(working.delete()) { "پاک‌سازی فایل موقت قبلی ممکن نشد." }
         val sceneDurationMs = seconds * 1_000L
-        val videoItems = images.map { raw ->
+        // Compile every export through the shared deterministic timeline engine
+        // before Media3 receives any work. The plan is also used for QC metadata.
+        val timelinePlan = CreativeTimelineEngine.compile(
+            CreativeProject(
+                id = input.projectId,
+                title = outputName,
+                width = 1920,
+                height = 1080,
+                framesPerSecond = 30,
+                scenes = images.mapIndexed { index, raw ->
+                    CreativeScene(
+                        id = "scene-$index",
+                        title = "صحنه ${index + 1}",
+                        startMs = index.toLong() * sceneDurationMs,
+                        durationMs = sceneDurationMs,
+                        assetId = raw
+                    )
+                }
+            )
+        )
+        val orderedImages = timelinePlan.orderedScenes.map { requireNotNull(it.assetId) }
+        val videoItems = orderedImages.map { raw ->
             val item = MediaItem.Builder().setUri(Uri.parse(raw))
                 .setImageDurationMs(sceneDurationMs).build()
             val motion = CreativeMotionEffect.forPreset(motionPreset, sceneDurationMs)
@@ -402,7 +423,7 @@ private class Media3ExportEngine(
                 val durationUs = runCatching { videoFormat.getLong(MediaFormat.KEY_DURATION) }.getOrNull()
                     ?: error("مدت ترک ویدئو در MP4 موجود نیست.")
                 val durationMs = durationUs / 1_000L
-                val expectedDurationMs = images.size.toLong() * seconds.toLong() * 1_000L
+                val expectedDurationMs = timelinePlan.durationMs
                 require(durationMs in (expectedDurationMs - 1_500L).coerceAtLeast(1L)..(expectedDurationMs + 5_000L)) {
                     "مدت واقعی ویدئو با زمان‌بندی تصاویر هم‌خوانی ندارد: ${durationMs}ms"
                 }
@@ -442,6 +463,8 @@ private class Media3ExportEngine(
                     "width" to width.toString(),
                     "height" to height.toString(),
                     "durationMs" to durationMs.toString(),
+                    "timelineFrames" to timelinePlan.totalFrames.toString(),
+                    "timelineDurationMs" to timelinePlan.durationMs.toString(),
                     "hasAudio" to hasAudioTrack.toString(),
                     "technicalQc" to "passed"
                 )
