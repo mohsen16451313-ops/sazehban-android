@@ -119,3 +119,53 @@ def test_media_attempt_storage_keys_are_unique_and_tenant_scoped(monkeypatch, tm
     assert first[2] != second[2]
     assert first[1].parent == first[2].parent
     assert root in first[1].parents
+
+
+def test_stale_chat_worker_cannot_mark_job_failed_or_write_audit():
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from app.worker import process_chat_job
+
+    class Cursor:
+        rowcount = 0
+
+    class Connection:
+        def __init__(self):
+            self.calls = 0
+        async def execute(self, query, params=None):
+            self.calls += 1
+            if "SELECT role_key,content" in query:
+                return SimpleNamespace(fetchall=lambda: [])
+            return Cursor()
+
+    class Context:
+        def __init__(self, connection): self.connection = connection
+        async def __aenter__(self): return self.connection
+        async def __aexit__(self, *args): return False
+
+    class Database:
+        def __init__(self): self.conn = Connection()
+        def connection(self, organization_id=None): return Context(self.conn)
+
+    database = Database()
+    job = {
+        "organization_id": uuid4(), "id": uuid4(), "attempts": 1,
+        "worker_id": "old-worker", "payload": {
+            "conversation_id": str(uuid4()), "content": "hello",
+            "task_type": "text", "max_cost_minor": 100, "max_output_tokens": 128,
+        },
+    }
+    settings = SimpleNamespace(
+        providers=(), external_ai_enabled=False, local_ai_enabled=False,
+        worker_max_attempts=3,
+    )
+    asyncio.run(process_chat_job(database, job, settings))
+    # No provider is configured; conditional failure UPDATE returns rowcount=0.
+    # The stale worker must not write an audit row after losing the lease.
+    assert database.conn.calls == 2
+
+
+def test_stale_chat_worker_cannot_write_assistant_message():
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from app.worker import _complete_chat_job
