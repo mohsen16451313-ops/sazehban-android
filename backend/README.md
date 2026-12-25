@@ -12,8 +12,7 @@ organizational AI product is production-complete.
 - Conversation create/list/history APIs and idempotent asynchronous chat enqueue.
 - Durable PostgreSQL queue with `FOR UPDATE SKIP LOCKED`, lease recovery,
   bounded retries and backoff.
-- OpenAI-compatible text/code provider adapter; credentials are read from server
-  environment variables and are never sent to the Android client.
+- OpenAI-compatible text/code adapter for external APIs and self-hosted Qwen/vLLM/SGLang endpoints; local inference is independently enabled and does not require an external API key.
 - Engine usage metadata and append-only audit events.
 - Safe engine-status endpoint and permission-gated paginated audit history.
 - Offline image-to-video generation through locally installed SDXL and Stable Video Diffusion model weights; no external API key or remote inference is used.
@@ -81,11 +80,12 @@ or multi-region topology.
    through `0008_worker_heartbeats.sql`.
 2. Run `deploy/create_app_role.sql` as migration administrator. The runtime
    role must not own tables, be superuser, or have BYPASSRLS.
-3. Copy `.env.example` to a protected environment file and replace every
-   placeholder. Configure at least one provider and its separate API-key env var.
-   External provider processing is disabled by default; set
-   `SAZEHBAN_EXTERNAL_AI_ENABLED=true` only after the organization has approved
-   sending prompts to the configured provider. Provider endpoints must use HTTPS.
+3. Copy `.env.example` to a protected environment file. Configure a self-hosted
+   OpenAI-compatible endpoint using `provider_type=self_hosted`; keep it on a
+   private network and use TLS where possible. Set `SAZEHBAN_LOCAL_AI_ENABLED=true`.
+   External provider processing remains disabled by default; set
+   `SAZEHBAN_EXTERNAL_AI_ENABLED=true` only after the organization approves
+   sending prompts to an external provider. External endpoints must use HTTPS.
 4. Install: `pip install -e ".[dev,media]"` on the CUDA media worker; install only `.[dev]` on the API/chat host.
 5. Start API: `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 6. Start the chat worker: `python -m app.worker`.
@@ -98,7 +98,7 @@ preserving a worker boundary; Redis can be introduced behind the queue interface
 when throughput requires it.
 
 ## Important limits
-- External provider calls are disabled by default. Text/code chat adapters remain separate from the local media renderer.
+- External provider calls are disabled by default. Self-hosted text/code inference has a separate enable switch and can run without a third-party API key. The server must have a reachable private inference endpoint and a provisioned model; the repository does not claim that model weights or GPU hardware are already installed.
 - The local diffusion engine uses SDXL to create keyframes and Stable Video Diffusion to animate them. The CPU chat worker and CUDA media worker are separate; start the latter with Compose profile `gpu`. Install optional dependencies with `pip install -e ".[media]"`, install FFmpeg with libx264, and place compatible model weights on the server. Set `SAZEHBAN_IMAGE_MODEL_PATH` and `SAZEHBAN_VIDEO_MODEL_PATH` to those local directories. The inference path is offline-only and requires an NVIDIA CUDA GPU. The pipeline plans 3–5 shots, generates one SDXL keyframe per shot, animates each with Stable Video Diffusion, assembles the requested duration, adds an original locally synthesized ambient score, and can draft Persian narration with the local instruct model before mixing one or more Piper character voices, then exports an MP4. The PostgreSQL queue stores tenant-scoped job state and retry metadata; a dedicated CUDA worker renews its lease during inference and writes MP4 files atomically to the shared media volume. The API serves only authenticated, tenant-checked downloads and exposes a SHA-256 checksum. Original ambient music is generated locally. Persian narration can be drafted by the local Qwen instruct model and synthesized by local Piper ONNX voices. Install the models with the scripts in `MEDIA_MODELS.md`, set `SAZEHBAN_TTS_MODEL_PATH` and `SAZEHBAN_STORY_MODEL_PATH`, and optionally configure `SAZEHBAN_TTS_VOICE_MAP` for named characters.
 - Cost estimates are preflight estimates. Actual provider usage is checked
   against the hard request cap after the response; a provider that bills beyond
