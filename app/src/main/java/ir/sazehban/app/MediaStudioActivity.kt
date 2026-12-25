@@ -31,7 +31,6 @@ import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
-import ir.sazehban.app.ai.runtime.SazehbanLocalOnlyPolicy
 import org.json.JSONArray
 import java.util.UUID
 import androidx.media3.common.C
@@ -75,9 +74,6 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     val exportHistory by historyFlow.collectAsState(initial = emptyList())
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var imagePrompt by remember { mutableStateOf("") }
-    var generatingImage by remember { mutableStateOf(false) }
-    var imageProgress by remember { mutableIntStateOf(0) }
-    var generatedImageUri by remember { mutableStateOf<Uri?>(null) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var narration by remember { mutableStateOf("") }
     var secondsPerImage by remember { mutableIntStateOf(5) }
@@ -238,18 +234,6 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         }
     }
 
-    fun generateImageFromPrompt() {
-        if (generatingImage) return
-        if (imagePrompt.isBlank()) {
-            status = "شرح تصویر را بنویسید."
-            return
-        }
-        // Fail closed: never send prompts or project context to the old hosted SDXL path.
-        // The local diffusion adapter must be implemented and device-verified before
-        // this action can create an image or report success.
-        status = "موتور تولید تصویر مولدِ محلی هنوز یکپارچه و روی دستگاه واقعی تأیید نشده است. هیچ درخواستی به سرور ارسال نشد و تصویری به‌عنوان خروجی ساخته‌شده ثبت نمی‌شود."
-    }
-
     fun createNarrationFile() {
         val text = narration.trim()
         if (text.isBlank()) {
@@ -392,12 +376,12 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     onValueChange = { imagePrompt = it },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
-                    enabled = !generatingImage,
+                    enabled = false,
                     label = { Text("چه تصویری ساخته شود؟") },
                     placeholder = { Text("برای نمونه: نمای سینمایی یک شهر تاریخی در نور طلوع…") }
                 )
                 Button(
-                    onClick = { generateImageFromPrompt() },
+                    onClick = {},
                     enabled = false,
                     modifier = Modifier.fillMaxWidth()
                 ) {
