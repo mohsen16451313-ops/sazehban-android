@@ -87,7 +87,7 @@ jobs:
           ]
           assert "SAZEHBAN_RELEASE_GATE_PASSED: 'false'" in workflow, "Release gate must remain false"
           assert len(locked_steps) == 4, f"Expected 4 hard-locked release steps, found {len(locked_steps)}"
-          assert "name: sazehban-debug" not in workflow.lower(), "Debug APK artifact publication is forbidden"
+          assert not any("name: sazehban-debug" in line.lower() for line in workflow.splitlines() if not line.lstrip().startswith("assert ")), "Debug APK artifact publication is forbidden"
           assert "actions/upload-artifact@v4" in workflow, "Expected schema-only artifact upload to remain available"
           print("Release signing/build/verification/upload are hard-locked; debug APK upload is absent.")
           PY
