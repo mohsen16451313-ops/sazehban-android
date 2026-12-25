@@ -385,7 +385,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                             maxAttempts = 1,
                             idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
                             parameters = mapOf(
-                                "frameUris" to images.take(24).joinToString("\\n") { it.toString() },
+                                "frameUris" to images.take(24).joinToString("\n") { it.toString() },
                                 "frameDelayMs" to "600"
                             )
                         )
