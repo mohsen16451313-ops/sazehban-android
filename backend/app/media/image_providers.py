@@ -96,7 +96,7 @@ def _decode_png(payload: dict[str, Any]) -> bytes:
         image = base64.b64decode(encoded, validate=True)
     except (ValueError, binascii.Error) as exc:
         raise ImageProviderUnavailable("Provider returned invalid base64 image data") from exc
-    if len(image) < 1024 or not image.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    if len(image) < 1024 or not image.startswith(b"\x89PNG\r\n\x1a\n"):
         raise ImageProviderUnavailable("Provider output is not a valid PNG")
     return image
 
