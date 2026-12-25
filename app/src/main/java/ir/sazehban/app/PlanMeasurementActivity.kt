@@ -307,7 +307,6 @@ private fun PlanMeasurementScreen(project: String) {
                 if (dxfReport.isNotBlank()) Text(dxfReport, style = MaterialTheme.typography.bodySmall)
             }
         }
-    }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("بررسی ساختار مدل BIM (IFC)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -359,4 +358,5 @@ private fun PlanMeasurementScreen(project: String) {
                 if (ifcReport.isNotBlank()) Text(ifcReport, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
 }
