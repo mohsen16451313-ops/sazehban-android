@@ -79,6 +79,23 @@ async def write_engine_events(database, organization_id, job_id, events):
             )
 
 
+
+
+def _media_attempt_storage_paths(
+    media_root: Path, organization_id: UUID, job_id: UUID, extension: str
+) -> tuple[str, Path, Path]:
+    """Return an immutable destination and unique staging path for one attempt."""
+    if extension not in {".png", ".mp4"}:
+        raise ValueError("Unsupported media extension")
+    attempt_id = uuid4().hex
+    relative_key = f"{organization_id}/{job_id}/{attempt_id}{extension}"
+    destination = (media_root / relative_key).resolve()
+    if media_root.resolve() not in destination.parents:
+        raise ValueError("Invalid media storage path")
+    staging = destination.with_name(f"{attempt_id}.partial{extension}")
+    return relative_key, destination, staging
+
+
 class JobLeaseLost(RuntimeError):
     """Raised when this worker no longer owns a running media job."""
 
@@ -146,9 +163,9 @@ async def _renew_media_lease(database: Database, job: dict):
 async def process_media_video(database: Database, job: dict, settings):
     org_id, job_id, payload = job["organization_id"], job["id"], job["payload"]
     media_root = Path(os.getenv("SAZEHBAN_MEDIA_ROOT", "/var/lib/sazehban/media")).resolve()
-    relative_key = f"{org_id}/{job_id}.mp4"
-    destination = (media_root / relative_key).resolve()
-    staging = destination.with_name(f"{job_id}.{uuid4().hex}.partial.mp4")
+    relative_key, destination, staging = _media_attempt_storage_paths(
+        media_root, org_id, job_id, ".mp4"
+    )
     if media_root not in destination.parents:
         await _fail_job(database, job, "INVALID_MEDIA_PATH", settings, "MEDIA_VIDEO_FAILED")
         return
@@ -343,9 +360,9 @@ if __name__ == "__main__":
 async def process_media_image(database: Database, job: dict, settings):
     org_id, job_id, payload = job["organization_id"], job["id"], job["payload"]
     root = Path(os.getenv("SAZEHBAN_MEDIA_ROOT", "/var/lib/sazehban/media")).resolve()
-    relative_key = f"{org_id}/{job_id}.png"
-    destination = (root / relative_key).resolve()
-    staging = destination.with_name(f"{job_id}.{uuid4().hex}.partial.png")
+    relative_key, destination, staging = _media_attempt_storage_paths(
+        root, org_id, job_id, ".png"
+    )
     if root not in destination.parents:
         await _fail_job(database, job, "INVALID_MEDIA_PATH", settings, "MEDIA_IMAGE_FAILED", False)
         return
