@@ -40,13 +40,30 @@ class LocalSpeechSynthesisTaskEngine(context: Context) : CreativeTaskEngine {
         val safeId = input.task.idempotencyKey.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64)
         val output = File(directory, "speech_$safeId.wav")
         val temporary = File(directory, "speech_$safeId.${UUID.randomUUID()}.part.wav")
+        val backup = File(directory, "speech_$safeId.previous.wav")
         try {
             runBlocking(Dispatchers.IO) {
                 runtime.synthesizeToWav(model, text, temporary, speed = speed, threads = 2)
             }
             require(temporary.isFile && temporary.length() > 1_024L) { "فایل WAV گفتار معتبر نیست." }
-            if (output.exists()) require(output.delete()) { "جایگزینی خروجی قبلی گفتار ناموفق بود." }
-            require(temporary.renameTo(output)) { "ثبت اتمیک خروجی گفتار ناموفق بود." }
+            var previousMoved = false
+            var newOutputInstalled = false
+            try {
+                if (output.exists()) {
+                    require(!backup.exists() || backup.delete()) { "پاک‌سازی نسخه موقت قبلی گفتار ناموفق بود." }
+                    require(output.renameTo(backup)) { "نگهداری خروجی قبلی گفتار ناموفق بود." }
+                    previousMoved = true
+                }
+                require(temporary.renameTo(output)) { "ثبت اتمیک خروجی گفتار ناموفق بود." }
+                newOutputInstalled = true
+                runCatching { backup.delete() }
+            } catch (error: Exception) {
+                if (newOutputInstalled && output.exists()) runCatching { output.delete() }
+                if (previousMoved && backup.exists() && !backup.renameTo(output)) {
+                    error.addSuppressed(IllegalStateException("بازیابی خروجی قبلی گفتار ناموفق بود."))
+                }
+                throw error
+            }
         } finally {
             if (temporary.exists()) temporary.delete()
         }
