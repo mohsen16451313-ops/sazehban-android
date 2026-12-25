@@ -88,7 +88,6 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var installedDiffusionModel by remember { mutableStateOf(diffusionInstaller.installedModel()) }
     var diffusionModelStatus by remember { mutableStateOf(diffusionInstaller.statusText()) }
     var generatingImage by remember { mutableStateOf(false) }
-    var imageProgress by remember { mutableIntStateOf(0) }
     var generatedImageFile by remember { mutableStateOf<File?>(null) }
     var generatedImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
@@ -313,7 +312,6 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             return
         }
         generatingImage = true
-        imageProgress = 0
         generatedImageFile = null
         generatedImageBitmap = null
         status = "در حال بارگذاری مدل بومی و تولید تصویر روی همین دستگاه…"
@@ -326,12 +324,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     height = 512,
                     steps = 20,
                     cfgScale = 7.0f,
-                    seed = -1L,
-                    onProgress = { percent ->
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            imageProgress = percent
-                        }
-                    }
+                    seed = -1L
                 )
                 val bitmap = withContext(Dispatchers.IO) {
                     BitmapFactory.decodeFile(result.file.absolutePath)
@@ -342,7 +335,6 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 }
                 generatedImageFile = result.file
                 generatedImageBitmap = bitmap
-                imageProgress = 100
                 status = "رندر واقعی محلی موفق شد: ${result.width}×${result.height}، زمان ${result.elapsedMs}ms، SHA-256: ${result.sha256.take(16)}…"
             } catch (error: Exception) {
                 status = "رندر محلی انجام نشد و هیچ خروجی موفقی ثبت نشد: ${error.message ?: "خطای موتور"}"
@@ -512,11 +504,8 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     Text(if (generatingImage) "در حال رندر محلی…" else "رندر واقعی تصویر")
                 }
                 if (generatingImage) {
-                    LinearProgressIndicator(
-                        progress = { imageProgress / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("پیشرفت واقعی موتور محلی: $imageProgress٪", style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text("موتور بومی در حال تولید تصویر است؛ درصد پیشرفت از این نسخه گزارش نمی‌شود.", style = MaterialTheme.typography.bodySmall)
                 }
                 generatedImageBitmap?.let { bitmap ->
                     Image(
