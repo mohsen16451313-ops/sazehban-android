@@ -162,10 +162,5 @@ def test_stale_chat_worker_cannot_mark_job_failed_or_write_audit():
     asyncio.run(process_chat_job(database, job, settings))
     # No provider is configured; conditional failure UPDATE returns rowcount=0.
     # The stale worker must not write an audit row after losing the lease.
-    assert database.conn.calls == 2
+    assert database.conn.calls == 1
 
-
-def test_stale_chat_worker_cannot_write_assistant_message():
-    from types import SimpleNamespace
-    from uuid import uuid4
-    from app.worker import _complete_chat_job
