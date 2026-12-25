@@ -21,3 +21,15 @@ def test_local_video_engine_rejects_directories_without_diffusers_model_indexes(
     monkeypatch.setenv("SAZEHBAN_IMAGE_MODEL_PATH", str(image_dir))
     monkeypatch.setenv("SAZEHBAN_VIDEO_MODEL_PATH", str(video_dir))
     assert local_video_models_ready() is False
+
+
+def test_local_image_engine_is_not_ready_without_explicit_model_path(monkeypatch):
+    monkeypatch.delenv("SAZEHBAN_IMAGE_MODEL_PATH", raising=False)
+    from app.media.local_diffusion import local_image_models_ready
+    assert local_image_models_ready() is False
+
+
+def test_local_image_engine_is_not_ready_for_missing_model_index(monkeypatch, tmp_path):
+    from app.media.local_diffusion import local_image_models_ready
+    monkeypatch.setenv("SAZEHBAN_IMAGE_MODEL_PATH", str(tmp_path / "missing"))
+    assert local_image_models_ready() is False
