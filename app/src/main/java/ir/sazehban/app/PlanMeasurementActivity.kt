@@ -58,6 +58,7 @@ class PlanMeasurementActivity : ComponentActivity() {
 @Composable
 private fun PlanMeasurementScreen(project: String) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val planPointColor = MaterialTheme.colorScheme.primary
     val planLineColor = MaterialTheme.colorScheme.tertiary
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }

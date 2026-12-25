@@ -2,8 +2,6 @@ package ir.sazehban.app.creative
 
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 
 sealed interface DxfEntity {
     val layer: String
@@ -41,7 +39,7 @@ object DxfDrawingParser {
 
     fun parse(source: String): DxfDrawing {
         require(source.isNotBlank() && source.length <= MAX_SOURCE_CHARS) { "فایل DXF خالی یا بیش از حد بزرگ است." }
-        val lines = source.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        val lines = source.trimEnd('\r', '\n').replace("\r\n", "\n").replace('\r', '\n').split('\n')
         require(lines.size >= 4 && lines.size % 2 == 0) { "ساختار جفت‌کد DXF ناقص است." }
         val codes = ArrayList<Pair<Int, String>>(lines.size / 2)
         var i = 0
@@ -124,10 +122,15 @@ object DxfDrawingParser {
     private fun unitScale(code: Int): Pair<String, Double> = when (code) {
         1 -> "inch" to 0.0254
         2 -> "foot" to 0.3048
+        3 -> "mile" to 1609.344
         4 -> "millimetre" to 0.001
         5 -> "centimetre" to 0.01
         6 -> "metre" to 1.0
-        0 -> "unitless" to 1.0
+        7 -> "kilometre" to 1000.0
+        10 -> "yard" to 0.9144
+        13 -> "micrometre" to 0.000001
+        14 -> "decimetre" to 0.1
+        0 -> throw IllegalArgumentException("واحد فایل DXF مشخص نشده است؛ برای جلوگیری از متره اشتباه، واحد را در فایل تعیین کنید.")
         else -> throw IllegalArgumentException("واحد DXF با کد $code هنوز پشتیبانی نمی‌شود؛ واحد فایل را مشخص کنید.")
     }
 

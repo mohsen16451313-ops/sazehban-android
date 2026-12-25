@@ -123,4 +123,26 @@ ENDSEC
         try { DxfDrawingParser.parse("0\nSECTION\n2"); fail("truncated file must fail") }
         catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("جفت")) }
     }
+    @Test fun rejectsMissingUnitsInsteadOfTreatingDrawingUnitsAsMetres() {
+        val dxf = """0
+SECTION
+2
+ENTITIES
+0
+LINE
+10
+0
+20
+0
+11
+1000
+21
+0
+0
+ENDSEC
+"""
+        try { DxfDrawingParser.parse(dxf); fail("missing units must fail closed") }
+        catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("واحد")) }
+    }
+
 }
