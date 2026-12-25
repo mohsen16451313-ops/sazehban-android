@@ -108,23 +108,25 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
                 pixels[index] = Color.argb(alpha, red, green, blue)
             }
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val directory = File(appContext.filesDir, "media_exports").apply { mkdirs() }
+            val output = File(directory, "local_image_${UUID.randomUUID()}.png")
+            val temporary = File(directory, output.name + ".partial")
             try {
                 bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
-                val directory = File(appContext.filesDir, "media_exports").apply { mkdirs() }
-                val output = File(directory, "local_image_${UUID.randomUUID()}.png")
-                FileOutputStream(output).use { stream ->
+                FileOutputStream(temporary).use { stream ->
                     require(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
                         "رمزگذاری PNG ناموفق بود."
                     }
                     stream.fd.sync()
                 }
-                require(output.isFile && output.length() > 4_096L) { "فایل PNG خروجی ناقص است." }
+                require(temporary.isFile && temporary.length() > 4_096L) { "فایل PNG خروجی ناقص است." }
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(output.absolutePath, bounds)
+                BitmapFactory.decodeFile(temporary.absolutePath, bounds)
                 require(bounds.outWidth == width && bounds.outHeight == height &&
                     bounds.outMimeType.equals("image/png", ignoreCase = true)) {
                     "اعتبارسنجی PNG خروجی ناموفق بود."
                 }
+                require(temporary.renameTo(output)) { "ثبت اتمیک تصویر نهایی ناموفق بود." }
                 LocalImageGenerationResult(
                     file = output,
                     width = width,
@@ -134,6 +136,8 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
                     sha256 = sha256(output)
                 )
             } catch (error: Exception) {
+                temporary.delete()
+                output.delete()
                 throw error
             } finally {
                 bitmap.recycle()
