@@ -6,6 +6,8 @@ import ir.sazehban.app.data.RoomCreativeEngineHealthStore
 import ir.sazehban.app.data.RoomCreativeOrchestrationCheckpoint
 import ir.sazehban.app.data.SazehbanDatabase
 import ir.sazehban.app.ai.runtime.LocalWhisperAsrTaskEngine
+import ir.sazehban.app.ai.runtime.LocalDiffusionImageTaskEngine
+import ir.sazehban.app.ai.runtime.LocalSpeechSynthesisTaskEngine
 
 /**
  * Production composition root for creative workflows.
@@ -101,6 +103,32 @@ object CreativeOrchestratorFactory {
                 )
             )
         }
+
+        if (engineRegistry.snapshot().none { it.engineId == LocalSpeechSynthesisTaskEngine.ENGINE_ID }) {
+            engineRegistry.register(
+                LocalSpeechSynthesisTaskEngine(context.applicationContext),
+                CreativeEngineDescriptor(
+                    engineId = LocalSpeechSynthesisTaskEngine.ENGINE_ID,
+                    engineVersion = "1.0.0",
+                    capabilities = setOf("speech.tts.synthesize", "speech.tts.persian", "speech.tts.offline"),
+                    priority = 10,
+                    executionMode = CreativeEngineExecutionMode.LOCAL
+                )
+            )
+        }
+        if (engineRegistry.snapshot().none { it.engineId == LocalDiffusionImageTaskEngine.ENGINE_ID }) {
+            engineRegistry.register(
+                LocalDiffusionImageTaskEngine(context.applicationContext),
+                CreativeEngineDescriptor(
+                    engineId = LocalDiffusionImageTaskEngine.ENGINE_ID,
+                    engineVersion = "1.0.0",
+                    capabilities = setOf("image.generate", "image.generate.local", "image.diffusion"),
+                    priority = 10,
+                    executionMode = CreativeEngineExecutionMode.LOCAL
+                )
+            )
+        }
+
         val database = SazehbanDatabase.get(context.applicationContext)
         val healthMonitor = CreativeEngineHealthMonitor(RoomCreativeEngineHealthStore(database))
         val checkpoint = RoomCreativeOrchestrationCheckpoint(database, organizationId)
