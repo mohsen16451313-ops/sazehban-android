@@ -3,6 +3,9 @@ package ir.sazehban.app.creative
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
+import java.util.Random
+import javax.imageio.ImageIO
 
 class LocalGifEncoderTest {
     private data class ParsedGif(val width: Int, val height: Int, val frameCount: Int, val delays: List<Int>)
@@ -76,6 +79,51 @@ class LocalGifEncoderTest {
         assertEquals(24, parsed.height)
         assertEquals(2, parsed.frameCount)
         assertEquals(listOf(25, 25), parsed.delays)
+    }
+
+
+    @Test fun largeFramesDecodeInStandardGifReaderAcrossLzwCodeSizeBoundaries() {
+        val width = 128
+        val height = 128
+        val random = Random(42L)
+        fun paletteColor(index: Int): Int {
+            val red = ((index ushr 5) and 7) * 255 / 7
+            val green = ((index ushr 2) and 7) * 255 / 7
+            val blue = (index and 3) * 255 / 3
+            return (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
+        }
+        val indices = IntArray(width * height) { random.nextInt(256) }
+        val first = IntArray(indices.size) { paletteColor(indices[it]) }
+        val second = IntArray(indices.size) { paletteColor(indices[indices.lastIndex - it]) }
+        val output = ByteArrayOutputStream()
+        LocalGifEncoder.encode(
+            listOf(GifArgbFrame(width, height, first), GifArgbFrame(width, height, second)),
+            output,
+            frameDelayMs = 120
+        )
+
+        val imageInput = ImageIO.createImageInputStream(ByteArrayInputStream(output.toByteArray()))
+        requireNotNull(imageInput).use { stream ->
+            val readers = ImageIO.getImageReaders(stream)
+            assertTrue("A standard GIF decoder must recognize the output", readers.hasNext())
+            val reader = readers.next()
+            try {
+                reader.input = stream
+                assertEquals(2, reader.getNumImages(true))
+                val decoded = reader.read(0)
+                assertEquals(width, decoded.width)
+                assertEquals(height, decoded.height)
+                for (index in indices.indices) {
+                    assertEquals(
+                        "Decoded pixel mismatch at index $index",
+                        first[index],
+                        decoded.getRGB(index % width, index / width)
+                    )
+                }
+            } finally {
+                reader.dispose()
+            }
+        }
     }
 
     @Test fun rejectsMismatchedFramesAndOversizedInput() {

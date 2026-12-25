@@ -99,7 +99,9 @@ object LocalGifEncoder {
                     emit(prefix, codeSize)
                     if (nextCode < 4096) {
                         dictionary[key] = nextCode++
-                        if (nextCode == (1 shl codeSize) && codeSize < 12) codeSize++
+                        // The decoder's dictionary is one entry behind the encoder; grow only after
+                        // crossing the current code-space boundary (GIF LZW early-change rule).
+                        if (nextCode > (1 shl codeSize) && codeSize < 12) codeSize++
                     } else {
                         emit(clear, codeSize)
                         dictionary = HashMap(4096)
