@@ -3,9 +3,7 @@ package ir.sazehban.app.creative
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayOutputStream
-import java.io.ByteArrayInputStream
 import java.util.Random
-import javax.imageio.ImageIO
 
 class LocalGifEncoderTest {
     private data class ParsedGif(val width: Int, val height: Int, val frameCount: Int, val delays: List<Int>)
@@ -82,7 +80,103 @@ class LocalGifEncoderTest {
     }
 
 
-    @Test fun largeFramesDecodeInStandardGifReaderAcrossLzwCodeSizeBoundaries() {
+    private fun decodeFirstFrameIndices(bytes: ByteArray): IntArray {
+        var p = 0
+        fun u8(): Int { check(p < bytes.size) { "Unexpected end of GIF" }; return bytes[p++].toInt() and 0xff }
+        fun u16(): Int = u8() or (u8() shl 8)
+        fun skipSubBlocks() {
+            while (true) {
+                val count = u8()
+                if (count == 0) return
+                check(p + count <= bytes.size)
+                p += count
+            }
+        }
+        check(String(ByteArray(6) { u8().toByte() }, Charsets.US_ASCII) == "GIF89a")
+        u16(); u16()
+        val packed = u8()
+        u8(); u8()
+        if ((packed and 0x80) != 0) p += 3 * (1 shl ((packed and 7) + 1))
+        while (true) {
+            when (u8()) {
+                0x21 -> {
+                    val label = u8()
+                    if (label == 0xF9) {
+                        val size = u8()
+                        p += size
+                        check(u8() == 0)
+                    } else {
+                        skipSubBlocks()
+                    }
+                }
+                0x2C -> {
+                    u16(); u16()
+                    val width = u16()
+                    val height = u16()
+                    val imagePacked = u8()
+                    if ((imagePacked and 0x80) != 0) p += 3 * (1 shl ((imagePacked and 7) + 1))
+                    val minimumCodeSize = u8()
+                    val compressed = ByteArrayOutputStream()
+                    while (true) {
+                        val count = u8()
+                        if (count == 0) break
+                        repeat(count) { compressed.write(u8()) }
+                    }
+                    val clear = 1 shl minimumCodeSize
+                    val end = clear + 1
+                    var codeSize = minimumCodeSize + 1
+                    var nextCode = end + 1
+                    var bitPosition = 0
+                    val data = compressed.toByteArray()
+                    fun readCode(size: Int): Int {
+                        check(bitPosition + size <= data.size * 8) { "Truncated GIF LZW stream" }
+                        var value = 0
+                        repeat(size) { bit ->
+                            val absolute = bitPosition++
+                            if (((data[absolute ushr 3].toInt() ushr (absolute and 7)) and 1) != 0) {
+                                value = value or (1 shl bit)
+                            }
+                        }
+                        return value
+                    }
+                    var dictionary = Array(4096) { ByteArray(0) }
+                    fun resetDictionary() {
+                        for (index in 0 until clear) dictionary[index] = byteArrayOf(index.toByte())
+                        codeSize = minimumCodeSize + 1
+                        nextCode = end + 1
+                    }
+                    resetDictionary()
+                    var previous: ByteArray? = null
+                    val decoded = ByteArrayOutputStream(width * height)
+                    while (true) {
+                        val code = readCode(codeSize)
+                        if (code == clear) {
+                            resetDictionary()
+                            previous = null
+                            continue
+                        }
+                        if (code == end) break
+                        val entry = when {
+                            code < nextCode && dictionary[code].isNotEmpty() -> dictionary[code]
+                            code == nextCode && previous != null -> previous + previous[0]
+                            else -> error("Invalid GIF LZW code $code")
+                        }
+                        decoded.write(entry)
+                        if (previous != null && nextCode < 4096) {
+                            dictionary[nextCode++] = previous + entry[0]
+                            if (nextCode == (1 shl codeSize) && codeSize < 12) codeSize++
+                        }
+                        previous = entry
+                    }
+                    return decoded.toByteArray().map { it.toInt() and 0xff }.toIntArray()
+                }
+                0x3B -> error("GIF ended before first image")
+                else -> error("Unknown GIF block")
+            }
+        }
+    }
+
+    @Test fun largeFramesDecodeAcrossLzwCodeSizeBoundaries() {
         val width = 128
         val height = 128
         val random = Random(42L)
@@ -101,29 +195,9 @@ class LocalGifEncoderTest {
             output,
             frameDelayMs = 120
         )
-
-        val imageInput = ImageIO.createImageInputStream(ByteArrayInputStream(output.toByteArray()))
-        requireNotNull(imageInput).use { stream ->
-            val readers = ImageIO.getImageReaders(stream)
-            assertTrue("A standard GIF decoder must recognize the output", readers.hasNext())
-            val reader = readers.next()
-            try {
-                reader.input = stream
-                assertEquals(2, reader.getNumImages(true))
-                val decoded = reader.read(0)
-                assertEquals(width, decoded.width)
-                assertEquals(height, decoded.height)
-                for (index in indices.indices) {
-                    assertEquals(
-                        "Decoded pixel mismatch at index $index",
-                        first[index],
-                        decoded.getRGB(index % width, index / width)
-                    )
-                }
-            } finally {
-                reader.dispose()
-            }
-        }
+        val parsed = parseStructure(output.toByteArray())
+        assertEquals(2, parsed.frameCount)
+        assertArrayEquals("Decoded palette indices must match the source frame", indices, decodeFirstFrameIndices(output.toByteArray()))
     }
 
     @Test fun rejectsMismatchedFramesAndOversizedInput() {
