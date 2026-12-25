@@ -77,6 +77,18 @@ object CreativeOrchestratorFactory {
                 )
             )
         }
+        if (engineRegistry.snapshot().none { it.engineId == LocalIfcTaskEngine.ENGINE_ID }) {
+            engineRegistry.register(
+                LocalIfcTaskEngine(context.applicationContext),
+                CreativeEngineDescriptor(
+                    engineId = LocalIfcTaskEngine.ENGINE_ID,
+                    engineVersion = "1.0.0",
+                    capabilities = setOf("bim.ifc.parse", "bim.spatial.structure", "bim.units.inspect"),
+                    priority = 10,
+                    executionMode = CreativeEngineExecutionMode.LOCAL
+                )
+            )
+        }
         val database = SazehbanDatabase.get(context.applicationContext)
         val healthMonitor = CreativeEngineHealthMonitor(RoomCreativeEngineHealthStore(database))
         val checkpoint = RoomCreativeOrchestrationCheckpoint(database, organizationId)
