@@ -38,6 +38,8 @@ import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
 import ir.sazehban.app.data.SazehbanDatabase
 import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
+import ir.sazehban.app.ai.runtime.SazehbanWhisperModelInstaller
+import ir.sazehban.app.ai.runtime.LocalWhisperAsrTaskEngine
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
 import ir.sazehban.app.ai.runtime.SazehbanLocalDiffusionModelInstaller
@@ -133,6 +135,12 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedModels().map { it.voiceId }.toSet()) }
     var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel(selectedSpeechVoiceId) != null) }
     var speechModelStatus by remember { mutableStateOf(speechInstaller.statusText(selectedSpeechVoiceId)) }
+    val asrInstaller = remember(context) { SazehbanWhisperModelInstaller(context.applicationContext) }
+    var asrModelReady by remember { mutableStateOf(asrInstaller.installedModel() != null) }
+    var asrStatus by remember { mutableStateOf("برای تشخیص گفتار آفلاین، مدل چندزبانه Whisper را وارد کنید.") }
+    var asrAudioUri by remember { mutableStateOf<Uri?>(null) }
+    var asrBusy by remember { mutableStateOf(false) }
+    var transcript by remember { mutableStateOf("") }
     var exportWorkId by remember { mutableStateOf<UUID?>(null) }
     var pendingDelete by remember { mutableStateOf<CreativeMediaExportEntity?>(null) }
 
@@ -222,6 +230,41 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         }
     }
 
+    val asrModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) scope.launch {
+            asrStatus = "در حال اعتبارسنجی و ورود مدل Whisper…"
+            runCatching { asrInstaller.importFolder(tree) }
+                .onSuccess { asrModelReady = true; asrStatus = "مدل Whisper وارد شد؛ اجرا کاملاً محلی است." }
+                .onFailure { asrModelReady = asrInstaller.installedModel() != null; asrStatus = it.message ?: "ورود مدل ASR ناموفق بود." }
+        }
+    }
+    val asrAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        asrAudioUri = uri
+        uri?.let { runCatching { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+        asrStatus = if (uri == null) "انتخاب فایل صوتی لغو شد." else "فایل انتخاب شد؛ ورودی باید WAV PCM شانزده‌بیتی باشد."
+    }
+    fun transcribeSelectedAudio() {
+        val uri = asrAudioUri ?: return
+        if (!asrModelReady || asrBusy) return
+        asrBusy = true
+        asrStatus = "در حال تشخیص گفتار فارسی با مدل محلی…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching {
+                val orchestrator = CreativeOrchestratorFactory.create(context.applicationContext, projectIdentity.organizationId, CreativeResourceBudget(1, 2, 2048, 0, 0), CreativeEngineRegistry())
+                try {
+                    val task = CreativeTaskSpec(taskId = "asr-transcribe", engineId = LocalWhisperAsrTaskEngine.ENGINE_ID, maxAttempts = 1, idempotencyKey = UUID.randomUUID().toString().replace("-", ""), parameters = mapOf("audioUri" to uri.toString(), "language" to "fa"))
+                    val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
+                    check(execution.successful) { execution.failures.joinToString("; ") { it.reason }.ifBlank { "تشخیص گفتار ناموفق بود." } }
+                    val file = execution.outputs[task.taskId]?.outputReference?.let(::File) ?: error("فایل متن خروجی ایجاد نشد.")
+                    require(file.isFile && file.length() > 0L)
+                    file.readText(Charsets.UTF_8)
+                } finally { orchestrator.close() }
+            } }
+            result.onSuccess { transcript = it; asrStatus = "پیاده‌سازی گفتار کامل شد؛ متن در حافظه خصوصی ذخیره شد." }
+                .onFailure { asrStatus = "تشخیص گفتار انجام نشد: " + (it.message ?: "خطای موتور") }
+            asrBusy = false
+        }
+    }
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { selected ->
@@ -782,6 +825,21 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     "گویندگی با مدل عصبی فارسی درون سازه‌بان و بدون سرویس ابری انجام می‌شود. برای موسیقی، فقط از فایل‌هایی استفاده کنید که اجازه استفاده از آن‌ها را دارید.",
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+        }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("تشخیص گفتار فارسی آفلاین (ASR)", style = MaterialTheme.typography.titleMedium)
+                Text("ورودی WAV PCM شانزده‌بیتی mono/stereo است. مدل Whisper چندزبانه را جداگانه وارد کنید؛ فایل صوتی به سرور ارسال نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { asrModelPicker.launch(null) }, enabled = !asrBusy, modifier = Modifier.fillMaxWidth()) { Text(if (asrModelReady) "جایگزینی مدل Whisper" else "واردکردن پوشه مدل Whisper") }
+                Text(if (asrModelReady) "فایل‌های مدل Whisper شناسایی شدند." else "مدل Whisper هنوز نصب نشده است.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { asrAudioPicker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) }, enabled = !asrBusy, modifier = Modifier.fillMaxWidth()) { Text("انتخاب فایل صوتی WAV") }
+                Text(asrAudioUri?.lastPathSegment ?: "فایل صوتی انتخاب نشده است.", style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { transcribeSelectedAudio() }, enabled = asrModelReady && asrAudioUri != null && !asrBusy, modifier = Modifier.fillMaxWidth()) { Text(if (asrBusy) "در حال تبدیل گفتار به متن…" else "تبدیل گفتار فارسی به متن") }
+                if (asrBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(asrStatus, style = MaterialTheme.typography.bodySmall)
+                if (transcript.isNotBlank()) OutlinedTextField(value = transcript, onValueChange = {}, readOnly = true, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("متن تشخیص‌داده‌شده") })
+                if (transcript.isNotBlank()) OutlinedButton(onClick = { (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Sazehban transcript", transcript)) }, modifier = Modifier.fillMaxWidth()) { Text("کپی متن پیاده‌سازی‌شده") }
             }
         }
         Card {
