@@ -15,6 +15,25 @@ class LocalModelUnavailable(RuntimeError):
     """Raised when the offline inference runtime is not installed."""
 
 
+
+
+def _diffusers_component_weights_ready(model_path: Path, components: tuple[str, ...]) -> bool:
+    """Check that required Diffusers components have non-trivial local safetensors."""
+    if not (model_path / "model_index.json").is_file():
+        return False
+    for component in components:
+        component_path = model_path / component
+        if not component_path.is_dir():
+            return False
+        weights = [
+            path for path in component_path.rglob("*.safetensors")
+            if path.is_file() and path.stat().st_size >= 1024 * 1024
+        ]
+        if not weights:
+            return False
+    return True
+
+
 def local_video_models_ready() -> bool:
     image_value = os.getenv("SAZEHBAN_IMAGE_MODEL_PATH", "").strip()
     video_value = os.getenv("SAZEHBAN_VIDEO_MODEL_PATH", "").strip()
@@ -25,9 +44,9 @@ def local_video_models_ready() -> bool:
         return False
     # A directory alone is not a model: Diffusers requires a model index and
     # a CUDA runtime for the current SDXL + Stable Video Diffusion pipeline.
-    if not (image_path / "model_index.json").is_file():
+    if not _diffusers_component_weights_ready(image_path, ("unet", "vae", "text_encoder", "text_encoder_2")):
         return False
-    if not (video_path / "model_index.json").is_file():
+    if not _diffusers_component_weights_ready(video_path, ("unet", "vae", "image_encoder")):
         return False
     try:
         import importlib.util
@@ -199,7 +218,9 @@ def local_image_models_ready() -> bool:
     if not image_value:
         return False
     image_path = Path(image_value)
-    if not image_path.is_dir() or not (image_path / "model_index.json").is_file():
+    if not image_path.is_dir() or not _diffusers_component_weights_ready(
+        image_path, ("unet", "vae", "text_encoder", "text_encoder_2")
+    ):
         return False
     try:
         import importlib.util
