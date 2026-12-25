@@ -102,6 +102,9 @@ class SazehbanWhisperModelInstaller(context: Context) {
                 }
             } ?: error("خواندن پوشه مدل ممکن نیست.")
         }
+        val backup = File(parent, "whisper-fa.previous")
+        var previousMoved = false
+        var newRootInstalled = false
         try {
             val rootId = DocumentsContract.getTreeDocumentId(tree)
             copyFolder(DocumentsContract.buildDocumentUriUsingTree(tree, rootId), staging, 0)
@@ -128,23 +131,26 @@ class SazehbanWhisperModelInstaller(context: Context) {
             require(encoder != null && decoder != null && tokens != null) {
                 "پوشه مدل باید شامل encoder*.onnx، decoder*.onnx و tokens.txt معتبر باشد؛ فایل‌های تکراری پذیرفته نمی‌شوند."
             }
-            val backup = File(parent, "whisper-fa.previous")
             deleteTree(backup)
-            if (root.exists()) require(root.renameTo(backup)) { "نگهداری مدل قبلی ناموفق بود." }
-            if (!staging.renameTo(root)) {
-                if (backup.exists()) backup.renameTo(root)
-                error("انتقال مدل به حافظه خصوصی ناموفق بود.")
+            if (root.exists()) {
+                require(root.renameTo(backup)) { "نگهداری مدل قبلی ناموفق بود." }
+                previousMoved = true
             }
+            require(staging.renameTo(root)) { "انتقال مدل به حافظه خصوصی ناموفق بود." }
+            newRootInstalled = true
             val validated = installedModel()
-            if (validated == null) {
-                deleteTree(root)
-                if (backup.exists()) backup.renameTo(root)
-                error("اعتبارسنجی نهایی مدل Whisper ناموفق بود؛ مدل قبلی بازیابی شد.")
-            }
+                ?: error("اعتبارسنجی نهایی مدل Whisper ناموفق بود.")
             deleteTree(backup)
+            previousMoved = false
             validated
         } catch (e: Exception) {
             deleteTree(staging)
+            // Roll back every failure after the previous model has been moved,
+            // including exceptions thrown during post-install validation.
+            if (newRootInstalled && root.exists()) deleteTree(root)
+            if (previousMoved && backup.exists() && !backup.renameTo(root)) {
+                e.addSuppressed(IllegalStateException("بازیابی مدل قبلی Whisper ناموفق بود."))
+            }
             throw e
         }
     }
