@@ -146,6 +146,15 @@ private suspend fun importPersianArabicModels(context: Context, uris: List<Uri>)
     val staging = File(root, "tessdata.importing")
     val current = File(root, "tessdata")
     val backup = File(root, "tessdata.previous")
+    // Recover a prior interrupted replacement before staging another model pair.
+    if (backup.exists()) {
+        if (!current.exists() || !tesseractModelsReady(context)) {
+            if (current.exists()) current.deleteRecursively()
+            require(backup.renameTo(current)) { "بازیابی مدل‌های قبلی OCR ناموفق بود." }
+        } else {
+            backup.deleteRecursively()
+        }
+    }
     staging.deleteRecursively()
     require(staging.mkdirs()) { "ساخت پوشه موقت مدل‌های OCR ناموفق بود." }
     try {
@@ -173,16 +182,34 @@ private suspend fun importPersianArabicModels(context: Context, uris: List<Uri>)
                 }
             }
         }
-        backup.deleteRecursively()
-        if (current.exists()) require(current.renameTo(backup)) { "نگهداری مدل‌های قبلی OCR ناموفق بود." }
-        if (!staging.renameTo(current)) {
-            if (backup.exists()) backup.renameTo(current)
-            error("ثبت اتمی مدل‌های OCR ناموفق بود.")
+        var previousMoved = false
+        var newCurrentInstalled = false
+        var committed = false
+        try {
+            if (current.exists()) {
+                require(current.renameTo(backup)) { "نگهداری مدل‌های قبلی OCR ناموفق بود." }
+                previousMoved = true
+            }
+            require(staging.renameTo(current)) { "ثبت اتمی مدل‌های OCR ناموفق بود." }
+            newCurrentInstalled = true
+            check(tesseractModelsReady(context)) { "اعتبارسنجی نهایی مدل‌های OCR ناموفق بود." }
+            committed = true
+            // Cleanup is post-commit; it must not invalidate a verified model pair.
+            runCatching { backup.deleteRecursively() }
+        } catch (error: Exception) {
+            runCatching { staging.deleteRecursively() }
+            if (!committed) {
+                if (newCurrentInstalled && current.exists()) {
+                    runCatching { current.deleteRecursively() }
+                }
+                if (previousMoved && backup.exists() && !backup.renameTo(current)) {
+                    error.addSuppressed(IllegalStateException("بازیابی مدل‌های قبلی OCR ناموفق بود."))
+                }
+            }
+            throw error
         }
-        backup.deleteRecursively()
-        check(tesseractModelsReady(context)) { "اعتبارسنجی نهایی مدل‌های OCR ناموفق بود." }
     } catch (error: Exception) {
-        staging.deleteRecursively()
+        runCatching { staging.deleteRecursively() }
         throw error
     }
 }
