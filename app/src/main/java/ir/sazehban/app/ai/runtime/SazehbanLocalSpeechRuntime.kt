@@ -236,6 +236,21 @@ object PersianSpeechTextNormalizer {
 }
 
 class SazehbanLocalSpeechRuntime {
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") {
+            "%02x".format(Locale.ROOT, it.toInt() and 0xff)
+        }
+    }
+
     suspend fun synthesizeToWav(
         model: InstalledPersianSpeechModel,
         text: String,
@@ -248,8 +263,13 @@ class SazehbanLocalSpeechRuntime {
         require(normalized.length <= 8_000) { "متن برای یک نوبت گویندگی بیش از حد طولانی است؛ آن را به چند بخش تقسیم کنید." }
         require(speed in 0.80f..1.20f) { "سرعت گفتار خارج از محدوده امن است." }
         require(threads in 1..4) { "تعداد رشته‌های پردازشی نامعتبر است." }
-        require(model.modelFile.isFile && model.tokensFile.isFile && model.phonemeDataDirectory.isDirectory) {
+        require(model.modelFile.isFile && model.tokensFile.isFile &&
+            model.tokensFile.length() >= 100L && model.phonemeDataDirectory.isDirectory
+        ) {
             "مدل گفتار محلی کامل نیست؛ آن را دوباره وارد کنید."
+        }
+        require(sha256(model.modelFile).equals(model.sha256, ignoreCase = true)) {
+            "هش فایل مدل گفتار تغییر کرده است؛ مدل را دوباره وارد کنید."
         }
 
         output.parentFile?.mkdirs()
