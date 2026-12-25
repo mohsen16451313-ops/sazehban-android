@@ -20,7 +20,9 @@ def test_chat_history_excludes_the_current_user_turn():
         async def execute(self, query, params):
             captured["query"] = query
             captured["params"] = params
-            return SimpleNamespace(fetchall=lambda: rows)
+            async def fetchall():
+                return rows
+            return SimpleNamespace(fetchall=fetchall)
 
     class Context:
         async def __aenter__(self):
