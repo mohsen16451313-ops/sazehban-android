@@ -164,3 +164,39 @@ def test_stale_chat_worker_cannot_mark_job_failed_or_write_audit():
     # The stale worker must not write an audit row after losing the lease.
     assert database.conn.calls == 1
 
+
+
+def test_image_job_renderer_passes_staging_path_and_requested_dimensions(monkeypatch, tmp_path):
+    from app import worker
+
+    captured = {}
+    def fake_generate(providers, external_enabled, prompt, output_path,
+                      width, height, negative_prompt, seed):
+        captured.update({
+            "providers": providers, "external_enabled": external_enabled,
+            "prompt": prompt, "output_path": output_path,
+            "width": width, "height": height,
+            "negative_prompt": negative_prompt, "seed": seed,
+        })
+        return output_path
+
+    monkeypatch.setattr(worker, "configured_image_providers", lambda: ())
+    monkeypatch.setattr(worker, "image_provider_ready", lambda providers: False)
+    monkeypatch.setattr(worker, "generate_image", fake_generate)
+    monkeypatch.setenv("SAZEHBAN_IMAGE_EXTERNAL_ENABLED", "true")
+    staging = tmp_path / "attempt.partial.png"
+    payload = {
+        "prompt": "A realistic Persian hotel lobby",
+        "width": 1536, "height": 1024,
+        "negative_prompt": "blurry", "seed": 42,
+    }
+
+    result = worker._render_image_payload(payload, staging)
+
+    assert result == staging
+    assert captured == {
+        "providers": (), "external_enabled": False,
+        "prompt": "A realistic Persian hotel lobby", "output_path": staging,
+        "width": 1536, "height": 1024,
+        "negative_prompt": "blurry", "seed": 42,
+    }
