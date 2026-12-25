@@ -87,9 +87,11 @@ jobs:
           ]
           assert "SAZEHBAN_RELEASE_GATE_PASSED: 'false'" in workflow, "Release gate must remain false"
           assert len(locked_steps) == 4, f"Expected 4 hard-locked release steps, found {len(locked_steps)}"
-          assert not any("name: sazehban-debug" in line.lower() for line in workflow.splitlines() if not line.lstrip().startswith("assert ")), "Debug APK artifact publication is forbidden"
-          assert "actions/upload-artifact@v4" in workflow, "Expected schema-only artifact upload to remain available"
-          print("Release signing/build/verification/upload are hard-locked; debug APK upload is absent.")
+          assert "name: sazehban-owner-device-test-build-" in workflow, "Owner-only debug APK test artifact must be uploaded"
+          assert "path: app/build/outputs/apk/debug/app-debug.apk" in workflow, "Only the debug APK may be uploaded for device testing"
+          assert "name: sazehban-release-signed-v1.34.0-build-" in workflow, "Signed release artifact definition must remain present but hard-locked"
+          assert "actions/upload-artifact@v4" in workflow, "Expected schema and test APK artifact upload to remain available"
+          print("Owner-only debug APK test artifact is enabled; signed release signing/build/verification/upload remain hard-locked.")
           PY
       - name: Enable KVM access for Android Emulator
         run: |
@@ -128,10 +130,19 @@ jobs:
           compression-level: 6
       - name: Build debug APK (test only)
         run: gradle assembleDebug --stacktrace
-      - name: Withhold all APK artifacts until local AI and real-render acceptance passes
+      - name: Confirm debug APK is test-only
         run: |
-          echo "Debug build is validation-only; no APK artifact is uploaded."
-          echo "Release gate is intentionally closed until on-device LLM and diffusion render are verified."
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          echo "Debug APK is for owner-led fresh-install testing only; it is not a signed release or update-compatible package."
+          echo "Release gate remains closed until on-device LLM and diffusion render are verified."
+      - name: Upload owner device-test debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sazehban-owner-device-test-build-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
       - name: Prepare and validate stable release signing key
         if: ${{ false }} # Hard lock: re-enable only after signed physical-device acceptance.
         shell: bash
