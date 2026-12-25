@@ -1139,7 +1139,8 @@ private fun SazehbanApp() {
                                                         expenses.add(0, Expense(row.title, row.amount, activeProjectName, row.employeeName))
                                                         financeDashboardRows = (financeDashboardRows.orEmpty().filterNot { it.id == row.id } + row)
                                                             .sortedByDescending { it.createdAt }
-                                                        saveExpenses(prefs, expenses, activeProjectName)
+                                                        // Room is authoritative after this save; do not mirror the new row into legacy JSON.
+                                                        // Keeping both stores writable can make the size-based legacy importer re-import it later.
                                                         title = ""
                                                         amount = ""
                                                         expenseRecorder = ""
