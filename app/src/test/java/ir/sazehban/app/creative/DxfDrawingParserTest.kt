@@ -1,0 +1,126 @@
+package ir.sazehban.app.creative
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class DxfDrawingParserTest {
+    @Test fun parsesMetricEntitiesAndComputesTakeoff() {
+        val dxf = """0
+SECTION
+2
+HEADER
+9
+${'$'}INSUNITS
+70
+4
+0
+ENDSEC
+0
+SECTION
+2
+ENTITIES
+0
+LINE
+8
+WALL
+10
+0
+20
+0
+11
+3000
+21
+4000
+0
+LWPOLYLINE
+8
+ROOM
+70
+1
+10
+0
+20
+0
+10
+4000
+20
+0
+10
+4000
+20
+3000
+10
+0
+20
+3000
+0
+CIRCLE
+10
+1000
+20
+1000
+40
+500
+0
+TEXT
+10
+0
+20
+0
+40
+250
+1
+ROOM A
+0
+ENDSEC
+0
+EOF
+"""
+        val result = DxfDrawingParser.parse(dxf)
+        assertEquals(4, result.measurement.entityCount)
+        assertEquals(5.0, result.measurement.lineLengthM, 1e-6)
+        assertEquals(14.0, result.measurement.polylineLengthM, 1e-6)
+        assertEquals(12.0, result.measurement.closedPolylineAreaM2, 1e-6)
+        assertEquals(Math.PI * 0.25, result.measurement.circleAreaM2, 1e-6)
+        assertEquals(1, result.measurement.textCount)
+        assertEquals("millimetre", result.measurement.unitName)
+        assertEquals(4.0, result.measurement.bounds!!.width, 1e-6)
+    }
+
+    @Test fun rejectsUnknownUnitsInsteadOfGuessing() {
+        val dxf = """0
+SECTION
+2
+HEADER
+9
+${'$'}INSUNITS
+70
+99
+0
+ENDSEC
+0
+SECTION
+2
+ENTITIES
+0
+LINE
+10
+0
+20
+0
+11
+1
+21
+1
+0
+ENDSEC
+"""
+        try { DxfDrawingParser.parse(dxf); fail("unknown units must be rejected") }
+        catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("واحد")) }
+    }
+
+    @Test fun rejectsTruncatedGroupPairs() {
+        try { DxfDrawingParser.parse("0\nSECTION\n2"); fail("truncated file must fail") }
+        catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("جفت")) }
+    }
+}
