@@ -10,7 +10,7 @@ val ciVersionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.takeIf { 
 
 android {
     namespace = "ir.sazehban.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
