@@ -76,14 +76,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq "SAZEHBAN_RELEASE_GATE_PASSED: 'false'" .github/workflows/android-apk.yml
-          LOCK_COUNT="$(grep -Ec '^[[:space:]]+if: ${{ false }}' .github/workflows/android-apk.yml)"
-          test "$LOCK_COUNT" -eq 4
-          if grep -E 'name:.*debug.*' .github/workflows/android-apk.yml | grep -q 'sazehban-'; then
-            echo "::error::A debug APK artifact name must not be published."
-            exit 1
-          fi
-          echo "Release signing/build/verification/upload are hard-locked; debug APK upload is absent."
+          python3 - <<'PY'
+          from pathlib import Path
+
+          workflow = Path(".github/workflows/android-apk.yml").read_text(encoding="utf-8")
+          lock_marker = "if: " + "${{" + " false }}"
+          locked_steps = [
+              line.strip() for line in workflow.splitlines()
+              if line.strip().startswith("if: ") and line.strip() == lock_marker
+          ]
+          assert "SAZEHBAN_RELEASE_GATE_PASSED: 'false'" in workflow, "Release gate must remain false"
+          assert len(locked_steps) == 4, f"Expected 4 hard-locked release steps, found {len(locked_steps)}"
+          assert "name: sazehban-debug" not in workflow.lower(), "Debug APK artifact publication is forbidden"
+          assert "actions/upload-artifact@v4" in workflow, "Expected schema-only artifact upload to remain available"
+          print("Release signing/build/verification/upload are hard-locked; debug APK upload is absent.")
+          PY
       - name: Enable KVM access for Android Emulator
         run: |
           if [[ ! -e /dev/kvm ]]; then
