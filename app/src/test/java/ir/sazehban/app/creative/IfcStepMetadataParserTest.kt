@@ -8,7 +8,7 @@ class IfcStepMetadataParserTest {
 ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');
-FILE_NAME('sample.ifc','2026-01-01T00:00:00',('author'),('org'),'','', '');
+FILE_NAME('metadata.ifc','2026-01-01T00:00:00',('author'),('org'),'','', '');
 FILE_SCHEMA(('IFC4'));
 ENDSEC;
 DATA;
