@@ -36,3 +36,16 @@ Compose پوشه مدل‌ها را فقط‌خواندنی در `/models` به 
 اجرا: `docker compose --profile gpu up --build -d` سپس بررسی کامل: `docker compose --profile gpu exec media-worker bash scripts/verify_media_stack.sh`
 
 اگر GPU یا مدل‌های تصویر/ویدئو نصب نباشند، تولید انجام نمی‌شود و job به‌صورت خطای قابل پیگیری خاتمه می‌یابد. اگر متن گویندگی درخواست شود ولی مدل Piper آماده نباشد، سیستم موفقیت جعلی اعلام نمی‌کند.
+
+
+## نصب مستقل موتور تصویر
+
+برای فعال‌کردن فقط تولید تصویر، بدون دانلود مدل ویدئو، از اسکریپت مستقل زیر استفاده کنید:
+
+`bash scripts/install_image_model.sh`
+
+سپس متغیر `SAZEHBAN_IMAGE_MODEL_PATH=/models/sdxl` را تنظیم و بررسی ساختاری/وزن‌ها را اجرا کنید:
+
+`bash scripts/verify_image_stack.sh`
+
+این بررسی وجود وزن‌های واقعی اجزای اصلی SDXL، وابستگی Diffusers و CUDA را کنترل می‌کند؛ با این حال، «آماده‌بودن ساختاری» جای آزمون inference واقعی روی GPU را نمی‌گیرد. پذیرش نهایی تصویر نیازمند اجرای یک job آزمایشی و بررسی PNG و SHA-256 آن است.
