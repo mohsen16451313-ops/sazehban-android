@@ -14,6 +14,7 @@ on:
       - feature/executive-ai-voice-ocr-v2
       - feature/creative-orchestrator-core-pr-v1
       - feature/ai-self-learning-research-v1
+      - feature/org-ai-backend-mvp-v1
   push:
     branches:
       - main
@@ -35,6 +36,7 @@ on:
       - feature/executive-ai-voice-ocr-v2
       - feature/ai-self-learning-research-v1
       - feature/creative-orchestrator-core-pr-v1
+      - fix/android-ci-provider-readiness-trigger-v1
 # Every capability commit on this branch is built before release review.
 # UX simplification changes are validated on their exact head commit.
 permissions:
