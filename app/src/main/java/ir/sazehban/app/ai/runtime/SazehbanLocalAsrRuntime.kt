@@ -105,10 +105,28 @@ class SazehbanWhisperModelInstaller(context: Context) {
         try {
             val rootId = DocumentsContract.getTreeDocumentId(tree)
             copyFolder(DocumentsContract.buildDocumentUriUsingTree(tree, rootId), staging, 0)
-            val encoder = staging.listFiles()?.firstOrNull { it.isFile && it.name.contains("encoder", true) && it.extension == "onnx" }
-            val decoder = staging.listFiles()?.firstOrNull { it.isFile && it.name.contains("decoder", true) && it.extension == "onnx" }
-            require(encoder != null && decoder != null && File(staging, "tokens.txt").isFile) {
-                "پوشه مدل باید شامل فایل‌های Whisper encoder*.onnx، decoder*.onnx و tokens.txt باشد."
+            fun findUniqueAsset(base: File, predicate: (File) -> Boolean): File? {
+                val matches = mutableListOf<File>()
+                fun visit(directory: File, depth: Int) {
+                    require(depth <= 8) { "ساختار پوشه مدل بیش از حد عمیق است." }
+                    directory.listFiles()?.forEach { child ->
+                        if (child.isDirectory) visit(child, depth + 1)
+                        else if (child.isFile && predicate(child)) matches += child
+                        require(matches.size <= 1) { "چند فایل هم‌نام یا مبهم برای اجزای مدل پیدا شد." }
+                    }
+                }
+                visit(base, 0)
+                return matches.singleOrNull()
+            }
+            val encoder = findUniqueAsset(staging) {
+                it.name.contains("encoder", true) && it.extension.equals("onnx", true) && it.length() >= 1_000_000L
+            }
+            val decoder = findUniqueAsset(staging) {
+                it.name.contains("decoder", true) && it.extension.equals("onnx", true) && it.length() >= 1_000_000L
+            }
+            val tokens = findUniqueAsset(staging) { it.name.equals("tokens.txt", true) && it.length() >= 100L }
+            require(encoder != null && decoder != null && tokens != null) {
+                "پوشه مدل باید شامل encoder*.onnx، decoder*.onnx و tokens.txt معتبر باشد؛ فایل‌های تکراری پذیرفته نمی‌شوند."
             }
             val backup = File(parent, "whisper-fa.previous")
             deleteTree(backup)
@@ -117,8 +135,14 @@ class SazehbanWhisperModelInstaller(context: Context) {
                 if (backup.exists()) backup.renameTo(root)
                 error("انتقال مدل به حافظه خصوصی ناموفق بود.")
             }
+            val validated = installedModel()
+            if (validated == null) {
+                deleteTree(root)
+                if (backup.exists()) backup.renameTo(root)
+                error("اعتبارسنجی نهایی مدل Whisper ناموفق بود؛ مدل قبلی بازیابی شد.")
+            }
             deleteTree(backup)
-            requireNotNull(installedModel()) { "اعتبارسنجی نهایی مدل Whisper ناموفق بود." }
+            validated
         } catch (e: Exception) {
             deleteTree(staging)
             throw e
