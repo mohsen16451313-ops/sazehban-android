@@ -232,6 +232,26 @@ async def process_media_video(database: Database, job: dict, settings):
         await asyncio.gather(lease_task, return_exceptions=True)
 
 
+async def load_chat_history(database: Database, organization_id: UUID,
+                           conversation_id: UUID, current_job_id: UUID) -> tuple[dict, ...]:
+    """Load prior turns only; the current user turn is already sent as prompt."""
+    async with database.connection(organization_id) as connection:
+        rows = await (await connection.execute(
+            """
+            SELECT role_key,content FROM conversation_messages
+            WHERE organization_id=%s AND conversation_id=%s
+              AND role_key IN ('user','assistant')
+              AND metadata->>'job_id' IS DISTINCT FROM %s
+            ORDER BY created_at DESC,id DESC LIMIT 12
+            """,
+            (organization_id, conversation_id, str(current_job_id)),
+        )).fetchall()
+    return tuple(
+        {"role": row["role_key"], "content": row["content"][:3000]}
+        for row in reversed(rows)
+    )
+
+
 async def process_chat_job(database: Database, job: dict, settings):
     org_id, job_id, payload = job["organization_id"], job["id"], job["payload"]
     audit = MemoryAudit()
@@ -245,19 +265,8 @@ async def process_chat_job(database: Database, job: dict, settings):
     if engines:
         router = EngineRouter(engines, audit, max_concurrency=2)
         try:
-            async with database.connection(org_id) as connection:
-                history_rows = await (await connection.execute(
-                    """
-                    SELECT role_key,content FROM conversation_messages
-                    WHERE organization_id=%s AND conversation_id=%s
-                      AND role_key IN ('user','assistant')
-                    ORDER BY created_at DESC,id DESC LIMIT 12
-                    """,
-                    (org_id, UUID(payload["conversation_id"])),
-                )).fetchall()
-            history = tuple(
-                {"role": row["role_key"], "content": row["content"][:3000]}
-                for row in reversed(history_rows)
+            history = await load_chat_history(
+                database, org_id, UUID(payload["conversation_id"]), job_id
             )
             result = await router.dispatch(EngineRequest(
                 request_id=str(job_id), organization_id=str(org_id),
