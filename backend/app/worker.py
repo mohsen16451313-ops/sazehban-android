@@ -148,6 +148,7 @@ async def process_media_video(database: Database, job: dict, settings):
     media_root = Path(os.getenv("SAZEHBAN_MEDIA_ROOT", "/var/lib/sazehban/media")).resolve()
     relative_key = f"{org_id}/{job_id}.mp4"
     destination = (media_root / relative_key).resolve()
+    staging = destination.with_name(f"{job_id}.{uuid4().hex}.partial.mp4")
     if media_root not in destination.parents:
         await _fail_job(database, job, "INVALID_MEDIA_PATH", settings, "MEDIA_VIDEO_FAILED")
         return
@@ -161,14 +162,15 @@ async def process_media_video(database: Database, job: dict, settings):
         except Exception:
             logger.warning("Could not update progress for media job %s", job_id)
     try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
         await asyncio.to_thread(
             generate_local_video, payload["prompt"],
-            int(payload.get("duration_seconds", 12)), destination, report_progress, payload.get("narration_text"), bool(payload.get("narration_requested", False))
+            int(payload.get("duration_seconds", 12)), staging, report_progress, payload.get("narration_text"), bool(payload.get("narration_requested", False))
         )
-        if not destination.is_file() or destination.stat().st_size < 1024:
+        if not staging.is_file() or staging.stat().st_size < 1024:
             raise RuntimeError("MEDIA_OUTPUT_INVALID")
         digest = hashlib.sha256()
-        with destination.open("rb") as stream:
+        with staging.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
         if lease_task.done():
@@ -183,6 +185,7 @@ async def process_media_video(database: Database, job: dict, settings):
             )
             if cursor.rowcount != 1:
                 raise JobLeaseLost(f"Worker lost ownership of job {job_id}")
+            os.replace(staging, destination)
             await connection.execute(
                 """
                 INSERT INTO media_assets(
@@ -203,9 +206,7 @@ async def process_media_video(database: Database, job: dict, settings):
                 """, (org_id, job_id, job_id, destination.stat().st_size, digest.hexdigest())
             )
     except Exception as exc:
-        if not isinstance(exc, JobLeaseLost):
-            destination.unlink(missing_ok=True)
-            destination.with_name(destination.name + ".partial").unlink(missing_ok=True)
+        staging.unlink(missing_ok=True)
         code = getattr(exc, "code", type(exc).__name__.upper())
         retryable = not isinstance(exc, (LocalModelUnavailable, LocalAudioUnavailable, ValueError, JobLeaseLost))
         await _fail_job(database, job, code, settings, "MEDIA_VIDEO_FAILED", retryable)
@@ -344,19 +345,21 @@ async def process_media_image(database: Database, job: dict, settings):
     root = Path(os.getenv("SAZEHBAN_MEDIA_ROOT", "/var/lib/sazehban/media")).resolve()
     relative_key = f"{org_id}/{job_id}.png"
     destination = (root / relative_key).resolve()
+    staging = destination.with_name(f"{job_id}.{uuid4().hex}.partial.png")
     if root not in destination.parents:
         await _fail_job(database, job, "INVALID_MEDIA_PATH", settings, "MEDIA_IMAGE_FAILED", False)
         return
     lease_task = asyncio.create_task(_renew_media_lease(database, job))
     try:
         await _update_media_progress(database, job, 10)
-        await asyncio.to_thread(generate_local_image, payload["prompt"], destination,
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(generate_local_image, payload["prompt"], staging,
             int(payload.get("width", 1024)), int(payload.get("height", 1024)),
             payload.get("negative_prompt"), payload.get("seed"))
-        if not destination.is_file() or destination.stat().st_size < 1024:
+        if not staging.is_file() or staging.stat().st_size < 1024:
             raise RuntimeError("IMAGE_OUTPUT_INVALID")
         digest = hashlib.sha256()
-        with destination.open("rb") as stream:
+        with staging.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
         if lease_task.done():
@@ -369,6 +372,7 @@ async def process_media_image(database: Database, job: dict, settings):
                 (org_id, job_id, job["worker_id"]))
             if cursor.rowcount != 1:
                 raise JobLeaseLost(f"Worker lost ownership of job {job_id}")
+            os.replace(staging, destination)
             await connection.execute(
                 """INSERT INTO media_assets(organization_id,job_id,storage_key,mime_type,byte_size,sha256)
                    VALUES (%s,%s,%s,'image/png',%s,%s)
@@ -383,8 +387,7 @@ async def process_media_image(database: Database, job: dict, settings):
                    'success',jsonb_build_object('byte_size',%s,'sha256',%s))""",
                 (org_id, job_id, job_id, destination.stat().st_size, digest.hexdigest()))
     except Exception as exc:
-        if not isinstance(exc, JobLeaseLost):
-            destination.unlink(missing_ok=True)
+        staging.unlink(missing_ok=True)
         code = getattr(exc, "code", type(exc).__name__.upper())
         retryable = not isinstance(exc, (LocalModelUnavailable, ValueError, JobLeaseLost))
         await _fail_job(database, job, code, settings, "MEDIA_IMAGE_FAILED", retryable)
