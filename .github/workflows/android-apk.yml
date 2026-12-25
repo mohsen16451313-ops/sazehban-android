@@ -14,6 +14,7 @@ on:
       - feature/executive-ai-voice-ocr-v2
       - feature/creative-orchestrator-core-pr-v1
       - feature/ai-self-learning-research-v1
+      - feature/live-provider-readiness-v1
   push:
     branches:
       - main
@@ -52,6 +53,8 @@ jobs:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.SIGNING_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+      # Release remains locked until physical-device AI and real-render acceptance is signed off.
+      SAZEHBAN_RELEASE_GATE_PASSED: 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -105,14 +108,12 @@ jobs:
           compression-level: 6
       - name: Build debug APK (test only)
         run: gradle assembleDebug --stacktrace
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: sazehban-debug-test-only
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Withhold all APK artifacts until local AI and real-render acceptance passes
+        run: |
+          echo "Debug build is validation-only; no APK artifact is uploaded."
+          echo "Release gate is intentionally closed until on-device LLM and diffusion render are verified."
       - name: Prepare and validate stable release signing key
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: env.SAZEHBAN_RELEASE_GATE_PASSED == 'true' && env.ANDROID_KEYSTORE_BASE64 != ''
         shell: bash
         run: |
           set -euo pipefail
@@ -209,6 +210,6 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - name: Explain missing signing setup
-        if: env.ANDROID_KEYSTORE_BASE64 == ''
+        if: env.SAZEHBAN_RELEASE_GATE_PASSED != 'true' || env.ANDROID_KEYSTORE_BASE64 == ''
         run: |
           echo "::warning::Stable release APK was not produced. Configure the four SIGNING_* repository secrets first. Debug APK is test-only and may not update an existing installation."
