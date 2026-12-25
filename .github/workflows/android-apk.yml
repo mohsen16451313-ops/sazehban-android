@@ -36,6 +36,7 @@ on:
       - feature/executive-ai-voice-ocr-v2
       - feature/ai-self-learning-research-v1
       - feature/creative-orchestrator-core-pr-v1
+      - feature/on-device-ai-independence-v2
 # Every capability commit on this branch is built before release review.
 # UX simplification changes are validated on their exact head commit.
 permissions:
@@ -173,10 +174,10 @@ jobs:
           echo "Signing certificate fingerprint matches the previously verified certificate."
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_OUTPUT" >> "$GITHUB_ENV"
       - name: Build update-compatible release APK
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: env.SAZEHBAN_RELEASE_GATE_PASSED == 'true' && env.ANDROID_KEYSTORE_BASE64 != ''
         run: gradle assembleRelease --stacktrace
       - name: Verify installable APK identity, version and signature
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: env.SAZEHBAN_RELEASE_GATE_PASSED == 'true' && env.ANDROID_KEYSTORE_BASE64 != ''
         shell: bash
         run: |
           set -euo pipefail
@@ -203,7 +204,7 @@ jobs:
           test "$ACTUAL_APK_FINGERPRINT" = "$EXPECTED_APK_FINGERPRINT"
           echo "APK signature matches the stable update certificate."
       - name: Upload signed release APK
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: env.SAZEHBAN_RELEASE_GATE_PASSED == 'true' && env.ANDROID_KEYSTORE_BASE64 != ''
         uses: actions/upload-artifact@v4
         with:
           name: sazehban-release-signed-v1.34.0-build-${{ github.run_number }}
@@ -212,4 +213,4 @@ jobs:
       - name: Explain missing signing setup
         if: env.SAZEHBAN_RELEASE_GATE_PASSED != 'true' || env.ANDROID_KEYSTORE_BASE64 == ''
         run: |
-          echo "::warning::Stable release APK was not produced. Configure the four SIGNING_* repository secrets first. Debug APK is test-only and may not update an existing installation."
+          echo "::notice::No release APK is produced while the physical-device AI and real-render acceptance gate is closed or stable signing is unavailable."
