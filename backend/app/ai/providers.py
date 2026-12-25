@@ -22,7 +22,7 @@ class OpenAICompatibleEngine:
         self.organization_id = None
         self.supported_tasks = {_TASK_MAP[name] for name in config.tasks}
         self._config = config
-        self._api_key = os.getenv(config.api_key_env, "")
+        self._api_key = os.getenv(config.api_key_env, "") if config.api_key_env else ""
         self._client = httpx.AsyncClient(timeout=50.0, follow_redirects=False)
 
     async def close(self) -> None:
@@ -37,7 +37,7 @@ class OpenAICompatibleEngine:
         return math.ceil(estimated / 1000)
 
     async def execute(self, request: EngineRequest) -> EngineResponse:
-        if not self._api_key:
+        if self._config.auth_required and not self._api_key:
             raise ProviderError("Provider credential is unavailable",
                                 retryable=False, code="PROVIDER_NOT_CONFIGURED")
         system = (
@@ -51,8 +51,8 @@ class OpenAICompatibleEngine:
         try:
             response = await self._client.post(
                 f"{self._config.base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {self._api_key}",
-                         "Content-Type": "application/json"},
+                headers=({"Authorization": f"Bearer {self._api_key}"}
+                         if self._api_key else {}) | {"Content-Type": "application/json"},
                 json={"model": self._config.model,
                       "messages": ([{"role": "system", "content": system}]
                                    + (list(request.context_messages)
@@ -87,5 +87,12 @@ class OpenAICompatibleEngine:
         return EngineResponse(self.provider_key, content, actual, input_tokens, output_tokens)
 
 
-def configured_engines(configs):
-    return [OpenAICompatibleEngine(config) for config in configs if config.enabled]
+def configured_engines(configs, *, external_enabled: bool = False, local_enabled: bool = True):
+    return [
+        OpenAICompatibleEngine(config)
+        for config in configs
+        if config.enabled and (
+            (config.provider_type == "external" and external_enabled)
+            or (config.provider_type == "self_hosted" and local_enabled)
+        )
+    ]
