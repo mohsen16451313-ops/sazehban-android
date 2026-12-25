@@ -29,7 +29,7 @@ async def probe_openai_compatible_provider(config: ProviderConfig) -> str:
                 f"{config.base_url.rstrip('/')}/models",
                 headers=headers,
             )
-    except (httpx.TimeoutException, httpx.NetworkError):
+    except httpx.HTTPError:
         return "endpoint_unreachable"
 
     if response.status_code in (401, 403):
@@ -42,4 +42,13 @@ async def probe_openai_compatible_provider(config: ProviderConfig) -> str:
         return "invalid_endpoint_response"
     if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
         return "invalid_endpoint_response"
+    # A healthy gateway is not sufficient: the exact configured model must
+    # appear in its live catalog, otherwise the first user request would fail.
+    model_ids = {
+        item.get("id")
+        for item in payload["data"]
+        if isinstance(item, dict) and isinstance(item.get("id"), str)
+    }
+    if config.model not in model_ids:
+        return "model_unavailable"
     return "ready"
