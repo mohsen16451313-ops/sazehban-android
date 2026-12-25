@@ -81,3 +81,51 @@ def test_local_provider_is_ready_without_external_processing_policy(monkeypatch)
     assert result["router_status"] == "ready"
     assert result["providers"][0]["status"] == "ready"
     assert result["providers"][0]["credential_ready"] is True
+
+
+def test_provider_probe_requires_openai_compatible_models_response(monkeypatch):
+    import asyncio
+    from app.ai.provider_probe import probe_openai_compatible_provider
+
+    monkeypatch.setenv("SAZEHBAN_TEST_PROVIDER_KEY", "probe-secret")
+
+    class Response:
+        status_code = 200
+        def json(self):
+            return {"object": "list", "data": [{"id": "example-model"}]}
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return None
+        async def get(self, url, headers):
+            assert url == "https://api.example.com/v1/models"
+            assert headers["Authorization"] == "Bearer probe-secret"
+            return Response()
+
+    monkeypatch.setattr("app.ai.provider_probe.httpx.AsyncClient", Client)
+    assert asyncio.run(probe_openai_compatible_provider(make_settings(True).providers[0])) == "ready"
+
+
+def test_provider_probe_fails_closed_when_endpoint_is_unreachable(monkeypatch):
+    import asyncio
+    import httpx
+    from app.ai.provider_probe import probe_openai_compatible_provider
+
+    monkeypatch.setenv("SAZEHBAN_TEST_PROVIDER_KEY", "probe-secret")
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return None
+        async def get(self, url, headers):
+            raise httpx.ConnectError("private endpoint unavailable")
+
+    monkeypatch.setattr("app.ai.provider_probe.httpx.AsyncClient", Client)
+    assert asyncio.run(probe_openai_compatible_provider(make_settings(True).providers[0])) == "endpoint_unreachable"
