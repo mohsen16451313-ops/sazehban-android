@@ -34,6 +34,7 @@ class LocalAudioMasteringTaskEngine(context: Context) : CreativeTaskEngine {
         val channels = input.task.parameters["channels"]?.toIntOrNull() ?: 2
         val targetPeak = input.task.parameters["targetPeakDbfs"]?.toFloatOrNull() ?: -1f
         val ducking = input.task.parameters["musicDuckingDb"]?.toFloatOrNull() ?: -12f
+        var totalInputBytes = 0
         val clips = uris.indices.map { index ->
             val kind = runCatching { CreativeTrackKind.valueOf(kinds[index]) }
                 .getOrElse { throw IllegalArgumentException("نوع قطعه صوتی شماره ${index + 1} ناشناخته است.") }
@@ -49,7 +50,10 @@ class LocalAudioMasteringTaskEngine(context: Context) : CreativeTaskEngine {
                     val count = stream.read(buffer)
                     if (count < 0) break
                     total += count
-                    require(total <= MAX_INPUT_BYTES) { "حجم هر فایل WAV از ۸۰ مگابایت بیشتر است." }
+                    totalInputBytes += count
+                    require(total <= MAX_INPUT_BYTES && totalInputBytes <= MAX_TOTAL_INPUT_BYTES) {
+                        "حجم هر فایل یا مجموع ورودی‌های WAV از سقف ایمن ۲۴ مگابایت بیشتر است."
+                    }
                     output.write(buffer, 0, count)
                 }
                 output.toByteArray()
@@ -147,7 +151,8 @@ class LocalAudioMasteringTaskEngine(context: Context) : CreativeTaskEngine {
 
     companion object {
         const val ENGINE_ID = "audio.master.local"
-        private const val MAX_INPUT_BYTES = 80 * 1024 * 1024
+        private const val MAX_INPUT_BYTES = 24 * 1024 * 1024
+        private const val MAX_TOTAL_INPUT_BYTES = 24 * 1024 * 1024
         private const val MAX_OUTPUT_BYTES = 48 * 1024 * 1024
     }
 }
