@@ -53,8 +53,10 @@ class SazehbanLocalDiffusionModelInstaller(context: Context) {
 
         val originalName = metadata.first.orEmpty()
         val extension = originalName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        require(extension in setOf("safetensors", "gguf")) {
-            "فقط فایل‌های مدل با قالب safetensors یا GGUF پذیرفته می‌شوند."
+        // GGUF is a language-model container, not a supported Stable Diffusion
+        // checkpoint for StableDiffusionBridge.initModel.
+        require(extension == "safetensors") {
+            "در مسیر فعلی Stable Diffusion فقط checkpoint با قالب safetensors پشتیبانی می‌شود."
         }
         require(originalName.length in 1..180 && !originalName.contains('/') && !originalName.contains('\\')) {
             "نام فایل مدل معتبر نیست."

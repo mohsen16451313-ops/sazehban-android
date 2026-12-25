@@ -34,10 +34,25 @@ class SazehbanWhisperModelInstaller(context: Context) {
     private val root = File(app.filesDir, "sazehban-asr/whisper-fa")
 
     fun installedModel(): InstalledWhisperModel? {
-        val encoder = root.listFiles()?.firstOrNull { it.isFile && it.name.contains("encoder", true) && it.extension == "onnx" }
-        val decoder = root.listFiles()?.firstOrNull { it.isFile && it.name.contains("decoder", true) && it.extension == "onnx" }
-        val tokens = File(root, "tokens.txt")
-        if (encoder == null || decoder == null || !tokens.isFile || tokens.length() < 100L) return null
+        if (!root.isDirectory) return null
+        fun findUnique(predicate: (File) -> Boolean): File? {
+            val matches = mutableListOf<File>()
+            fun visit(directory: File, depth: Int) {
+                if (depth > 8 || matches.size > 1) return
+                directory.listFiles()?.forEach { child ->
+                    if (child.isDirectory) visit(child, depth + 1)
+                    else if (child.isFile && predicate(child)) matches += child
+                }
+            }
+            visit(root, 0)
+            return matches.singleOrNull()
+        }
+        // Model bundles are often wrapped in one or more release-name directories.
+        // Resolve each required asset recursively, but reject ambiguous duplicate files.
+        val encoder = findUnique { it.name.contains("encoder", true) && it.extension.equals("onnx", true) }
+        val decoder = findUnique { it.name.contains("decoder", true) && it.extension.equals("onnx", true) }
+        val tokens = findUnique { it.name.equals("tokens.txt", true) }
+        if (encoder == null || decoder == null || tokens == null || tokens.length() < 100L) return null
         if (encoder.length() < 1_000_000L || decoder.length() < 1_000_000L) return null
         return InstalledWhisperModel(root, encoder, decoder, tokens, sha256(encoder, decoder, tokens))
     }
