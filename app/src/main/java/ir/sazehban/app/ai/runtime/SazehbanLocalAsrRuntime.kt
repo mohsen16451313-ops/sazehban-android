@@ -140,14 +140,15 @@ class SazehbanWhisperModelInstaller(context: Context) {
             newRootInstalled = true
             val validated = installedModel()
                 ?: error("اعتبارسنجی نهایی مدل Whisper ناموفق بود.")
-            deleteTree(backup)
+            // Commit the validated replacement before best-effort backup cleanup.
             previousMoved = false
+            runCatching { deleteTree(backup) }
             validated
         } catch (e: Exception) {
-            deleteTree(staging)
+            runCatching { deleteTree(staging) }
             // Roll back every failure after the previous model has been moved,
             // including exceptions thrown during post-install validation.
-            if (newRootInstalled && root.exists()) deleteTree(root)
+            if (newRootInstalled && root.exists()) runCatching { deleteTree(root) }
             if (previousMoved && backup.exists() && !backup.renameTo(root)) {
                 e.addSuppressed(IllegalStateException("بازیابی مدل قبلی Whisper ناموفق بود."))
             }
