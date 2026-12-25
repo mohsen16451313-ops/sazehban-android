@@ -788,7 +788,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     onClick = { diffusionModelPicker.launch(arrayOf("*/*")) },
                     enabled = !generatingImage,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("واردکردن مدل safetensors یا GGUF") }
+                ) { Text("واردکردن مدل Stable Diffusion با قالب safetensors") }
                 OutlinedTextField(
                     value = imagePrompt,
                     onValueChange = { imagePrompt = it },
