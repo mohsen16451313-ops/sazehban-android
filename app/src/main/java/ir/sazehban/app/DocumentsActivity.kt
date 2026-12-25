@@ -33,6 +33,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -125,6 +126,64 @@ private suspend fun downloadPersianArabicModels(context: Context) = withContext(
         } finally {
             connection?.disconnect()
         }
+    }
+}
+
+private suspend fun importPersianArabicModels(context: Context, uris: List<Uri>) = withContext(Dispatchers.IO) {
+    require(uris.size == 2) { "دقیقاً دو فایل fas.traineddata و ara.traineddata انتخاب کنید." }
+    val supplied = linkedMapOf<String, Uri>()
+    uris.forEach { uri ->
+        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            .orEmpty()
+        require(name in setOf("fas.traineddata", "ara.traineddata")) { "نام فایل مدل پشتیبانی نمی‌شود: $name" }
+        require(supplied.put(name, uri) == null) { "یک فایل مدل دوبار انتخاب شده است." }
+    }
+    require(supplied.keys == setOf("fas.traineddata", "ara.traineddata")) {
+        "هر دو مدل فارسی و عربی باید انتخاب شوند."
+    }
+    val root = tesseractRoot(context)
+    val staging = File(root, "tessdata.importing")
+    val current = File(root, "tessdata")
+    val backup = File(root, "tessdata.previous")
+    staging.deleteRecursively()
+    require(staging.mkdirs()) { "ساخت پوشه موقت مدل‌های OCR ناموفق بود." }
+    try {
+        persianArabicModels.forEach { model ->
+            val fileName = "${model.code}.traineddata"
+            val uri = requireNotNull(supplied[fileName])
+            val temporary = File(staging, fileName)
+            context.contentResolver.openInputStream(uri).use { input ->
+                requireNotNull(input) { "خواندن فایل $fileName ناموفق بود." }
+                FileOutputStream(temporary).use { output ->
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= model.maxBytes) { "حجم فایل $fileName از حد مجاز بیشتر است." }
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                    val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                    require(total > 0L && actual == model.sha256) { "هش امنیتی $fileName معتبر نیست." }
+                }
+            }
+        }
+        backup.deleteRecursively()
+        if (current.exists()) require(current.renameTo(backup)) { "نگهداری مدل‌های قبلی OCR ناموفق بود." }
+        if (!staging.renameTo(current)) {
+            if (backup.exists()) backup.renameTo(current)
+            error("ثبت اتمی مدل‌های OCR ناموفق بود.")
+        }
+        backup.deleteRecursively()
+        check(tesseractModelsReady(context)) { "اعتبارسنجی نهایی مدل‌های OCR ناموفق بود." }
+    } catch (error: Exception) {
+        staging.deleteRecursively()
+        throw error
     }
 }
 
@@ -466,6 +525,19 @@ private fun ProjectDocumentsScreen(project: String) {
     var ocrBusyId by remember { mutableStateOf<String?>(null) }
     var ocrModelsReady by remember { mutableStateOf(tesseractModelsReady(context)) }
     var ocrModelBusy by remember { mutableStateOf(false) }
+    val ocrModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            ocrModelBusy = true
+            notice = "در حال واردکردن و اعتبارسنجی محلی مدل‌های OCR…"
+            documentScope.launch {
+                val result = runCatching { importPersianArabicModels(context, uris) }
+                ocrModelsReady = result.isSuccess && tesseractModelsReady(context)
+                ocrModelBusy = false
+                notice = if (ocrModelsReady) "مدل‌های فارسی و عربی از فایل‌های انتخابی وارد شدند؛ OCR اکنون آفلاین است."
+                else "ورود مدل‌های OCR ناموفق بود: ${result.exceptionOrNull()?.message ?: "اعتبارسنجی ناموفق"}"
+            }
+        }
+    }
     val documentScope = rememberCoroutineScope()
     val ocrQueueMutex = remember { Mutex() }
     var reviewDocument by remember { mutableStateOf<ProjectDocument?>(null) }
@@ -879,11 +951,16 @@ if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (ocrModelsReady) "موتور آفلاین فارسی و عربی آماده است."
-                        else "برای خواندن فارسی و عربی، مدل‌های زبانی یک‌بار دریافت می‌شوند؛ حجم مجموع حدود ۲ مگابایت است.",
+                        else "برای OCR فارسی و عربی، دو فایل مدل معتبر را وارد کنید یا در صورت دسترسی اینترنتی آن‌ها را دریافت کنید.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     if (!ocrModelsReady) {
+                        OutlinedButton(
+                            enabled = !ocrModelBusy,
+                            onClick = { ocrModelPicker.launch(arrayOf("*/*")) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("واردکردن دو فایل مدل OCR از حافظه دستگاه") }
                         Button(
                             enabled = !ocrModelBusy,
                             onClick = {
