@@ -212,7 +212,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                         installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
                         speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
                         speechModelStatus = speechInstaller.statusText(selectedSpeechVoiceId)
-                        status = "مدل صدای انتخاب‌شده با موفقیت نصب شد؛ اجرای آن کاملاً محلی است."
+                        status = "مدل صدای انتخاب‌شده وارد شد؛ برای تأیید کیفیت و سازگاری، اجرای واقعی آن باید آزمایش شود."
                     }
                     .onFailure {
                         installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
