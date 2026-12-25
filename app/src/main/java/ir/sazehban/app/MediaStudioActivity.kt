@@ -31,8 +31,7 @@ import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
-import ir.sazehban.app.ai.runtime.BackendApiClient
-import ir.sazehban.app.ai.runtime.BackendSecureStore
+import ir.sazehban.app.ai.runtime.SazehbanLocalOnlyPolicy
 import org.json.JSONArray
 import java.util.UUID
 import androidx.media3.common.C
@@ -241,31 +240,14 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
 
     fun generateImageFromPrompt() {
         if (generatingImage) return
-        if (!BackendSecureStore.isRemoteEnabled(context)) {
-            status = "برای تولید تصویر، ابتدا اتصال امن سرور را از بخش اتصال AI فعال کنید."
-            return
-        }
         if (imagePrompt.isBlank()) {
             status = "شرح تصویر را بنویسید."
             return
         }
-        generatingImage = true
-        imageProgress = 0
-        generatedImageUri = null
-        scope.launch {
-            runCatching {
-                BackendApiClient.generateImage(context, imagePrompt.trim()) { value ->
-                    imageProgress = value
-                }
-            }.onSuccess { uri ->
-                generatedImageUri = uri
-                imageProgress = 100
-                status = "تصویر با مدل مولد سرور ساخته و پس از بررسی سلامت فایل در گالری ذخیره شد."
-            }.onFailure { error ->
-                status = error.message ?: "تولید تصویر انجام نشد."
-            }
-            generatingImage = false
-        }
+        // Fail closed: never send prompts or project context to the old hosted SDXL path.
+        // The local diffusion adapter must be implemented and device-verified before
+        // this action can create an image or report success.
+        status = "موتور تولید تصویر مولدِ محلی هنوز یکپارچه و روی دستگاه واقعی تأیید نشده است. هیچ درخواستی به سرور ارسال نشد و تصویری به‌عنوان خروجی ساخته‌شده ثبت نمی‌شود."
     }
 
     fun createNarrationFile() {
@@ -401,7 +383,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("تولید تصویر با هوش مصنوعی", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "شرح تصویر را بنویسید؛ سازه‌بان آن را با مدل SDXL روی سرور متصل تولید می‌کند. این بخش با تدوین عکس‌های موجود متفاوت است.",
+                    "این بخش فقط پس از اتصال مدل مولد تصویر روی خود دستگاه فعال می‌شود. تا زمان تکمیل و آزمون رندر واقعی، هیچ تصویر ساختگی یا پاسخ موفقیت نمایشی ارائه نمی‌شود و متن شما به سرور ارسال نخواهد شد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -416,27 +398,16 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 )
                 Button(
                     onClick = { generateImageFromPrompt() },
-                    enabled = !generatingImage && imagePrompt.isNotBlank(),
+                    enabled = false,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (generatingImage) "در حال تولید تصویر…" else "تولید تصویر")
+                    Text("تا تکمیل موتور تصویر محلی غیرفعال است")
                 }
-                if (generatingImage) {
-                    LinearProgressIndicator(
-                        progress = { imageProgress / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("پیشرفت گزارش‌شده سرور: $imageProgress٪")
-                }
-                generatedImageUri?.let { uri ->
-                    Text("تصویر نهایی در گالری، پوشه Pictures/Sazehban ذخیره شد.")
-                    TextButton(onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/png")
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                        }.onFailure { status = "بازکردن تصویر ناموفق بود: ${it.message}" }
-                    }) { Text("مشاهده تصویر ساخته‌شده") }
-                }
+                Text(
+                    "وضعیت: مدل محلی هنوز آماده نیست؛ دکمه تولید تا دریافت PNG واقعی، نمایش در برنامه و آزمون ذخیره‌سازی فعال نخواهد شد.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
         }
         Card {
