@@ -48,8 +48,7 @@ import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
-import ir.sazehban.app.ai.runtime.BackendApiClient
-import ir.sazehban.app.ai.runtime.BackendSecureStore
+import ir.sazehban.app.ai.runtime.SazehbanLocalOnlyPolicy
 import android.media.MediaPlayer
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -262,10 +261,10 @@ private fun AiAssistantScreen(projectName: String) {
         // the authenticated self-hosted backend is explicitly enabled.
         val asksForVideo = Regex("(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ).{0,80}(بساز|تولید کن|درست کن)|(بساز|تولید کن|درست کن).{0,80}(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ)")
             .containsMatchIn(normalizedText)
-        if (asksForVideo && !BackendSecureStore.isRemoteEnabled(context)) {
+        if (asksForVideo && !SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(false)) {
             busy = true
             prompt = ""
-            val message = "برای تولید واقعی فیلم، اتصال امن به سرور مستقل سازه‌بان باید از بخش اتصال سازمانی فعال باشد. در حالت آفلاین، برنامه وانمود نمی‌کند که ویدئویی ساخته شده است."
+            val message = "موتور تولید ویدئوی مولدِ کاملاً محلی هنوز نصب و آزمون نشده است. در این نسخه هیچ درخواست سروری ارسال نمی‌شود و برنامه وانمود نمی‌کند که فیلم ساخته شده است."
             answer = message
             status = message
             scope.launch {
@@ -279,7 +278,7 @@ private fun AiAssistantScreen(projectName: String) {
             }
             return
         }
-        if (asksForVideo && BackendSecureStore.isRemoteEnabled(context)) {
+        if (asksForVideo && SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(false)) {
             busy = true
             prompt = ""
             answer = ""
@@ -316,7 +315,7 @@ private fun AiAssistantScreen(projectName: String) {
 
         // Remote mode is opt-in. The Android app sends only the current request
         // and optional project context explicitly enabled by the user.
-        if (BackendSecureStore.isRemoteEnabled(context)) {
+        if (SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(false)) {
             busy = true
             prompt = ""
             answer = ""
@@ -384,7 +383,7 @@ private fun AiAssistantScreen(projectName: String) {
         // Handle ordinary conversational turns directly. The installed build has
         // no generative model by default; do not route "سلام" through a project
         // workflow and present a domain-analysis report as a chat reply.
-        if (previousQuestion == null) {
+        if (previousQuestion == null && installedModel == null) {
             val conversationContext = chatMessages.takeLast(12).map { it.role to it.content }
             val conversationalReply = LocalConversationResponder.reply(normalizedText, conversationContext)
             if (conversationalReply != null) {
