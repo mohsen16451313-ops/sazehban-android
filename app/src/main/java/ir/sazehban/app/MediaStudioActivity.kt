@@ -38,13 +38,11 @@ import ir.sazehban.app.data.CreativeMediaExportEntity
 import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
 import ir.sazehban.app.data.SazehbanDatabase
 import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
-import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
 import ir.sazehban.app.ai.runtime.SazehbanWhisperModelInstaller
 import ir.sazehban.app.ai.runtime.LocalWhisperAsrTaskEngine
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
 import ir.sazehban.app.ai.runtime.SazehbanLocalDiffusionModelInstaller
-import ir.sazehban.app.ai.runtime.SazehbanLocalDiffusionRuntime
 import org.json.JSONArray
 import java.util.UUID
 import androidx.media3.common.C
@@ -60,8 +58,6 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -93,7 +89,6 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var imagePrompt by remember { mutableStateOf("") }
     val diffusionInstaller = remember(context) { SazehbanLocalDiffusionModelInstaller(context.applicationContext) }
-    val diffusionRuntime = remember(context) { SazehbanLocalDiffusionRuntime(context.applicationContext) }
     var installedDiffusionModel by remember { mutableStateOf(diffusionInstaller.installedModel()) }
     var diffusionModelStatus by remember { mutableStateOf(diffusionInstaller.statusText()) }
     var generatingImage by remember { mutableStateOf(false) }
@@ -123,13 +118,6 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var gifBusy by remember { mutableStateOf(false) }
     var gifStatus by remember { mutableStateOf("موتور GIF محلی آماده است؛ حداقل دو تصویر لازم است.") }
     var gifFile by remember { mutableStateOf<File?>(null) }
-    DisposableEffect(diffusionRuntime) {
-        onDispose {
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                diffusionRuntime.close()
-            }
-        }
-    }
     DisposableEffect(generatedImageBitmap) {
         onDispose { generatedImageBitmap?.recycle() }
     }
@@ -137,7 +125,6 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         onDispose { geometryBitmap?.recycle() }
     }
     val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
-    val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
     var selectedSpeechVoiceId by remember { mutableStateOf(PersianSpeechVoices.DEFAULT_ID) }
     var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedModels().map { it.voiceId }.toSet()) }
     var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel(selectedSpeechVoiceId) != null) }
@@ -384,7 +371,6 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 runCatching { diffusionInstaller.importModel(uri) }
                     .onSuccess { model ->
                         installedDiffusionModel = model
-                        diffusionRuntime.close()
                         diffusionModelStatus = diffusionInstaller.statusText()
                         status = "فایل مدل وارد شد. برای تأیید سازگاری، یک رندر واقعی اجرا کنید."
                     }
