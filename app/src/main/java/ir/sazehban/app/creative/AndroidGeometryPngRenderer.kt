@@ -65,3 +65,44 @@ class AndroidGeometryPngRenderer(context: Context) {
         return digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
     }
 }
+
+
+/** Registered adapter used by the durable creative DAG orchestrator. */
+class ArchitecturalGeometryTaskEngine(context: Context) : CreativeTaskEngine {
+    private val renderer = AndroidGeometryPngRenderer(context)
+    override val engineId: String = ENGINE_ID
+
+    override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
+        val parameters = input.task.parameters
+        fun requiredDouble(key: String): Double =
+            parameters[key]?.toDoubleOrNull()?.takeIf { it.isFinite() }
+                ?: throw IllegalArgumentException("پارامتر هندسی $key معتبر یا موجود نیست.")
+        fun optionalInt(key: String, default: Int): Int =
+            parameters[key]?.toIntOrNull() ?: default
+
+        val result = renderer.renderRoom(
+            widthM = requiredDouble("widthM"),
+            depthM = requiredDouble("depthM"),
+            heightM = requiredDouble("heightM"),
+            pixelWidth = optionalInt("pixelWidth", 1280),
+            pixelHeight = optionalInt("pixelHeight", 720)
+        )
+        return CreativeTaskOutput(
+            outputReference = result.file.absolutePath,
+            qualityScore = 70,
+            metadata = mapOf(
+                "engine" to engineId,
+                "format" to "image/png",
+                "width" to result.width.toString(),
+                "height" to result.height.toString(),
+                "visibleTriangles" to result.visibleTriangles.toString(),
+                "sha256" to result.sha256,
+                "units" to "metres"
+            )
+        ).also(CreativeTaskOutput::validate)
+    }
+
+    companion object {
+        const val ENGINE_ID = "architecture.geometry.render"
+    }
+}
