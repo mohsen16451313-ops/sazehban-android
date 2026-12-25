@@ -80,7 +80,7 @@ jobs:
           from pathlib import Path
 
           workflow = Path(".github/workflows/android-apk.yml").read_text(encoding="utf-8")
-          lock_marker = "if: " + "${{" + " false }}"
+          lock_marker = "if: " + chr(36) + chr(123) + chr(123) + " false " + chr(125) + chr(125)
           locked_steps = [
               line.strip() for line in workflow.splitlines()
               if line.strip().startswith("if: ") and line.strip() == lock_marker
