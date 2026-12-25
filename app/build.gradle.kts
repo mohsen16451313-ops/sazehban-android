@@ -84,6 +84,8 @@ dependencies {
     implementation("androidx.media3:media3-effect:1.9.0")
     // On-device generative language model runtime; model weights are imported separately, never bundled in the APK.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    // Native on-device Stable Diffusion and optional text-to-video runtime (no inference server).
+    implementation("com.llamatik:core:2.6.0")
     // Fully offline speech recognition/synthesis runtime; voice models execute in-process.
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
     // OkHttp DNS pinning prevents DNS rebinding between address validation and connection.
