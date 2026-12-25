@@ -74,6 +74,31 @@ PostgreSQL data is stored in the named volume. Use an encrypted, tested backup
 procedure. Compose is a single-host MVP deployment, not a high-availability
 or multi-region topology.
 
+## Iran-accessible hosted text provider example (optional)
+
+For a provider that exposes an OpenAI-compatible API, the adapter can use a
+server-side gateway without installing a GPU on the Sazehban API host. One
+candidate to evaluate from Iran is ServerNet AI Gateway:
+
+- Base URL: `https://servernet.cloud/v1`
+- First inspect the live model catalog from the server environment:
+  `curl --fail --silent --show-error -H "Authorization: Bearer $SAZEHBAN_PRIMARY_API_KEY" https://servernet.cloud/v1/models`
+- Copy an exact available `id` from the returned `data` array into the
+  provider's `model` field. Do not guess or hardcode a model name from an
+  advertisement or an old example.
+- Configure `SAZEHBAN_AI_PROVIDERS` with that exact model ID and
+  `api_key_env=SAZEHBAN_PRIMARY_API_KEY`; set the secret only in the server
+  environment. Then explicitly set `SAZEHBAN_EXTERNAL_AI_ENABLED=true`.
+- Call authenticated `GET /api/v1/engines`. The backend performs a bounded
+  live `/models` probe and reports ready only if the exact configured model
+  appears in the live catalog.
+
+This is configuration guidance, not a claim that a ServerNet account, credit,
+API key, model availability, or live inference has been activated or tested.
+Review current pricing, data handling terms and budget limits before enabling
+billable requests. Do not put an API key in Git, an Android build, or client
+logs.
+
 ## Run locally
 1. Create PostgreSQL 16 database and apply SQL files in lexical order:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0001_platform_ai.sql`
