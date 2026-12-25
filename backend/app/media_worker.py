@@ -62,8 +62,12 @@ async def run_media_worker():
         raise RuntimeError("DATABASE_URL is required for the media worker")
     database = Database(settings.database_url, min_size=1, max_size=3)
     await database.open()
+    remote_image_enabled = os.getenv("SAZEHBAN_IMAGE_EXTERNAL_ENABLED", "false").lower() == "true"
+    image_providers = configured_image_providers()
+    image_ready = (remote_image_enabled and image_provider_ready(image_providers)) or local_image_models_ready()
+    video_ready = local_video_models_ready()
     worker_id = f"{socket.gethostname()}-media-{uuid4().hex[:8]}"
-    logger.info("Local GPU media worker started: %s", worker_id)
+    logger.info("Media worker started: %s (image=%s, video=%s)", worker_id, image_ready, video_ready)
     heartbeat_task = asyncio.create_task(_heartbeat_loop(database, worker_id))
     try:
         while True:
