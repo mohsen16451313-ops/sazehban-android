@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from psycopg.types.json import Jsonb
 
 from app.api.dependencies import get_database, require_permissions
@@ -149,6 +149,14 @@ class ImageRenderRequest(BaseModel):
     negative_prompt: str | None = Field(default=None, max_length=1000)
     seed: int | None = Field(default=None, ge=0, le=4294967295)
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=100)
+
+    @field_validator("prompt")
+    @classmethod
+    def normalize_prompt(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("شرح تصویر خالی است.")
+        return value
 
 
 @router.post("/image/jobs", status_code=202)
