@@ -114,7 +114,7 @@ jobs:
           echo "Debug build is validation-only; no APK artifact is uploaded."
           echo "Release gate is intentionally closed until on-device LLM and diffusion render are verified."
       - name: Prepare and validate stable release signing key
-        if: env.SAZEHBAN_RELEASE_GATE_PASSED == 'true' && env.ANDROID_KEYSTORE_BASE64 != ''
+        if: ${{ false }} # Hard lock: re-enable only after signed physical-device acceptance.
         shell: bash
         run: |
           set -euo pipefail
@@ -174,10 +174,10 @@ jobs:
           echo "Signing certificate fingerprint matches the previously verified certificate."
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_OUTPUT" >> "$GITHUB_ENV"
       - name: Build update-compatible release APK
-        if: env.SAZEHBAN_RELEASE_GATE_PASSED == 'true' && env.ANDROID_KEYSTORE_BASE64 != ''
+        if: ${{ false }} # Hard lock: re-enable only after signed physical-device acceptance.
         run: gradle assembleRelease --stacktrace
       - name: Verify installable APK identity, version and signature
-        if: env.SAZEHBAN_RELEASE_GATE_PASSED == 'true' && env.ANDROID_KEYSTORE_BASE64 != ''
+        if: ${{ false }} # Hard lock: re-enable only after signed physical-device acceptance.
         shell: bash
         run: |
           set -euo pipefail
@@ -204,13 +204,13 @@ jobs:
           test "$ACTUAL_APK_FINGERPRINT" = "$EXPECTED_APK_FINGERPRINT"
           echo "APK signature matches the stable update certificate."
       - name: Upload signed release APK
-        if: env.SAZEHBAN_RELEASE_GATE_PASSED == 'true' && env.ANDROID_KEYSTORE_BASE64 != ''
+        if: ${{ false }} # Hard lock: re-enable only after signed physical-device acceptance.
         uses: actions/upload-artifact@v4
         with:
           name: sazehban-release-signed-v1.34.0-build-${{ github.run_number }}
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - name: Explain missing signing setup
-        if: env.SAZEHBAN_RELEASE_GATE_PASSED != 'true' || env.ANDROID_KEYSTORE_BASE64 == ''
+        if: ${{ always() }}
         run: |
           echo "::notice::No release APK is produced while the physical-device AI and real-render acceptance gate is closed or stable signing is unavailable."
