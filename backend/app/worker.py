@@ -390,7 +390,7 @@ async def process_media_image(database: Database, job: dict, settings):
     try:
         await _update_media_progress(database, job, 10)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(generate_image, configured_image_providers(), os.getenv("SAZEHBAN_IMAGE_EXTERNAL_ENABLED", "false").lower() == "true", payload["prompt"], staging,
+        await asyncio.to_thread(generate_image, configured_image_providers(), os.getenv("SAZEHBAN_IMAGE_EXTERNAL_ENABLED", "false").lower() == "true" and __import__("app.media.image_providers", fromlist=["image_provider_ready"]).image_provider_ready(configured_image_providers()), payload["prompt"],
             int(payload.get("width", 1024)), int(payload.get("height", 1024)),
             payload.get("negative_prompt"), payload.get("seed"))
         if not staging.is_file() or staging.stat().st_size < 1024:
