@@ -149,12 +149,8 @@ object IfcStepMetadataParser {
 
     private fun scanEntities(source: String): List<IfcStepEntity> {
         val result = ArrayList<IfcStepEntity>()
-        var cursor = source.indexOf("DATA", ignoreCase = true)
-        require(cursor >= 0) { "بخش DATA در فایل IFC پیدا نشد." }
-        cursor = source.indexOf(';', cursor).let {
-            require(it >= 0) { "سرآیند IFC ناقص است." }
-            it + 1
-        }
+        var cursor = Regex("\\bDATA\\s*;", RegexOption.IGNORE_CASE).find(source)?.range?.last?.plus(1)
+            ?: throw IllegalArgumentException("بخش DATA در فایل IFC پیدا نشد.")
         while (cursor < source.length) {
             while (cursor < source.length && (source[cursor].isWhitespace() || source[cursor] == ',')) cursor++
             if (cursor >= source.length || source.regionMatches(cursor, "ENDSEC", 0, 6, true)) break
