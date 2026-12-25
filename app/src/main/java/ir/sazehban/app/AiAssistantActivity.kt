@@ -49,6 +49,8 @@ import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
 import ir.sazehban.app.ai.runtime.SazehbanLocalOnlyPolicy
+import ir.sazehban.app.ai.runtime.BackendApiClient
+import ir.sazehban.app.ai.runtime.BackendSecureStore
 import android.media.MediaPlayer
 import java.io.File
 import kotlinx.coroutines.Dispatchers
