@@ -89,6 +89,18 @@ object CreativeOrchestratorFactory {
                 )
             )
         }
+        if (engineRegistry.snapshot().none { it.engineId == LocalAudioMasteringTaskEngine.ENGINE_ID }) {
+            engineRegistry.register(
+                LocalAudioMasteringTaskEngine(context.applicationContext),
+                CreativeEngineDescriptor(
+                    engineId = LocalAudioMasteringTaskEngine.ENGINE_ID,
+                    engineVersion = "1.0.0",
+                    capabilities = setOf("audio.mix.local", "audio.master.local", "audio.wav.export"),
+                    priority = 10,
+                    executionMode = CreativeEngineExecutionMode.LOCAL
+                )
+            )
+        }
         val database = SazehbanDatabase.get(context.applicationContext)
         val healthMonitor = CreativeEngineHealthMonitor(RoomCreativeEngineHealthStore(database))
         val checkpoint = RoomCreativeOrchestrationCheckpoint(database, organizationId)
