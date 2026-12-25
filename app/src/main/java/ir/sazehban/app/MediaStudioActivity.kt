@@ -8,6 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -31,6 +34,8 @@ import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
+import ir.sazehban.app.ai.runtime.SazehbanLocalDiffusionModelInstaller
+import ir.sazehban.app.ai.runtime.SazehbanLocalDiffusionRuntime
 import org.json.JSONArray
 import java.util.UUID
 import androidx.media3.common.C
@@ -49,6 +54,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import java.security.MessageDigest
 
 class MediaStudioActivity : ComponentActivity() {
@@ -74,6 +81,13 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     val exportHistory by historyFlow.collectAsState(initial = emptyList())
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var imagePrompt by remember { mutableStateOf("") }
+    val diffusionInstaller = remember(context) { SazehbanLocalDiffusionModelInstaller(context.applicationContext) }
+    val diffusionRuntime = remember(context) { SazehbanLocalDiffusionRuntime(context.applicationContext) }
+    var installedDiffusionModel by remember { mutableStateOf(diffusionInstaller.installedModel()) }
+    var diffusionModelStatus by remember { mutableStateOf(diffusionInstaller.statusText()) }
+    var generatingImage by remember { mutableStateOf(false) }
+    var generatedImageFile by remember { mutableStateOf<File?>(null) }
+    var generatedImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var narration by remember { mutableStateOf("") }
     var secondsPerImage by remember { mutableIntStateOf(5) }
@@ -84,6 +98,9 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var exporting by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var outputFile by remember { mutableStateOf<File?>(null) }
+    DisposableEffect(diffusionRuntime) {
+        onDispose { diffusionRuntime.close() }
+    }
     val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
     val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
     var selectedSpeechVoiceId by remember { mutableStateOf(PersianSpeechVoices.DEFAULT_ID) }
@@ -212,6 +229,44 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         status = if (selected == null) "انتخاب فایل صوتی لغو شد." else "فایل صوتی انتخاب شد."
     }
 
+    val diffusionModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                diffusionModelStatus = "در حال واردکردن فایل وزن‌های مدل به حافظه خصوصی دستگاه…"
+                runCatching { diffusionInstaller.importModel(uri) }
+                    .onSuccess { model ->
+                        installedDiffusionModel = model
+                        diffusionRuntime.close()
+                        diffusionModelStatus = diffusionInstaller.statusText()
+                        status = "فایل مدل وارد شد. برای تأیید سازگاری، یک رندر واقعی اجرا کنید."
+                    }
+                    .onFailure {
+                        installedDiffusionModel = diffusionInstaller.installedModel()
+                        diffusionModelStatus = it.message ?: "ورود مدل ناموفق بود."
+                    }
+            }
+        }
+    }
+
+    val saveImageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { destination ->
+        val source = generatedImageFile
+        if (destination == null) {
+            status = "ذخیره تصویر لغو شد."
+        } else if (source == null || !source.isFile || source.length() <= 4_096L) {
+            status = "فایل PNG واقعی و معتبر برای ذخیره پیدا نشد."
+        } else {
+            val result = runCatching {
+                context.contentResolver.openOutputStream(destination, "w")?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("فضای ذخیره‌سازی در دسترس نیست.")
+            }
+            status = if (result.isSuccess) "تصویر PNG در محل انتخابی ذخیره شد."
+            else "ذخیره تصویر ناموفق بود: ${result.exceptionOrNull()?.message ?: "خطای نوشتن"}"
+        }
+    }
+
     val saveVideoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("video/mp4")
     ) { destination ->
@@ -230,6 +285,52 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 "ویدئو در محل انتخابی شما ذخیره شد."
             } else {
                 "ذخیره فایل ناموفق بود: ${copied.exceptionOrNull()?.message ?: "خطای نوشتن"}"
+            }
+        }
+    }
+
+    fun generateImageFromPrompt() {
+        if (generatingImage) return
+        val prompt = imagePrompt.trim()
+        if (prompt.isBlank()) {
+            status = "شرح تصویر را بنویسید."
+            return
+        }
+        val model = installedDiffusionModel
+        if (model == null) {
+            diffusionModelStatus = diffusionInstaller.statusText()
+            status = "ابتدا فایل مدل مولد محلی را وارد کنید؛ هیچ سروری استفاده نمی‌شود."
+            return
+        }
+        generatingImage = true
+        generatedImageFile = null
+        generatedImageBitmap = null
+        status = "در حال بارگذاری مدل بومی و تولید تصویر روی همین دستگاه…"
+        scope.launch {
+            try {
+                val result = diffusionRuntime.generate(
+                    model = model,
+                    prompt = prompt,
+                    width = 512,
+                    height = 512,
+                    steps = 8,
+                    cfgScale = 1.0f,
+                    seed = -1L
+                )
+                val bitmap = withContext(Dispatchers.IO) {
+                    BitmapFactory.decodeFile(result.file.absolutePath)
+                        ?: throw IllegalStateException("PNG تولیدشده قابل بازخوانی نیست.")
+                }
+                require(bitmap.width == result.width && bitmap.height == result.height) {
+                    "ابعاد تصویر بازخوانی‌شده با خروجی موتور یکسان نیست."
+                }
+                generatedImageFile = result.file
+                generatedImageBitmap = bitmap
+                status = "رندر واقعی محلی موفق شد: ${result.width}×${result.height}، زمان ${result.elapsedMs}ms، SHA-256: ${result.sha256.take(16)}…"
+            } catch (error: Exception) {
+                status = "رندر محلی انجام نشد و هیچ خروجی موفقی ثبت نشد: ${error.message ?: "خطای موتور"}"
+            } finally {
+                generatingImage = false
             }
         }
     }
@@ -365,33 +466,51 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         }
         Card {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("تولید تصویر با هوش مصنوعی", style = MaterialTheme.typography.titleMedium)
+                Text("تولید تصویر مولد روی دستگاه", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "این بخش فقط پس از اتصال مدل مولد تصویر روی خود دستگاه فعال می‌شود. تا زمان تکمیل و آزمون رندر واقعی، هیچ تصویر ساختگی یا پاسخ موفقیت نمایشی ارائه نمی‌شود و متن شما به سرور ارسال نخواهد شد.",
+                    "مدل تصویر را یک‌بار وارد کنید؛ وزن‌ها در حافظه خصوصی برنامه می‌مانند و تولید تصویر بدون سرور انجام می‌شود. فایل واردشده تا بارگذاری موفق موتور، مدل تأییدشده محسوب نمی‌شود.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(diffusionModelStatus, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    onClick = { diffusionModelPicker.launch(arrayOf("*/*")) },
+                    enabled = !generatingImage,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("واردکردن مدل safetensors یا GGUF") }
                 OutlinedTextField(
                     value = imagePrompt,
                     onValueChange = { imagePrompt = it },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
-                    enabled = false,
-                    label = { Text("چه تصویری ساخته شود؟") },
-                    placeholder = { Text("برای نمونه: نمای سینمایی یک شهر تاریخی در نور طلوع…") }
+                    enabled = !generatingImage,
+                    label = { Text("شرح تصویر") },
+                    placeholder = { Text("برای نمونه: نمای معماری ایرانی، حیاط مرکزی، نور طلوع…") }
                 )
                 Button(
-                    onClick = {},
-                    enabled = false,
+                    onClick = { generateImageFromPrompt() },
+                    enabled = installedDiffusionModel != null && !generatingImage && imagePrompt.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("تا تکمیل موتور تصویر محلی غیرفعال است")
+                    Text(if (generatingImage) "در حال رندر محلی…" else "رندر واقعی تصویر")
                 }
-                Text(
-                    "وضعیت: مدل محلی هنوز آماده نیست؛ دکمه تولید تا دریافت PNG واقعی، نمایش در برنامه و آزمون ذخیره‌سازی فعال نخواهد شد.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
+                if (generatingImage) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text("مدل روی دستگاه در حال اجراست؛ تا پایان، برنامه را نبندید.", style = MaterialTheme.typography.bodySmall)
+                }
+                generatedImageBitmap?.let { bitmap ->
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "خروجی واقعی مدل تصویر محلی",
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Text("PNG واقعی تولیدشده در حافظه خصوصی سازه‌بان ذخیره شد.")
+                    OutlinedButton(
+                        onClick = { saveImageLauncher.launch("sazehban-local-render.png") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("ذخیره تصویر PNG") }
+                }
             }
         }
         Card {
