@@ -178,7 +178,7 @@ class SazehbanLocalModelInstaller(context: Context) {
     fun statusText(): String {
         val model = installedModel()
         return if (model != null) {
-            "${model.descriptor.displayName} نصب است؛ پردازش مولد روی همین دستگاه انجام می‌شود."
+            "${model.descriptor.displayName} وارد شده است؛ سازگاری و پاسخ‌دهی واقعی باید با آزمون زنده تأیید شود."
         } else {
             "مدل زبانی مولد نصب نشده است؛ موتور قواعدی و تحلیل محلی همچنان فعال است."
         }
