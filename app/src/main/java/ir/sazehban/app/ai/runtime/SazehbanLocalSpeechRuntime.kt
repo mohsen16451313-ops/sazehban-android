@@ -76,6 +76,16 @@ class SazehbanSpeechModelInstaller(context: Context) {
         val target = directoryFor(voice)
         require(root.mkdirs() || root.isDirectory) { "ساخت پوشه مدل‌های گفتار ناموفق بود." }
         val staging = File(root, target.name + ".importing")
+        val old = File(root, target.name + ".previous")
+        // Recover an interrupted prior import before starting another transaction.
+        if (old.exists()) {
+            if (!target.exists() || installedModel(voice.id) == null) {
+                if (target.exists()) deleteRecursively(target)
+                require(old.renameTo(target)) { "بازیابی نسخه قبلی صدای فارسی ناموفق بود." }
+            } else {
+                deleteRecursively(old)
+            }
+        }
         deleteRecursively(staging)
         require(staging.mkdirs()) { "ساخت پوشه موقت مدل گفتار ناموفق بود." }
         var totalBytes = 0L
@@ -141,17 +151,41 @@ class SazehbanSpeechModelInstaller(context: Context) {
             require(tokens.isFile && tokens.length() >= 100L && phonemeData.isDirectory) {
                 "فایل tokens.txt یا پوشه espeak-ng-data پیدا نشد؛ پوشه کامل مدل را انتخاب کنید."
             }
-            val old = File(root, target.name + ".previous")
-            deleteRecursively(old)
-            if (target.exists()) require(target.renameTo(old)) { "نگهداری نسخه قبلی صدا ناموفق بود." }
-            if (!staging.renameTo(target)) {
-                if (old.exists()) old.renameTo(target)
-                error("انتقال مدل صدا به حافظه خصوصی سازه‌بان ناموفق بود.")
+            var previousMoved = false
+            var newTargetInstalled = false
+            var committed = false
+            try {
+                if (target.exists()) {
+                    require(target.renameTo(old)) { "نگهداری نسخه قبلی صدا ناموفق بود." }
+                    previousMoved = true
+                }
+                require(staging.renameTo(target)) {
+                    "انتقال مدل صدا به حافظه خصوصی سازه‌بان ناموفق بود."
+                }
+                newTargetInstalled = true
+                val installed = requireNotNull(installedModel(voice.id)) {
+                    "اعتبارسنجی نهایی صدای انتخاب‌شده ناموفق بود."
+                }
+                committed = true
+                // Cleanup is post-commit and must never invalidate a verified new model.
+                runCatching { deleteRecursively(old) }
+                installed
+            } catch (error: Exception) {
+                runCatching { deleteRecursively(staging) }
+                if (!committed) {
+                    if (newTargetInstalled && target.exists()) {
+                        runCatching { deleteRecursively(target) }
+                    }
+                    if (previousMoved && old.exists() && !old.renameTo(target)) {
+                        error.addSuppressed(
+                            IllegalStateException("بازیابی نسخه قبلی صدای فارسی ناموفق بود.")
+                        )
+                    }
+                }
+                throw error
             }
-            deleteRecursively(old)
-            requireNotNull(installedModel(voice.id)) { "اعتبارسنجی نهایی صدای انتخاب‌شده ناموفق بود." }
         } catch (error: Exception) {
-            deleteRecursively(staging)
+            runCatching { deleteRecursively(staging) }
             throw error
         }
     }
