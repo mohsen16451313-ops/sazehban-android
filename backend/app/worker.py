@@ -235,9 +235,13 @@ async def process_media_video(database: Database, job: dict, settings):
 async def process_chat_job(database: Database, job: dict, settings):
     org_id, job_id, payload = job["organization_id"], job["id"], job["payload"]
     audit = MemoryAudit()
-    engines = configured_engines(settings.providers) if settings.external_ai_enabled else []
+    engines = configured_engines(
+        settings.providers,
+        external_enabled=settings.external_ai_enabled,
+        local_enabled=settings.local_ai_enabled,
+    )
     result = None
-    error_code = "NO_PROVIDER_CONFIGURED" if settings.external_ai_enabled else "EXTERNAL_AI_DISABLED"
+    error_code = "NO_PROVIDER_CONFIGURED" if engines or settings.local_ai_enabled or settings.external_ai_enabled else "AI_ROUTER_DISABLED"
     if engines:
         router = EngineRouter(engines, audit, max_concurrency=2)
         try:
@@ -300,7 +304,7 @@ async def process_chat_job(database: Database, job: dict, settings):
             )
         else:
             retry = (job["attempts"] < settings.worker_max_attempts
-                     and error_code not in {"NO_PROVIDER_CONFIGURED", "EXTERNAL_AI_DISABLED"})
+                     and error_code not in {"NO_PROVIDER_CONFIGURED", "AI_ROUTER_DISABLED"})
             await connection.execute(
                 """
                 UPDATE background_jobs
