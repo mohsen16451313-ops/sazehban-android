@@ -145,4 +145,111 @@ ENDSEC
         catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("واحد")) }
     }
 
+    @Test fun parsesLegacyTwoDimensionalPolylineVertices() {
+        val dxf = """0
+SECTION
+2
+HEADER
+9
+${'$'}INSUNITS
+70
+6
+0
+ENDSEC
+0
+SECTION
+2
+ENTITIES
+0
+POLYLINE
+8
+ROOM
+70
+1
+0
+VERTEX
+10
+0
+20
+0
+0
+VERTEX
+10
+4
+20
+0
+0
+VERTEX
+10
+4
+20
+3
+0
+VERTEX
+10
+0
+20
+3
+0
+SEQEND
+0
+ENDSEC
+0
+EOF
+"""
+        val result = DxfDrawingParser.parse(dxf)
+        assertEquals(1, result.measurement.entityCount)
+        assertEquals(14.0, result.measurement.polylineLengthM, 1e-6)
+        assertEquals(12.0, result.measurement.closedPolylineAreaM2, 1e-6)
+        assertEquals("ROOM", result.entities.single().layer)
+    }
+
+    @Test fun rejectsLegacyPolylineWithoutSequenceEnd() {
+        val dxf = """0
+SECTION
+2
+HEADER
+9
+${'$'}INSUNITS
+70
+6
+0
+ENDSEC
+0
+SECTION
+2
+ENTITIES
+0
+POLYLINE
+70
+0
+0
+VERTEX
+10
+0
+20
+0
+0
+VERTEX
+10
+1
+20
+0
+0
+LINE
+10
+0
+20
+0
+11
+1
+21
+1
+0
+ENDSEC
+"""
+        try { DxfDrawingParser.parse(dxf); fail("missing SEQEND must fail") }
+        catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("SEQEND")) }
+    }
+
 }
