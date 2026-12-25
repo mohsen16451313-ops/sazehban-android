@@ -574,25 +574,51 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         status = "در حال بارگذاری مدل بومی و تولید تصویر روی همین دستگاه…"
         scope.launch {
             try {
-                val result = diffusionRuntime.generate(
-                    model = model,
-                    prompt = prompt,
-                    width = 512,
-                    height = 512,
-                    steps = 20,
-                    cfgScale = 7.0f,
-                    seed = -1L
-                )
+                val result = withContext(Dispatchers.IO) {
+                    val orchestrator = CreativeOrchestratorFactory.create(
+                        context = context.applicationContext,
+                        organizationId = projectIdentity.organizationId,
+                        budget = CreativeResourceBudget(1, 4, 4096, 0, 0),
+                        engineRegistry = CreativeEngineRegistry()
+                    )
+                    try {
+                        val task = CreativeTaskSpec(
+                            taskId = "image-generate",
+                            engineId = "image.diffusion.local",
+                            maxAttempts = 1,
+                            idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
+                            parameters = mapOf(
+                                "prompt" to prompt,
+                                "width" to "512",
+                                "height" to "512",
+                                "steps" to "20",
+                                "cfgScale" to "7.0",
+                                "seed" to "-1"
+                            )
+                        )
+                        val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
+                        check(execution.successful) {
+                            execution.failures.joinToString("; ") { it.reason }.ifBlank { "تولید تصویر ناموفق بود." }
+                        }
+                        val reference = execution.outputs[task.taskId]?.outputReference
+                            ?: error("موتور تصویر مرجع خروجی برنگرداند.")
+                        val file = File(Uri.parse(reference).path ?: error("نشانی خروجی تصویر معتبر نیست."))
+                        require(file.isFile && file.length() > 4096L) { "فایل PNG خروجی معتبر نیست." }
+                        file
+                    } finally {
+                        orchestrator.close()
+                    }
+                }
                 val bitmap = withContext(Dispatchers.IO) {
-                    BitmapFactory.decodeFile(result.file.absolutePath)
+                    BitmapFactory.decodeFile(result.absolutePath)
                         ?: throw IllegalStateException("PNG تولیدشده قابل بازخوانی نیست.")
                 }
-                require(bitmap.width == result.width && bitmap.height == result.height) {
-                    "ابعاد تصویر بازخوانی‌شده با خروجی موتور یکسان نیست."
+                require(bitmap.width in 256..768 && bitmap.height in 256..768) {
+                    "ابعاد تصویر بازخوانی‌شده خارج از محدوده معتبر است."
                 }
-                generatedImageFile = result.file
+                generatedImageFile = result
                 generatedImageBitmap = bitmap
-                status = "تولید تصویر مولد محلی موفق شد (تصویر مفهومی، نه نقشه مهندسی): ${result.width}×${result.height}، زمان ${result.elapsedMs}ms، SHA-256: ${result.sha256.take(16)}…"
+                status = "تولید تصویر مولد محلی از مسیر هماهنگ‌کننده موفق شد: ${bitmap.width}×${bitmap.height}؛ فایل در حافظه خصوصی ذخیره شد."
             } catch (error: Exception) {
                 status = "رندر محلی انجام نشد و هیچ خروجی موفقی ثبت نشد: ${error.message ?: "خطای موتور"}"
             } finally {
@@ -614,15 +640,45 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             status = "برای گویندگی آفلاین، ابتدا پوشه مدل فارسی را وارد کنید."
             return
         }
-        val directory = File(context.filesDir, "media_exports").apply { mkdirs() }
-        val target = File(directory, "narration_${System.currentTimeMillis()}.wav")
         scope.launch {
-            status = "در حال تولید گفتار فارسی با مدل عصبی داخلی سازه‌بان…"
-            runCatching {
-                speechRuntime.synthesizeToWav(installed, text, target)
-            }.onSuccess {
+            status = "در حال تولید گفتار فارسی از مسیر هماهنگ‌کننده مرکزی…"
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val orchestrator = CreativeOrchestratorFactory.create(
+                        context = context.applicationContext,
+                        organizationId = projectIdentity.organizationId,
+                        budget = CreativeResourceBudget(1, 2, 1024, 0, 0),
+                        engineRegistry = CreativeEngineRegistry()
+                    )
+                    try {
+                        val task = CreativeTaskSpec(
+                            taskId = "speech-synthesize",
+                            engineId = "speech.tts.persian.local",
+                            maxAttempts = 1,
+                            idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
+                            parameters = mapOf(
+                                "text" to text,
+                                "voiceId" to selectedSpeechVoiceId,
+                                "speed" to "1.0"
+                            )
+                        )
+                        val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
+                        check(execution.successful) {
+                            execution.failures.joinToString("; ") { it.reason }.ifBlank { "تولید گفتار ناموفق بود." }
+                        }
+                        val reference = execution.outputs[task.taskId]?.outputReference
+                            ?: error("موتور گفتار مرجع فایل WAV برنگرداند.")
+                        val file = File(Uri.parse(reference).path ?: error("نشانی فایل WAV معتبر نیست."))
+                        require(file.isFile && file.length() > 1024L) { "فایل WAV خروجی معتبر نیست." }
+                        file
+                    } finally {
+                        orchestrator.close()
+                    }
+                }
+            }
+            result.onSuccess {
                 audioUri = Uri.fromFile(it)
-                status = "گویندگی فارسی با مدل محلی تولید و به پروژه اضافه شد."
+                status = "گویندگی فارسی آفلاین از مسیر هماهنگ‌کننده مرکزی تولید و به پروژه اضافه شد."
             }.onFailure {
                 status = "تولید گویندگی ناموفق بود: ${it.message ?: "خطای موتور صوتی"}"
             }
