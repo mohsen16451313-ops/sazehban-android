@@ -65,6 +65,18 @@ object CreativeOrchestratorFactory {
                 )
             )
         }
+        if (engineRegistry.snapshot().none { it.engineId == LocalDxfTaskEngine.ENGINE_ID }) {
+            engineRegistry.register(
+                LocalDxfTaskEngine(context.applicationContext),
+                CreativeEngineDescriptor(
+                    engineId = LocalDxfTaskEngine.ENGINE_ID,
+                    engineVersion = "1.0.0",
+                    capabilities = setOf("cad.dxf.parse", "cad.takeoff.basic"),
+                    priority = 10,
+                    executionMode = CreativeEngineExecutionMode.LOCAL
+                )
+            )
+        }
         val database = SazehbanDatabase.get(context.applicationContext)
         val healthMonitor = CreativeEngineHealthMonitor(RoomCreativeEngineHealthStore(database))
         val checkpoint = RoomCreativeOrchestrationCheckpoint(database, organizationId)
