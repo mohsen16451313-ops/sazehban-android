@@ -43,7 +43,7 @@ def test_image_provider_requires_server_secret_when_auth_is_enabled(monkeypatch)
 
 
 def test_provider_response_requires_valid_png_base64():
-    image = b"\\x89PNG\\r\\n\\x1a\\n" + (b"x" * 1024)
+    image = b"\x89PNG\r\n\x1a\n" + (b"x" * 1024)
     result = _decode_png({"data": [{"b64_json": base64.b64encode(image).decode("ascii")}]})
     assert result == image
     with pytest.raises(ImageProviderUnavailable):
