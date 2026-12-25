@@ -313,8 +313,8 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     prompt = prompt,
                     width = 512,
                     height = 512,
-                    steps = 8,
-                    cfgScale = 1.0f,
+                    steps = 20,
+                    cfgScale = 7.0f,
                     seed = -1L
                 )
                 val bitmap = withContext(Dispatchers.IO) {
