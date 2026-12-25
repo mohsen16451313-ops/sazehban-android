@@ -5,6 +5,7 @@ import android.os.Looper
 import ir.sazehban.app.data.RoomCreativeEngineHealthStore
 import ir.sazehban.app.data.RoomCreativeOrchestrationCheckpoint
 import ir.sazehban.app.data.SazehbanDatabase
+import ir.sazehban.app.ai.runtime.LocalWhisperAsrTaskEngine
 
 /**
  * Production composition root for creative workflows.
@@ -47,6 +48,18 @@ object CreativeOrchestratorFactory {
                     engineId = LocalGifTaskEngine.ENGINE_ID,
                     engineVersion = "1.0.0",
                     capabilities = setOf("media.gif.encode", "media.animation.local"),
+                    priority = 10,
+                    executionMode = CreativeEngineExecutionMode.LOCAL
+                )
+            )
+        }
+        if (engineRegistry.snapshot().none { it.engineId == LocalWhisperAsrTaskEngine.ENGINE_ID }) {
+            engineRegistry.register(
+                LocalWhisperAsrTaskEngine(context.applicationContext),
+                CreativeEngineDescriptor(
+                    engineId = LocalWhisperAsrTaskEngine.ENGINE_ID,
+                    engineVersion = "1.0.0",
+                    capabilities = setOf("speech.asr.transcribe", "speech.asr.offline"),
                     priority = 10,
                     executionMode = CreativeEngineExecutionMode.LOCAL
                 )
