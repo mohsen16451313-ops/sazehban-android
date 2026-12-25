@@ -7,8 +7,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import com.llamatik.core.platform.StableDiffusionBridge
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.withLock
+import java.security.SecureRandom
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -31,7 +31,7 @@ data class LocalImageGenerationResult(
  */
 class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
     private val appContext = context.applicationContext
-    private val mutex = Mutex()
+    private val nativeLock = java.util.concurrent.locks.ReentrantLock()
     private var loadedPath: String? = null
 
     suspend fun generate(
@@ -58,7 +58,7 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
             "صحت فایل مدل پس از ورود تأیید نشد؛ آن را دوباره وارد کنید."
         }
 
-        mutex.withLock {
+        nativeLock.withLock {
             checkDeviceMemory()
             if (loadedPath != model.file.absolutePath) {
                 if (loadedPath != null) runCatching { StableDiffusionBridge.release() }
@@ -78,6 +78,7 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
                 loadedPath = model.file.absolutePath
             }
 
+            val effectiveSeed = if (seed < 0L) SecureRandom().nextLong().ushr(1) else seed
             val started = android.os.SystemClock.elapsedRealtime()
             val rgba = try {
                 StableDiffusionBridge.txt2img(
@@ -87,7 +88,7 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
                     height = height,
                     steps = steps,
                     cfgScale = cfgScale,
-                    seed = seed
+                    seed = effectiveSeed
                 )
             } catch (error: Throwable) {
                 throw IllegalStateException("تولید تصویر با موتور محلی ناموفق بود.", error)
@@ -128,7 +129,7 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
                     file = output,
                     width = width,
                     height = height,
-                    seed = seed,
+                    seed = effectiveSeed,
                     elapsedMs = android.os.SystemClock.elapsedRealtime() - started,
                     sha256 = sha256(output)
                 )
@@ -169,8 +170,8 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
     }
 
     override fun close() {
-        synchronized(this) {
-            runCatching { StableDiffusionBridge.release() }
+        nativeLock.withLock {
+            if (loadedPath != null) runCatching { StableDiffusionBridge.release() }
             loadedPath = null
         }
     }
