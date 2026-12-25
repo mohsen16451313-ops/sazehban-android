@@ -49,3 +49,53 @@ def test_media_asset_path_accepts_confined_png(monkeypatch, tmp_path):
     monkeypatch.setenv("SAZEHBAN_MEDIA_ROOT", str(tmp_path / "media"))
     result = _asset_path("org-id/job-id.png")
     assert result == (tmp_path / "media" / "org-id" / "job-id.png").resolve()
+
+
+
+@pytest.mark.asyncio
+async def test_media_job_failure_is_ignored_after_worker_loses_lease():
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from app.worker import _fail_job
+
+    class Cursor:
+        rowcount = 0
+
+    class Connection:
+        def __init__(self):
+            self.calls = 0
+
+        async def execute(self, query, params=None):
+            self.calls += 1
+            return Cursor()
+
+    class ConnectionContext:
+        def __init__(self, connection):
+            self.connection = connection
+
+        async def __aenter__(self):
+            return self.connection
+
+        async def __aexit__(self, *args):
+            return False
+
+    class Database:
+        def __init__(self):
+            self.connection_instance = Connection()
+
+        def connection(self, organization_id):
+            return ConnectionContext(self.connection_instance)
+
+    database = Database()
+    job = {
+        "organization_id": uuid4(),
+        "id": uuid4(),
+        "attempts": 1,
+        "worker_id": "worker-old",
+    }
+    result = await _fail_job(
+        database, job, "TEST_FAILURE",
+        SimpleNamespace(worker_max_attempts=3), "MEDIA_IMAGE_FAILED",
+    )
+    assert result is False
+    assert database.connection_instance.calls == 1
