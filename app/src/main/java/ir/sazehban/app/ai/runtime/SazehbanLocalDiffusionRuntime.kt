@@ -5,7 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import com.llamatik.core.platform.StableDiffusionBridge
+import com.llamatik.library.platform.StableDiffusionBridge
 import kotlinx.coroutines.Dispatchers
 import kotlin.concurrent.withLock
 import java.security.SecureRandom
@@ -40,10 +40,9 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
         negativePrompt: String = "blurry, low quality, distorted geometry, watermark, text artifacts",
         width: Int = 512,
         height: Int = 512,
-        steps: Int = 8,
+        steps: Int = 20,
         cfgScale: Float = 7.0f,
-        seed: Long = -1L,
-        onProgress: (Int) -> Unit = {}
+        seed: Long = -1L
     ): LocalImageGenerationResult = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "شرح تصویر خالی است." }
         require(prompt.length <= 8_000) { "شرح تصویر بیش از حد طولانی است." }
@@ -82,24 +81,15 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
             val effectiveSeed = if (seed < 0L) SecureRandom().nextLong().ushr(1) else seed
             val started = android.os.SystemClock.elapsedRealtime()
             val rgba = try {
-                StableDiffusionBridge.setProgressListener { progress ->
-                    progress.fraction?.let { fraction ->
-                        onProgress((fraction * 100f).toInt().coerceIn(0, 100))
-                    }
-                }
-                try {
-                    StableDiffusionBridge.txt2img(
-                        prompt = prompt,
-                        negativePrompt = negativePrompt,
-                        width = width,
-                        height = height,
-                        steps = steps,
-                        cfgScale = cfgScale,
-                        seed = effectiveSeed
-                    )
-                } finally {
-                    StableDiffusionBridge.setProgressListener(null)
-                }
+                StableDiffusionBridge.txt2img(
+                    prompt = prompt,
+                    negativePrompt = negativePrompt,
+                    width = width,
+                    height = height,
+                    steps = steps,
+                    cfgScale = cfgScale,
+                    seed = effectiveSeed
+                )
             } catch (error: Throwable) {
                 throw IllegalStateException("تولید تصویر با موتور محلی ناموفق بود.", error)
             }
