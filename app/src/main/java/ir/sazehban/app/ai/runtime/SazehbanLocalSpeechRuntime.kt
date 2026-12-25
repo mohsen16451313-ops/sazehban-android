@@ -193,7 +193,7 @@ class SazehbanSpeechModelInstaller(context: Context) {
     fun statusText(voiceId: String = PersianSpeechVoices.DEFAULT_ID): String {
         val voice = PersianSpeechVoices.find(voiceId)
         return if (installedModel(voice.id) != null) {
-            "صدای ${voice.displayName} در حافظه خصوصی سازه‌بان نصب و آماده اجراست؛ بدون اینترنت."
+            "مدل صدای ${voice.displayName} وارد شده است؛ سازگاری و اجرای واقعی آن باید با آزمون زنده تأیید شود."
         } else {
             "مدل صدای ${voice.displayName} هنوز وارد نشده است؛ موتور گفتار دستگاه استفاده نمی‌شود."
         }
