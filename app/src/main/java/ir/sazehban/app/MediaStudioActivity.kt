@@ -51,6 +51,8 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -100,7 +102,14 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var progress by remember { mutableIntStateOf(0) }
     var outputFile by remember { mutableStateOf<File?>(null) }
     DisposableEffect(diffusionRuntime) {
-        onDispose { diffusionRuntime.close() }
+        onDispose {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                diffusionRuntime.close()
+            }
+        }
+    }
+    DisposableEffect(generatedImageBitmap) {
+        onDispose { generatedImageBitmap?.recycle() }
     }
     val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
     val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
