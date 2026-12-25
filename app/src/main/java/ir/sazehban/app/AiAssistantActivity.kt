@@ -76,6 +76,8 @@ private fun AiAssistantScreen(projectName: String) {
     val localLanguageModel = remember(context) { LiteRtLocalLanguageModelRuntime(context.applicationContext) }
     var installedModel by remember { mutableStateOf(modelInstaller.installedModel()) }
     var modelStatus by remember { mutableStateOf(modelInstaller.statusText()) }
+    var modelTestStatus by remember { mutableStateOf("آزمون زنده مدل هنوز اجرا نشده است.") }
+    var testingLocalModel by remember { mutableStateOf(false) }
     val historyProjectName = remember(context, projectName) {
         projectName.ifBlank {
             context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
@@ -639,10 +641,11 @@ private fun AiAssistantScreen(projectName: String) {
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        context.startActivity(Intent(context, BackendConnectionActivity::class.java))
-                    }) {
-                        Text(if (BackendSecureStore.isRemoteEnabled(context)) "AI متصل" else "اتصال AI")
+                    TextButton(
+                        onClick = { modelFilePicker.launch(arrayOf("*/*")) },
+                        enabled = !busy && !testingLocalModel
+                    ) {
+                        Text("نصب مدل محلی")
                     }
                     TextButton(onClick = {
                         context.startActivity(Intent(context, MediaStudioActivity::class.java))
@@ -652,6 +655,88 @@ private fun AiAssistantScreen(projectName: String) {
                     TextButton(onClick = { showHistory = !showHistory }) {
                         Text(if (showHistory) "بازگشت" else "تاریخچه")
                     }
+                }
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("موتور هوش مصنوعی روی دستگاه", style = MaterialTheme.typography.titleMedium)
+                        Text("LOCAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Text(modelStatus, style = MaterialTheme.typography.bodySmall)
+                    SazehbanLocalModelCatalog.models.forEach { descriptor ->
+                        Text(
+                            "${descriptor.displayName} · ${descriptor.estimatedSizeLabel} · RAM پیشنهادی ${descriptor.minRecommendedRamBytes / (1024L * 1024L * 1024L)}GB",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { modelFilePicker.launch(arrayOf("*/*")) },
+                            modifier = Modifier.weight(1f),
+                            enabled = !busy && !testingLocalModel
+                        ) { Text("واردکردن فایل مدل") }
+                        Button(
+                            onClick = {
+                                val model = installedModel
+                                if (model == null || testingLocalModel) return@Button
+                                testingLocalModel = true
+                                modelTestStatus = "در حال بارگذاری مدل و اجرای آزمون زنده محلی…"
+                                scope.launch {
+                                    val startedAt = android.os.SystemClock.elapsedRealtime()
+                                    try {
+                                        val output = withContext(Dispatchers.IO) {
+                                            localLanguageModel.generate(
+                                                model = model,
+                                                systemInstruction = "تو یک مدل زبانی محلی هستی. فقط به فارسی پاسخ بده و پاسخ را کوتاه و دقیق بنویس.",
+                                                prompt = "آزمون عملکرد: حاصل جمع ۲ و ۲ چند است؟ پاسخ را با رقم یا واژه فارسی بنویس.",
+                                                history = emptyList(),
+                                                projectEvidence = "",
+                                                specialistReports = ""
+                                            )
+                                        }
+                                        val normalized = output
+                                            .replace('۴', '4')
+                                            .replace('٤', '4')
+                                            .replace("چهار", "4")
+                                        require(Regex("(^|\\D)4(\\D|$)").containsMatchIn(normalized)) {
+                                            "مدل پاسخ مورد انتظار آزمون محاسبات پایه را تولید نکرد؛ خروجی: ${output.take(240)}"
+                                        }
+                                        val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+                                        modelTestStatus = "آزمون زنده موفق شد؛ مدل واقعاً روی همین دستگاه پاسخ تولید کرد. زمان: ${elapsed}ms. نمونه پاسخ: ${output.take(240)}"
+                                    } catch (error: Exception) {
+                                        modelTestStatus = "آزمون زنده ناموفق بود: ${error.message ?: "خطای نامشخص"}. مدل آماده تأیید نیست."
+                                    } finally {
+                                        testingLocalModel = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = installedModel != null && !busy && !testingLocalModel
+                        ) { Text(if (testingLocalModel) "در حال آزمون…" else "آزمون واقعی مدل") }
+                    }
+                    Text(
+                        modelTestStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (modelTestStatus.startsWith("آزمون زنده موفق")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "مدل باید از منبع معتبر دریافت و فایل آن با نام دقیق فهرست بالا وارد شود. این آزمون، تولید واقعی متن را روی دستگاه بررسی می‌کند؛ تأیید نهایی کیفیت فارسی و عملکرد همچنان به آزمون‌های گسترده و حالت پرواز نیاز دارد.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
