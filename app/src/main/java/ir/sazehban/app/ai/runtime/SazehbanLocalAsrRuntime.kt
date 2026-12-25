@@ -224,9 +224,19 @@ class LocalWhisperAsrTaskEngine(private val context: Context) : CreativeTaskEngi
         val language = input.task.parameters["language"] ?: "fa"
         val installer = SazehbanWhisperModelInstaller(context)
         val model = installer.installedModel() ?: error("ابتدا مدل Whisper سازگار را وارد کنید.")
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: error("خواندن فایل صوتی انتخاب‌شده ناموفق بود.")
-        require(bytes.size <= 160 * 1024 * 1024) { "فایل صوتی از سقف ۱۶۰ مگابایت بیشتر است." }
+        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 160 * 1024 * 1024) { "فایل صوتی از سقف ۱۶۰ مگابایت بیشتر است." }
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        } ?: error("خواندن فایل صوتی انتخاب‌شده ناموفق بود.")
         val text = kotlinx.coroutines.runBlocking { SazehbanLocalAsrRuntime().transcribe(model, bytes, language) }
         val directory = File(context.filesDir, "asr_transcripts").apply { mkdirs() }
         val output = File(directory, "transcript_${System.currentTimeMillis()}.txt")
