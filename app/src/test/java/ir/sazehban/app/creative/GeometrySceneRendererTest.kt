@@ -32,7 +32,7 @@ class GeometrySceneRendererTest {
             GeometrySceneRenderer.render(valid.copy(meshes = listOf(invalid)), 320, 240)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            GeometrySceneRenderer.render(valid, 2048, 2048)
+            GeometrySceneRenderer.render(valid, 2049, 2048)
         }
     }
 }
