@@ -12,7 +12,6 @@ from psycopg.types.json import Jsonb
 from app.api.dependencies import get_database, require_permissions
 from app.core.database import Database
 from app.core.security import Principal
-from app.media.local_diffusion import local_image_models_ready
 
 router = APIRouter(prefix="/api/v1/media", tags=["media"])
 
@@ -200,6 +199,14 @@ async def get_image_job(job_id: UUID,
                ON a.organization_id=j.organization_id AND a.job_id=j.id
                WHERE j.organization_id=%s AND j.id=%s AND j.job_type='ai_media_image'""",
             (principal.organization_id, job_id))).fetchone()
+        readiness = await (await connection.execute(
+            """SELECT EXISTS (
+                   SELECT 1 FROM service_heartbeats
+                   WHERE worker_type='media_gpu' AND is_ready
+                     AND capabilities->>'image'='true'
+                     AND last_seen > now() - interval '90 seconds'
+               ) AS model_ready"""
+        )).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="وضعیت درخواست تصویر پیدا نشد.")
     return {"job_id": str(row["id"]), "status": row["status"],
@@ -208,7 +215,7 @@ async def get_image_job(job_id: UUID,
         "created_at": row["created_at"], "completed_at": row["completed_at"],
         "byte_size": row["byte_size"], "sha256": row["sha256"],
         "download_url": f"/api/v1/media/image/jobs/{job_id}/download" if row["byte_size"] else None,
-        "model_ready": local_image_models_ready()}
+        "model_ready": bool(readiness["model_ready"])}
 
 
 @router.get("/image/jobs/{job_id}/download", response_class=FileResponse)
