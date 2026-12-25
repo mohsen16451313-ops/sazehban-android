@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 from dataclasses import dataclass
@@ -19,6 +20,8 @@ class ProviderConfig:
     input_cost_minor_per_1k: int
     output_cost_minor_per_1k: int
     enabled: bool = True
+    provider_type: str = "external"
+    auth_required: bool = True
 
 
 @dataclass(frozen=True)
@@ -35,6 +38,7 @@ class Settings:
     worker_max_attempts: int
     external_ai_enabled: bool
     providers: tuple[ProviderConfig, ...]
+    local_ai_enabled: bool = True
 
 
 def _provider_configs(raw: str) -> tuple[ProviderConfig, ...]:
@@ -54,14 +58,33 @@ def _provider_configs(raw: str) -> tuple[ProviderConfig, ...]:
         key = str(item.get("provider_key", "")).strip()
         base_url = str(item.get("base_url", "")).strip().rstrip("/")
         model = str(item.get("model", "")).strip()
+        provider_type = str(item.get("provider_type", "external")).strip().lower()
         api_key_env = str(item.get("api_key_env", "")).strip()
-        if not all((key, base_url, model, api_key_env)) or key in seen:
-            raise ValueError("Provider key, base_url, model and unique api_key_env are required")
+        auth_required = item.get("auth_required", provider_type != "self_hosted")
+        if not isinstance(auth_required, bool):
+            raise ValueError("auth_required must be a boolean")
+        if provider_type not in {"external", "self_hosted"} or not all((key, base_url, model)) or key in seen:
+            raise ValueError("Provider key, base_url, model and unique provider identity are required")
+        if provider_type == "external" and (not api_key_env or not auth_required):
+            raise ValueError("External providers require an API-key environment variable")
+        if auth_required and not api_key_env:
+            raise ValueError("Authenticated providers require api_key_env")
         parsed_url = urlparse(base_url)
-        if parsed_url.scheme != "https" and parsed_url.hostname not in {"localhost", "127.0.0.1"}:
-            raise ValueError("Provider base_url must use HTTPS except for local development")
         if parsed_url.username or parsed_url.password:
             raise ValueError("Provider credentials must not be embedded in base_url")
+        if parsed_url.scheme != "https":
+            if parsed_url.scheme != "http" or provider_type != "self_hosted":
+                raise ValueError("Provider base_url must use HTTPS except for approved self-hosted endpoints")
+            host = (parsed_url.hostname or "").lower()
+            trusted_internal_name = host in {"localhost", "qwen.internal", "vllm.internal", "llm.internal"} or host.endswith((".internal", ".local"))
+            private_address = False
+            try:
+                address = ipaddress.ip_address(host)
+                private_address = address.is_private or address.is_loopback
+            except ValueError:
+                pass
+            if not (trusted_internal_name or private_address):
+                raise ValueError("Plain HTTP self-hosted endpoints must use loopback, a private IP, or an internal DNS name")
         tasks = tuple(str(t) for t in item.get("tasks", ["text"]))
         if not tasks or any(t not in {"text", "code"} for t in tasks):
             raise ValueError("This MVP enables only text and code provider tasks")
@@ -76,6 +99,8 @@ def _provider_configs(raw: str) -> tuple[ProviderConfig, ...]:
             input_cost_minor_per_1k=input_price,
             output_cost_minor_per_1k=output_price,
             enabled=bool(item.get("enabled", True)),
+            provider_type=provider_type,
+            auth_required=auth_required,
         ))
         seen.add(key)
     return tuple(result)
@@ -99,4 +124,5 @@ def get_settings() -> Settings:
         worker_max_attempts=max(1, min(10, int(os.getenv("SAZEHBAN_WORKER_MAX_ATTEMPTS", "3")))),
         external_ai_enabled=os.getenv("SAZEHBAN_EXTERNAL_AI_ENABLED", "false").lower() == "true",
         providers=_provider_configs(os.getenv("SAZEHBAN_AI_PROVIDERS", "")),
+        local_ai_enabled=os.getenv("SAZEHBAN_LOCAL_AI_ENABLED", "true").lower() == "true",
     )
