@@ -133,6 +133,9 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     DisposableEffect(generatedImageBitmap) {
         onDispose { generatedImageBitmap?.recycle() }
     }
+    DisposableEffect(geometryBitmap) {
+        onDispose { geometryBitmap?.recycle() }
+    }
     val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
     val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
     var selectedSpeechVoiceId by remember { mutableStateOf(PersianSpeechVoices.DEFAULT_ID) }
