@@ -336,13 +336,14 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                             maxAttempts = 1,
                             idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
                             parameters = mapOf(
-                                "clipUris" to listOf(narrationSource.toString(), musicSource.toString()).joinToString("\\n"),
-                                "clipKinds" to "NARRATION\\nMUSIC",
-                                "clipStartMs" to "0\\n0",
+                                                                "clipUris" to listOf(narrationSource.toString(), musicSource.toString()).joinToString(System.lineSeparator()),
+                                "clipKinds" to listOf("NARRATION", "MUSIC").joinToString(System.lineSeparator()),
+                                "clipStartMs" to listOf("0", "0").joinToString(System.lineSeparator()),
                                 "sampleRate" to "48000",
                                 "channels" to "2",
                                 "targetPeakDbfs" to "-1",
-                                "musicDuckingDb" to "-12"
+                                
+"musicDuckingDb" to "-12"
                             )
                         )
                         val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
