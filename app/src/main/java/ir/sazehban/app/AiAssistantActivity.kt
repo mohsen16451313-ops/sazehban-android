@@ -637,8 +637,20 @@ private fun AiAssistantScreen(projectName: String) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                TextButton(onClick = { showHistory = !showHistory }) {
-                    Text(if (showHistory) "بازگشت به گفتگو" else "گفتگوهای قبلی")
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        context.startActivity(Intent(context, BackendConnectionActivity::class.java))
+                    }) {
+                        Text(if (BackendSecureStore.isRemoteEnabled(context)) "AI متصل" else "اتصال AI")
+                    }
+                    TextButton(onClick = {
+                        context.startActivity(Intent(context, MediaStudioActivity::class.java))
+                    }) {
+                        Text("استودیو")
+                    }
+                    TextButton(onClick = { showHistory = !showHistory }) {
+                        Text(if (showHistory) "بازگشت" else "تاریخچه")
+                    }
                 }
             }
 
@@ -696,6 +708,28 @@ private fun AiAssistantScreen(projectName: String) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            prompt = "یک فیلم سینمایی ۱۲ ثانیه‌ای درباره تخت‌جمشید بساز؛ با روایت فارسی، موسیقی اصیل و سه صحنه پیوسته."
+                            status = if (BackendSecureStore.isRemoteEnabled(context)) {
+                                "شرح آماده است؛ برای تولید واقعی، ارسال را بزنید."
+                            } else {
+                                "برای تولید مولد فیلم، ابتدا اتصال امن سرور و آماده‌بودن GPU را فعال کنید."
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("ساخت فیلم با متن") }
+                    OutlinedButton(
+                        onClick = {
+                            context.startActivity(Intent(context, MediaStudioActivity::class.java))
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("تدوین از تصاویر") }
+                }
             }
 
             if (!showHistory) {
