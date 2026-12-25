@@ -61,6 +61,20 @@ class SazehbanWhisperModelInstaller(context: Context) {
         val parent = root.parentFile ?: error("مسیر ذخیره مدل نامعتبر است.")
         require(parent.mkdirs() || parent.isDirectory)
         val staging = File(parent, "whisper-fa.importing")
+        val backup = File(parent, "whisper-fa.previous")
+        // Recover an interrupted previous import before touching its backup.
+        // A valid current model means the prior replacement committed and only
+        // best-effort backup cleanup was interrupted.
+        if (backup.exists()) {
+            if (installedModel() == null) {
+                if (root.exists()) deleteTree(root)
+                require(backup.renameTo(root)) {
+                    "بازیابی مدل قبلی Whisper پس از توقف ناگهانی ناموفق بود."
+                }
+            } else {
+                runCatching { deleteTree(backup) }
+            }
+        }
         deleteTree(staging)
         require(staging.mkdirs())
         var bytes = 0L
@@ -102,7 +116,6 @@ class SazehbanWhisperModelInstaller(context: Context) {
                 }
             } ?: error("خواندن پوشه مدل ممکن نیست.")
         }
-        val backup = File(parent, "whisper-fa.previous")
         var previousMoved = false
         var newRootInstalled = false
         try {
