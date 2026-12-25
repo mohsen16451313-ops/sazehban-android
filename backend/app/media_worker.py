@@ -9,8 +9,8 @@ from app.core.config import get_settings
 from app.core.database import Database
 from psycopg.types.json import Jsonb
 
-from app.worker import claim_one, process_media_video
-from app.media.local_diffusion import local_video_models_ready
+from app.worker import claim_one, process_media_video, process_media_image
+from app.media.local_diffusion import local_video_models_ready, local_image_models_ready
 from app.media.audio import piper_voice_ready
 from app.media.storyboard import local_storyboard_model_ready
 
@@ -21,6 +21,7 @@ async def _write_heartbeat(database: Database, worker_id: str):
     video_ready = local_video_models_ready()
     capabilities = {
         "video": video_ready,
+        "image": local_image_models_ready(),
         "persian_narration": piper_voice_ready(),
         "storyboard": local_storyboard_model_ready(),
         "ambient_music": True,
@@ -64,10 +65,14 @@ async def run_media_worker():
                     "SELECT id FROM organizations ORDER BY created_at"
                 )).fetchall()
             for item in organizations:
-                job = await claim_one(database, item["id"], worker_id, "ai_media_video")
-                if job:
+                image_job = await claim_one(database, item["id"], worker_id, "ai_media_image")
+                if image_job:
                     processed = True
-                    await process_media_video(database, job, settings)
+                    await process_media_image(database, image_job, settings)
+                video_job = await claim_one(database, item["id"], worker_id, "ai_media_video")
+                if video_job:
+                    processed = True
+                    await process_media_video(database, video_job, settings)
             if not processed:
                 await asyncio.sleep(settings.worker_poll_seconds)
     finally:
