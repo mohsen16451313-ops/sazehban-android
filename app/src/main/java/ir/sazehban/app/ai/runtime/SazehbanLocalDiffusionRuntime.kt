@@ -41,8 +41,9 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
         width: Int = 512,
         height: Int = 512,
         steps: Int = 8,
-        cfgScale: Float = 1.0f,
-        seed: Long = -1L
+        cfgScale: Float = 7.0f,
+        seed: Long = -1L,
+        onProgress: (Int) -> Unit = {}
     ): LocalImageGenerationResult = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "شرح تصویر خالی است." }
         require(prompt.length <= 8_000) { "شرح تصویر بیش از حد طولانی است." }
@@ -81,15 +82,24 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
             val effectiveSeed = if (seed < 0L) SecureRandom().nextLong().ushr(1) else seed
             val started = android.os.SystemClock.elapsedRealtime()
             val rgba = try {
-                StableDiffusionBridge.txt2img(
-                    prompt = prompt,
-                    negativePrompt = negativePrompt,
-                    width = width,
-                    height = height,
-                    steps = steps,
-                    cfgScale = cfgScale,
-                    seed = effectiveSeed
-                )
+                StableDiffusionBridge.setProgressListener { progress ->
+                    progress.fraction?.let { fraction ->
+                        onProgress((fraction * 100f).toInt().coerceIn(0, 100))
+                    }
+                }
+                try {
+                    StableDiffusionBridge.txt2img(
+                        prompt = prompt,
+                        negativePrompt = negativePrompt,
+                        width = width,
+                        height = height,
+                        steps = steps,
+                        cfgScale = cfgScale,
+                        seed = effectiveSeed
+                    )
+                } finally {
+                    StableDiffusionBridge.setProgressListener(null)
+                }
             } catch (error: Throwable) {
                 throw IllegalStateException("تولید تصویر با موتور محلی ناموفق بود.", error)
             }
