@@ -404,6 +404,116 @@ object BackendApiClient {
         }
     }
 
+    /** Generates a PNG on the configured GPU worker, then verifies and saves it locally. */
+    suspend fun generateImage(
+        context: Context,
+        prompt: String,
+        width: Int = 1024,
+        height: Int = 1024,
+        onProgress: (Int) -> Unit = {}
+    ): Uri = withContext(Dispatchers.IO) {
+        require(prompt.isNotBlank()) { "شرح تصویر خالی است." }
+        require(width in 512..1536 && height in 512..1536) { "ابعاد تصویر معتبر نیست." }
+        val token = BackendSecureStore.accessToken(context)
+            ?: throw IOException("ابتدا به سرور وارد شوید.")
+        val base = BackendSecureStore.serverUrl(context)
+        val queued = execute(
+            endpoint(base, "api/v1/media/image/jobs"), "POST",
+            JSONObject().put("prompt", prompt.take(4000))
+                .put("width", width).put("height", height)
+                .put("idempotency_key", UUID.randomUUID().toString()), token
+        )
+        val jobId = queued.optString("job_id").takeIf { it.isNotBlank() }
+            ?: throw IOException("شناسه پردازش تصویر از سرور دریافت نشد.")
+        var status = "queued"
+        var expectedHash = ""
+        var expectedSize = -1L
+        for (attempt in 0 until 450) {
+            delay(2_000)
+            val snapshot = execute(
+                endpoint(base, "api/v1/media/image/jobs/$jobId"), "GET", null, token
+            )
+            status = snapshot.optString("status", "unknown")
+            withContext(Dispatchers.Main) {
+                onProgress(snapshot.optInt("progress_percent", 0).coerceIn(0, 100))
+            }
+            if (status == "succeeded") {
+                expectedHash = snapshot.optString("sha256")
+                expectedSize = snapshot.optLong("byte_size", -1L)
+                if (expectedHash.length != 64 || expectedSize <= 0L) {
+                    throw IOException("اطلاعات فایل تصویر نهایی معتبر نیست.")
+                }
+                break
+            }
+            if (status == "failed" || status == "cancelled") {
+                throw IOException(snapshot.optString("error").takeIf { it.isNotBlank() }
+                    ?: "تولید تصویر ناموفق بود.")
+            }
+            if (status != "queued" && status != "running") {
+                throw IOException("وضعیت پردازش تصویر نامعتبر است.")
+            }
+            if (attempt == 449) status = "timeout"
+        }
+        if (status != "succeeded") {
+            throw IOException("زمان انتظار تولید تصویر به پایان رسید؛ شناسه پیگیری: $jobId")
+        }
+        val request = Request.Builder()
+            .url(endpoint(base, "api/v1/media/image/jobs/$jobId/download"))
+            .header("Accept", "image/png")
+            .header("Authorization", "Bearer $token")
+            .get().build()
+        videoClient.newCall(request).execute().use { response ->
+            val responseBody = response.body
+            if (!response.isSuccessful || responseBody == null ||
+                response.header("Content-Type").orEmpty().substringBefore(';').trim() != "image/png"
+            ) throw IOException("دریافت فایل PNG ناموفق بود (HTTP ${response.code}).")
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "sazehban-$jobId.png")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Sazehban")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("ذخیره تصویر در حافظه دستگاه ممکن نشد.")
+            try {
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                var copied = 0L
+                val output = resolver.openOutputStream(uri, "w")
+                    ?: throw IOException("فایل تصویر برای نوشتن باز نشد.")
+                responseBody.byteStream().use { raw ->
+                    java.security.DigestInputStream(raw, digest).use { input ->
+                        output.use { destination ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                destination.write(buffer, 0, count)
+                                copied += count
+                            }
+                            destination.flush()
+                        }
+                    }
+                }
+                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+                if (copied != expectedSize || !actualHash.equals(expectedHash, ignoreCase = true)) {
+                    throw IOException("اعتبارسنجی فایل تصویر ناموفق بود؛ فایل ناقص ذخیره نشد.")
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    resolver.update(uri, ContentValues().apply {
+                        put(MediaStore.Images.Media.IS_PENDING, 0)
+                    }, null, null)
+                }
+                uri
+            } catch (error: Exception) {
+                resolver.delete(uri, null, null)
+                throw error
+            }
+        }
+    }
+
     suspend fun jobStatus(context: Context, jobId: String): BackendJobStatus =
         withContext(Dispatchers.IO) {
             val token = BackendSecureStore.accessToken(context)
