@@ -63,12 +63,12 @@ organizational AI product is production-complete.
 1. Copy `.env.example` to `.env`. Generate the two database passwords
    independently with `openssl rand -hex 32` (hex avoids URL-encoding issues),
    and replace every placeholder. Never commit `.env`.
-2. Run `docker compose --profile gpu up --build -d` from this directory. The `gpu` profile starts the dedicated NVIDIA media worker. The role bootstrap,
-   ordered SQL migrations, API and worker start in dependency order.
+2. For CPU-only chat deployment, run `docker compose up --build -d` from this directory. This starts PostgreSQL, role bootstrap, ordered migrations, API and chat worker; it does not start or require an NVIDIA GPU.
 3. Put a TLS reverse proxy in front of the API. Compose binds API and PostgreSQL
    ports to loopback; do not expose plain HTTP publicly.
 4. Call `POST /api/v1/auth/bootstrap` once with `X-Bootstrap-Token`, then
    remove `SAZEHBAN_BOOTSTRAP_TOKEN` from the environment and restart API/worker.
+5. Only after configuring an approved, reachable OpenAI-compatible provider in the protected `.env`, setting its secret API key, and explicitly enabling external processing, verify `GET /api/v1/engines` reports a live text provider. A healthy API without a provider is not AI chat readiness.
 
 PostgreSQL data is stored in the named volume. Use an encrypted, tested backup
 procedure. Compose is a single-host MVP deployment, not a high-availability
@@ -117,9 +117,10 @@ when throughput requires it.
   returns, transfers, adjustments and stock valuation are not implemented yet.
 - This is not yet a full receivables/payables settlement, bank reconciliation,
   tax reporting or accounting-period close module.
-- The worker is at-least-once. A crash after provider execution but before the
-  success transaction can cause a retried provider call; provider-side
-  idempotency is not guaranteed.
+- The worker is at-least-once. The adapter sends the durable job ID as an
+  `Idempotency-Key` header, but providers may ignore that header; a crash after
+  provider execution can therefore still cause a duplicate billable call unless
+  the selected provider explicitly documents and honors idempotency.
 - The application role is deliberately separate from the migration owner.
   Readiness remains false until all migrations through 0008 are applied.
 - Do not expose `/docs` publicly. API docs are disabled by default.
