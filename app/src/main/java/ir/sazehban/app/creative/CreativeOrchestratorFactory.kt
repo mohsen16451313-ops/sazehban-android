@@ -26,6 +26,20 @@ object CreativeOrchestratorFactory {
             "ساخت هماهنگ‌کننده پایدار باید خارج از نخ اصلی انجام شود."
         }
         require(organizationId.isNotBlank())
+        // Register the built-in metric geometry renderer unless the host has
+        // explicitly supplied/disabled that engine in its reviewed registry.
+        if (engineRegistry.snapshot().none { it.engineId == ArchitecturalGeometryTaskEngine.ENGINE_ID }) {
+            engineRegistry.register(
+                ArchitecturalGeometryTaskEngine(context.applicationContext),
+                CreativeEngineDescriptor(
+                    engineId = ArchitecturalGeometryTaskEngine.ENGINE_ID,
+                    engineVersion = "1.0.0",
+                    capabilities = setOf("architecture.geometry.render", "architecture.room.preview"),
+                    priority = 10,
+                    executionMode = CreativeEngineExecutionMode.LOCAL
+                )
+            )
+        }
         val database = SazehbanDatabase.get(context.applicationContext)
         val healthMonitor = CreativeEngineHealthMonitor(RoomCreativeEngineHealthStore(database))
         val checkpoint = RoomCreativeOrchestrationCheckpoint(database, organizationId)
