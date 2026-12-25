@@ -150,8 +150,11 @@ object IfcStepMetadataParser {
     private fun scanEntities(source: String): List<IfcStepEntity> {
         val result = ArrayList<IfcStepEntity>()
         var cursor = source.indexOf("DATA", ignoreCase = true)
-        if (cursor < 0) throw IllegalArgumentException("بخش DATA در فایل IFC پیدا نشد.")
-        cursor = source.indexOf(';', cursor).let { if (it < 0) throw IllegalArgumentException("سرآیند IFC ناقص است.") else it + 1 }
+        require(cursor >= 0) { "بخش DATA در فایل IFC پیدا نشد." }
+        cursor = source.indexOf(';', cursor).let {
+            require(it >= 0) { "سرآیند IFC ناقص است." }
+            it + 1
+        }
         while (cursor < source.length) {
             while (cursor < source.length && (source[cursor].isWhitespace() || source[cursor] == ',')) cursor++
             if (cursor >= source.length || source.regionMatches(cursor, "ENDSEC", 0, 6, true)) break
@@ -170,8 +173,9 @@ object IfcStepMetadataParser {
             require(type.startsWith("IFC") && type.length in 4..96) { "نوع رکورد IFC در شناسه #$id معتبر نیست." }
             while (cursor < source.length && source[cursor].isWhitespace()) cursor++
             require(cursor < source.length && source[cursor++] == '(') { "آغاز آرگومان‌های رکورد #$id پیدا نشد." }
+
             val args = ArrayList<String>()
-            val tokenStart = cursor
+            var tokenStart = cursor
             var depth = 1
             var inString = false
             while (cursor < source.length && depth > 0) {
@@ -184,7 +188,10 @@ object IfcStepMetadataParser {
                     inString = !inString
                 } else if (!inString) {
                     when (ch) {
-                        '(' -> { depth++; require(depth <= MAX_NESTING) { "عمق ساختار IFC بیش از حد مجاز است." } }
+                        '(' -> {
+                            depth++
+                            require(depth <= MAX_NESTING) { "عمق ساختار IFC بیش از حد مجاز است." }
+                        }
                         ')' -> {
                             depth--
                             if (depth == 0) {
@@ -195,77 +202,21 @@ object IfcStepMetadataParser {
                         ',' -> if (depth == 1) {
                             args += source.substring(tokenStart, cursor).trim()
                             require(args.size <= MAX_ARGUMENTS) { "تعداد آرگومان‌های رکورد IFC بیش از حد مجاز است." }
-                            // The comma delimiter is excluded from the next argument.
-                            cursor++
-                            val nextStart = cursor
-                            // Continue with a mutable token boundary via local variable below.
-                            return scanEntityTail(source, cursor, depth, inString, id, type, args, result, nextStart)
+                            tokenStart = cursor + 1
                         }
                     }
                 }
                 cursor++
             }
             require(depth == 0 && !inString) { "رکورد IFC #$id بسته نشده یا رشته آن ناقص است." }
-            require(cursor + 1 < source.length && source[cursor + 1] == ';') { "پایان رکورد IFC #$id با ; مشخص نشده است." }
+            require(cursor + 1 < source.length && source[cursor + 1] == ';') {
+                "پایان رکورد IFC #$id با ; مشخص نشده است."
+            }
             cursor += 2
             result += IfcStepEntity(id, type, args)
             require(result.size <= MAX_ENTITIES) { "تعداد رکوردهای IFC از حد مجاز بیشتر است." }
         }
         return result
-    }
-
-    /**
-     * Continue scanning a record after its first top-level comma. Kept separate
-     * to make token boundaries explicit and preserve nested aggregates/strings.
-     */
-    private fun scanEntityTail(
-        source: String, initial: Int, initialDepth: Int, initialString: Boolean,
-        id: Long, type: String, args: MutableList<String>, output: MutableList<IfcStepEntity>,
-        firstTokenStart: Int
-    ): List<IfcStepEntity> {
-        var cursor = initial
-        var tokenStart = firstTokenStart
-        var depth = initialDepth
-        var inString = initialString
-        while (cursor < source.length && depth > 0) {
-            val ch = source[cursor]
-            if (ch == '\'') {
-                if (inString && cursor + 1 < source.length && source[cursor + 1] == '\'') { cursor += 2; continue }
-                inString = !inString
-            } else if (!inString) {
-                when (ch) {
-                    '(' -> { depth++; require(depth <= MAX_NESTING) }
-                    ')' -> {
-                        depth--
-                        if (depth == 0) {
-                            args += source.substring(tokenStart, cursor).trim()
-                            break
-                        }
-                    }
-                    ',' -> if (depth == 1) {
-                        args += source.substring(tokenStart, cursor).trim()
-                        require(args.size <= MAX_ARGUMENTS)
-                        cursor++
-                        tokenStart = cursor
-                        continue
-                    }
-                }
-            }
-            cursor++
-        }
-        require(depth == 0 && !inString) { "رکورد IFC #$id بسته نشده یا رشته آن ناقص است." }
-        require(cursor + 1 < source.length && source[cursor + 1] == ';') { "پایان رکورد IFC #$id با ; مشخص نشده است." }
-        cursor += 2
-        output += IfcStepEntity(id, type, args)
-        require(output.size <= MAX_ENTITIES) { "تعداد رکوردهای IFC از حد مجاز بیشتر است." }
-        // Resume at the next record without rescanning the file.
-        var next = cursor
-        while (next < source.length && source[next].isWhitespace()) next++
-        if (next >= source.length || source.regionMatches(next, "ENDSEC", 0, 6, true)) return output
-        if (source[next] != '#') return output + scanEntities(source.substring(next - 0))
-        // Continue by parsing the remainder as a DATA section.
-        val remainder = "DATA;\n" + source.substring(next)
-        return output + scanEntities(remainder)
     }
 
     private fun String.reference(): Long? = Regex("^\\s*#(\\d+)\\s*$").matchEntire(this)?.groupValues?.get(1)?.toLongOrNull()
