@@ -26,6 +26,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.lifecycle.Observer
 import ir.sazehban.app.creative.Media3ExportWorker
+import ir.sazehban.app.creative.AndroidGeometryPngRenderer
 import ir.sazehban.app.creative.CreativeMotionPreset
 import ir.sazehban.app.data.CreativeMediaExportEntity
 import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
@@ -100,6 +101,14 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var exporting by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var outputFile by remember { mutableStateOf<File?>(null) }
+    val geometryRenderer = remember(context) { AndroidGeometryPngRenderer(context.applicationContext) }
+    var geometryWidth by remember { mutableStateOf("4.0") }
+    var geometryDepth by remember { mutableStateOf("5.0") }
+    var geometryHeight by remember { mutableStateOf("2.7") }
+    var geometryBusy by remember { mutableStateOf(false) }
+    var geometryStatus by remember { mutableStateOf("مدل هندسی پارامتریک آماده است؛ ابعاد بر حسب متر هستند.") }
+    var geometryBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var geometryFile by remember { mutableStateOf<File?>(null) }
     DisposableEffect(diffusionRuntime) {
         onDispose {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -273,6 +282,55 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             }
             status = if (result.isSuccess) "تصویر PNG در محل انتخابی ذخیره شد."
             else "ذخیره تصویر ناموفق بود: ${result.exceptionOrNull()?.message ?: "خطای نوشتن"}"
+        }
+    }
+
+    val saveGeometryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { destination ->
+        val source = geometryFile
+        if (destination == null) {
+            geometryStatus = "ذخیره رندر هندسی لغو شد."
+        } else if (source == null || !source.isFile || source.length() <= 128L) {
+            geometryStatus = "فایل رندر هندسی معتبر پیدا نشد."
+        } else {
+            val copied = runCatching {
+                context.contentResolver.openOutputStream(destination, "w")?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("فضای ذخیره‌سازی در دسترس نیست.")
+            }
+            geometryStatus = if (copied.isSuccess) "رندر هندسی PNG ذخیره شد."
+            else "ذخیره رندر ناموفق بود: ${copied.exceptionOrNull()?.message ?: "خطای نوشتن"}"
+        }
+    }
+
+    fun renderParametricRoom() {
+        if (geometryBusy) return
+        val w = geometryWidth.toDoubleOrNull()
+        val d = geometryDepth.toDoubleOrNull()
+        val h = geometryHeight.toDoubleOrNull()
+        if (w == null || d == null || h == null) {
+            geometryStatus = "ابعاد را به‌صورت عدد معتبر وارد کنید."
+            return
+        }
+        geometryBusy = true
+        geometryStatus = "در حال ساخت هندسه سه‌بعدی واقعی و رندر CPU روی دستگاه…"
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { geometryRenderer.renderRoom(w, d, h, 1280, 720) }
+            }.onSuccess { result ->
+                val bitmap = withContext(Dispatchers.IO) {
+                    BitmapFactory.decodeFile(result.file.absolutePath)
+                        ?: error("PNG رندر هندسی قابل بازخوانی نیست.")
+                }
+                geometryBitmap?.recycle()
+                geometryBitmap = bitmap
+                geometryFile = result.file
+                geometryStatus = "رندر هندسی موفق: ${result.width}×${result.height}، ${result.visibleTriangles} مثلث قابل مشاهده، SHA-256: ${result.sha256.take(16)}…"
+            }.onFailure { error ->
+                geometryStatus = "رندر هندسی ناموفق: ${error.message ?: "خطای موتور"}"
+            }
+            geometryBusy = false
         }
     }
 
@@ -519,6 +577,32 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                         onClick = { saveImageLauncher.launch("sazehban-local-render.png") },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("ذخیره تصویر PNG") }
+                }
+            }
+        }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("رندر سه‌بعدی هندسی بر پایه ابعاد واقعی", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "این موتور از هندسه پارامتریک بر حسب متر، دوربین پرسپکتیو، مثلث‌بندی، بافر عمق و نوردهی سطح استفاده می‌کند؛ خروجی آن تصویر هندسی قابل‌اندازه‌گیری است، نه تصویر تخمینی هوش مصنوعی و نه هنوز فایل CAD/BIM.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = geometryWidth, onValueChange = { geometryWidth = it }, modifier = Modifier.weight(1f), label = { Text("عرض (متر)") }, enabled = !geometryBusy, singleLine = true)
+                    OutlinedTextField(value = geometryDepth, onValueChange = { geometryDepth = it }, modifier = Modifier.weight(1f), label = { Text("طول (متر)") }, enabled = !geometryBusy, singleLine = true)
+                    OutlinedTextField(value = geometryHeight, onValueChange = { geometryHeight = it }, modifier = Modifier.weight(1f), label = { Text("ارتفاع (متر)") }, enabled = !geometryBusy, singleLine = true)
+                }
+                Button(onClick = { renderParametricRoom() }, enabled = !geometryBusy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (geometryBusy) "در حال رندر هندسی…" else "ساخت و رندر فضای سه‌بعدی")
+                }
+                if (geometryBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(geometryStatus, style = MaterialTheme.typography.bodySmall)
+                geometryBitmap?.let { bitmap ->
+                    Image(bitmap = bitmap.asImageBitmap(), contentDescription = "رندر هندسی پارامتریک سازه‌بان", modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp), contentScale = ContentScale.Fit)
+                    OutlinedButton(onClick = { saveGeometryLauncher.launch("sazehban-geometry-render.png") }, modifier = Modifier.fillMaxWidth()) {
+                        Text("ذخیره رندر هندسی PNG")
+                    }
                 }
             }
         }
