@@ -59,3 +59,27 @@ def test_provider_configuration_accepts_https_and_restricts_task_types():
     unsupported += '"model":"m","api_key_env":"MEDIA_KEY","tasks":["video"]}]'
     with pytest.raises(ValueError, match="text and code"):
         _provider_configs(unsupported)
+
+
+def test_self_hosted_provider_can_use_internal_http_without_external_api_key():
+    from app.core.config import _provider_configs
+
+    configured = _provider_configs(
+        '[{"provider_key":"local","provider_type":"self_hosted",'
+        '"base_url":"http://qwen.internal:8000/v1","model":"Qwen/Qwen4-35B-A3B",'
+        '"auth_required":false,"tasks":["text","code"]}]'
+    )
+    assert configured[0].provider_type == "self_hosted"
+    assert configured[0].auth_required is False
+    assert configured[0].api_key_env == ""
+
+
+def test_self_hosted_provider_rejects_plain_http_public_host():
+    from app.core.config import _provider_configs
+
+    with pytest.raises(ValueError, match="private IP"):
+        _provider_configs(
+            '[{"provider_key":"local","provider_type":"self_hosted",'
+            '"base_url":"http://inference.example.com/v1","model":"m",'
+            '"auth_required":false}]'
+        )
