@@ -100,3 +100,22 @@ def test_media_job_failure_is_ignored_after_worker_loses_lease():
     ))
     assert result is False
     assert database.connection_instance.calls == 1
+
+
+def test_media_attempt_storage_keys_are_unique_and_tenant_scoped(monkeypatch, tmp_path):
+    from pathlib import Path
+    from uuid import uuid4
+    from app.worker import _media_attempt_storage_paths
+
+    organization_id = uuid4()
+    job_id = uuid4()
+    root = (tmp_path / "media").resolve()
+    first = _media_attempt_storage_paths(root, organization_id, job_id, ".png")
+    second = _media_attempt_storage_paths(root, organization_id, job_id, ".png")
+
+    assert first[0] != second[0]
+    assert first[0].startswith(f"{organization_id}/{job_id}/")
+    assert first[1] != second[1]
+    assert first[2] != second[2]
+    assert first[1].parent == first[2].parent
+    assert root in first[1].parents
