@@ -51,27 +51,51 @@ class SazehbanSpeechModelInstaller(context: Context) {
     private fun directoryFor(voice: PersianSpeechVoice) =
         File(root, voice.modelFileName.removeSuffix(".onnx"))
 
+    private data class SpeechAssets(
+        val model: File,
+        val tokens: File,
+        val phonemeData: File
+    )
+
+    /**
+     * Resolve a complete voice bundle whether the user selected the model
+     * directory itself or a release archive wrapper containing that directory.
+     * Ambiguous duplicate model files are rejected rather than guessed.
+     */
+    private fun resolveAssets(base: File, voice: PersianSpeechVoice): SpeechAssets? {
+        if (!base.isDirectory) return null
+        val matches = mutableListOf<File>()
+        fun visit(directory: File, depth: Int) {
+            if (depth > 12 || matches.size > 1) return
+            directory.listFiles()?.forEach { child ->
+                if (child.isDirectory) visit(child, depth + 1)
+                else if (child.isFile && child.name == voice.modelFileName) matches += child
+            }
+        }
+        visit(base, 0)
+        val model = matches.singleOrNull() ?: return null
+        val directory = model.parentFile ?: return null
+        val tokens = File(directory, "tokens.txt")
+        val phonemeData = File(directory, "espeak-ng-data")
+        if (!model.isFile || model.length() !in 10_000_000L..180_000_000L ||
+            !tokens.isFile || tokens.length() < 100L || !phonemeData.isDirectory
+        ) return null
+        return SpeechAssets(model, tokens, phonemeData)
+    }
+
     /** Fast structural check for UI state; deliberately does not hash large model files. */
     fun hasInstalledModel(voiceId: String = PersianSpeechVoices.DEFAULT_ID): Boolean {
         val voice = PersianSpeechVoices.find(voiceId)
-        val directory = directoryFor(voice)
-        val model = File(directory, voice.modelFileName)
-        val tokens = File(directory, "tokens.txt")
-        val phonemeData = File(directory, "espeak-ng-data")
-        return model.isFile && model.length() in 10_000_000L..180_000_000L &&
-            tokens.isFile && tokens.length() >= 100L && phonemeData.isDirectory
+        return resolveAssets(directoryFor(voice), voice) != null
     }
 
     /** Full model fingerprint is calculated only when a worker prepares inference. */
     fun installedModel(voiceId: String = PersianSpeechVoices.DEFAULT_ID): InstalledPersianSpeechModel? {
-        if (!hasInstalledModel(voiceId)) return null
         val voice = PersianSpeechVoices.find(voiceId)
-        val directory = directoryFor(voice)
-        val model = File(directory, voice.modelFileName)
-        val tokens = File(directory, "tokens.txt")
-        val phonemeData = File(directory, "espeak-ng-data")
+        val assets = resolveAssets(directoryFor(voice), voice) ?: return null
         return InstalledPersianSpeechModel(
-            voice.id, voice.displayName, directory, model, tokens, phonemeData, sha256(model)
+            voice.id, voice.displayName, assets.model.parentFile ?: directoryFor(voice),
+            assets.model, assets.tokens, assets.phonemeData, sha256(assets.model)
         )
     }
 
@@ -155,14 +179,8 @@ class SazehbanSpeechModelInstaller(context: Context) {
             val rootId = DocumentsContract.getTreeDocumentId(treeUri)
             val rootUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
             copyDirectory(rootUri, staging, 0)
-            val model = File(staging, voice.modelFileName)
-            val tokens = File(staging, "tokens.txt")
-            val phonemeData = File(staging, "espeak-ng-data")
-            require(model.isFile && model.length() in 10_000_000L..180_000_000L) {
-                "فایل ${voice.modelFileName} در پوشه انتخاب‌شده نیست یا اندازه آن نامعتبر است."
-            }
-            require(tokens.isFile && tokens.length() >= 100L && phonemeData.isDirectory) {
-                "فایل tokens.txt یا پوشه espeak-ng-data پیدا نشد؛ پوشه کامل مدل را انتخاب کنید."
+            require(resolveAssets(staging, voice) != null) {
+                "مدل ${voice.modelFileName}، فایل tokens.txt و پوشه espeak-ng-data در یک پوشه معتبر پیدا نشدند؛ پوشه کامل مدل را انتخاب کنید."
             }
             var previousMoved = false
             var newTargetInstalled = false
