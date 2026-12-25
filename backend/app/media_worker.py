@@ -19,13 +19,17 @@ logger = logging.getLogger("sazehban.media_worker")
 
 async def _write_heartbeat(database: Database, worker_id: str):
     video_ready = local_video_models_ready()
+    image_ready = local_image_models_ready()
+    narration_ready = piper_voice_ready()
+    storyboard_ready = local_storyboard_model_ready()
     capabilities = {
         "video": video_ready,
-        "image": local_image_models_ready(),
-        "persian_narration": piper_voice_ready(),
-        "storyboard": local_storyboard_model_ready(),
+        "image": image_ready,
+        "persian_narration": narration_ready,
+        "storyboard": storyboard_ready,
         "ambient_music": True,
     }
+    media_ready = video_ready or image_ready
     async with database.connection() as connection:
         await connection.execute(
             """INSERT INTO service_heartbeats(
@@ -35,7 +39,7 @@ async def _write_heartbeat(database: Database, worker_id: str):
                    is_ready=EXCLUDED.is_ready,
                    capabilities=EXCLUDED.capabilities,
                    last_seen=now()""",
-            (worker_id, video_ready, Jsonb(capabilities)),
+            (worker_id, media_ready, Jsonb(capabilities)),
         )
 
 
