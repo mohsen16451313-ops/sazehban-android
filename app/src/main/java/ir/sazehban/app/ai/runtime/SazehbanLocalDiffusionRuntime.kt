@@ -42,8 +42,10 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
         height: Int = 512,
         steps: Int = 20,
         cfgScale: Float = 7.0f,
-        seed: Long = -1L
+        seed: Long = -1L,
+        threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
     ): LocalImageGenerationResult = withContext(Dispatchers.IO) {
+        require(threads in 1..6) { "تعداد رشته‌های پردازشی تصویر نامعتبر است." }
         require(prompt.isNotBlank()) { "شرح تصویر خالی است." }
         require(prompt.length <= 8_000) { "شرح تصویر بیش از حد طولانی است." }
         require(width in 256..768 && height in 256..768 && width % 64 == 0 && height % 64 == 0) {
@@ -66,7 +68,7 @@ class SazehbanLocalDiffusionRuntime(context: Context) : AutoCloseable {
                 val initialized = try {
                     StableDiffusionBridge.initModel(
                         modelPath = model.file.absolutePath,
-                        threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+                        threads = threads
                     )
                 } catch (error: Throwable) {
                     throw IllegalStateException(

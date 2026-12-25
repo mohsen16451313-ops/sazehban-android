@@ -136,7 +136,8 @@ class LocalDiffusionImageTaskEngine(context: Context) : CreativeTaskEngine {
                     height = height,
                     steps = steps,
                     cfgScale = cfgScale,
-                    seed = seed
+                    seed = seed,
+                    threads = input.task.demand.cpuUnits.coerceIn(1, 6)
                 )
             }
         }

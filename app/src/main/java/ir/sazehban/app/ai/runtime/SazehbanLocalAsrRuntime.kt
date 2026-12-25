@@ -33,7 +33,7 @@ class SazehbanWhisperModelInstaller(context: Context) {
     private val app = context.applicationContext
     private val root = File(app.filesDir, "sazehban-asr/whisper-fa")
 
-    fun installedModel(): InstalledWhisperModel? {
+    private fun resolveModelAssets(): Triple<File, File, File>? {
         if (!root.isDirectory) return null
         fun findUnique(predicate: (File) -> Boolean): File? {
             val matches = mutableListOf<File>()
@@ -47,13 +47,26 @@ class SazehbanWhisperModelInstaller(context: Context) {
             visit(root, 0)
             return matches.singleOrNull()
         }
-        // Model bundles are often wrapped in one or more release-name directories.
-        // Resolve each required asset recursively, but reject ambiguous duplicate files.
+        // Model bundles are often wrapped in release-name directories.
+        // Resolve assets recursively and reject ambiguous duplicates.
         val encoder = findUnique { it.name.contains("encoder", true) && it.extension.equals("onnx", true) }
+            ?: return null
         val decoder = findUnique { it.name.contains("decoder", true) && it.extension.equals("onnx", true) }
-        val tokens = findUnique { it.name.equals("tokens.txt", true) }
-        if (encoder == null || decoder == null || tokens == null || tokens.length() < 100L) return null
-        if (encoder.length() < 1_000_000L || decoder.length() < 1_000_000L) return null
+            ?: return null
+        val tokens = findUnique { it.name.equals("tokens.txt", true) } ?: return null
+        if (tokens.length() < 100L || encoder.length() < 1_000_000L || decoder.length() < 1_000_000L) return null
+        return Triple(encoder, decoder, tokens)
+    }
+
+    /** Fast UI readiness check; does not read or hash gigabytes of model data. */
+    fun hasInstalledModel(): Boolean = resolveModelAssets() != null
+
+    /** Full fingerprints are calculated only for background import/inference work. */
+    fun installedModel(): InstalledWhisperModel? {
+        val assets = resolveModelAssets() ?: return null
+        val encoder = assets.first
+        val decoder = assets.second
+        val tokens = assets.third
         return InstalledWhisperModel(root, encoder, decoder, tokens, sha256(encoder, decoder, tokens))
     }
 

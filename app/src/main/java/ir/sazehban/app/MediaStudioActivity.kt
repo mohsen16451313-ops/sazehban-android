@@ -126,11 +126,11 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     }
     val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
     var selectedSpeechVoiceId by remember { mutableStateOf(PersianSpeechVoices.DEFAULT_ID) }
-    var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedModels().map { it.voiceId }.toSet()) }
-    var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel(selectedSpeechVoiceId) != null) }
+    var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedVoiceIds()) }
+    var speechModelReady by remember { mutableStateOf(speechInstaller.hasInstalledModel(selectedSpeechVoiceId)) }
     var speechModelStatus by remember { mutableStateOf(speechInstaller.statusText(selectedSpeechVoiceId)) }
     val asrInstaller = remember(context) { SazehbanWhisperModelInstaller(context.applicationContext) }
-    var asrModelReady by remember { mutableStateOf(asrInstaller.installedModel() != null) }
+    var asrModelReady by remember { mutableStateOf(asrInstaller.hasInstalledModel()) }
     var asrStatus by remember { mutableStateOf("برای تشخیص گفتار آفلاین، مدل چندزبانه Whisper را وارد کنید.") }
     var asrAudioUri by remember { mutableStateOf<Uri?>(null) }
     var asrBusy by remember { mutableStateOf(false) }
@@ -209,14 +209,14 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 speechModelStatus = "در حال واردکردن مدل گفتار به حافظه خصوصی سازه‌بان…"
                 runCatching { speechInstaller.importModelFolder(treeUri, selectedSpeechVoiceId) }
                     .onSuccess {
-                        installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
-                        speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                        installedSpeechVoiceIds = speechInstaller.installedVoiceIds()
+                        speechModelReady = speechInstaller.hasInstalledModel(selectedSpeechVoiceId)
                         speechModelStatus = speechInstaller.statusText(selectedSpeechVoiceId)
                         status = "مدل صدای انتخاب‌شده وارد شد؛ برای تأیید کیفیت و سازگاری، اجرای واقعی آن باید آزمایش شود."
                     }
                     .onFailure {
-                        installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
-                        speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                        installedSpeechVoiceIds = speechInstaller.installedVoiceIds()
+                        speechModelReady = speechInstaller.hasInstalledModel(selectedSpeechVoiceId)
                         speechModelStatus = it.message ?: "ورود مدل گفتار ناموفق بود."
                         status = speechModelStatus
                     }
@@ -228,8 +228,8 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         if (tree != null) scope.launch {
             asrStatus = "در حال اعتبارسنجی و ورود مدل Whisper…"
             runCatching { asrInstaller.importFolder(tree) }
-                .onSuccess { asrModelReady = true; asrStatus = "مدل Whisper وارد شد؛ اجرا کاملاً محلی است." }
-                .onFailure { asrModelReady = asrInstaller.installedModel() != null; asrStatus = it.message ?: "ورود مدل ASR ناموفق بود." }
+                .onSuccess { asrModelReady = true; asrStatus = "مدل Whisper وارد شد؛ سازگاری و دقت آن باید با آزمون صوت واقعی تأیید شود." }
+                .onFailure { asrModelReady = asrInstaller.hasInstalledModel(); asrStatus = it.message ?: "ورود مدل ASR ناموفق بود." }
         }
     }
     val asrAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -564,13 +564,17 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     val orchestrator = CreativeOrchestratorFactory.create(
                         context = context.applicationContext,
                         organizationId = projectIdentity.organizationId,
-                        budget = CreativeResourceBudget(1, 4, 4096, 0, 0),
+                        budget = CreativeResourceBudget(1, 4, 3072, 0, 0),
                         engineRegistry = CreativeEngineRegistry()
                     )
                     try {
                         val task = CreativeTaskSpec(
                             taskId = "image-generate",
                             engineId = "image.diffusion.local",
+                            demand = ir.sazehban.app.creative.CreativeResourceDemand(
+                                cpuUnits = 4,
+                                ramMb = 3072
+                            ),
                             maxAttempts = 1,
                             idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
                             parameters = mapOf(
@@ -619,8 +623,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             status = "ابتدا متن گویندگی را وارد کنید."
             return
         }
-        val installed = speechInstaller.installedModel(selectedSpeechVoiceId)
-        if (installed == null) {
+        if (!speechInstaller.hasInstalledModel(selectedSpeechVoiceId)) {
             speechModelReady = false
             speechModelStatus = speechInstaller.statusText(selectedSpeechVoiceId)
             status = "برای گویندگی آفلاین، ابتدا پوشه مدل فارسی را وارد کنید."
@@ -919,7 +922,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     enabled = !exporting,
                     onVoiceSelected = { voiceId ->
                         selectedSpeechVoiceId = voiceId
-                        speechModelReady = speechInstaller.installedModel(voiceId) != null
+                        speechModelReady = speechInstaller.hasInstalledModel(voiceId)
                         speechModelStatus = speechInstaller.statusText(voiceId)
                     }
                 )

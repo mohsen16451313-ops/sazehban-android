@@ -51,19 +51,32 @@ class SazehbanSpeechModelInstaller(context: Context) {
     private fun directoryFor(voice: PersianSpeechVoice) =
         File(root, voice.modelFileName.removeSuffix(".onnx"))
 
-    fun installedModel(voiceId: String = PersianSpeechVoices.DEFAULT_ID): InstalledPersianSpeechModel? {
+    /** Fast structural check for UI state; deliberately does not hash large model files. */
+    fun hasInstalledModel(voiceId: String = PersianSpeechVoices.DEFAULT_ID): Boolean {
         val voice = PersianSpeechVoices.find(voiceId)
         val directory = directoryFor(voice)
         val model = File(directory, voice.modelFileName)
         val tokens = File(directory, "tokens.txt")
         val phonemeData = File(directory, "espeak-ng-data")
-        if (!model.isFile || model.length() < 10_000_000L ||
-            !tokens.isFile || tokens.length() < 100L || !phonemeData.isDirectory
-        ) return null
+        return model.isFile && model.length() in 10_000_000L..180_000_000L &&
+            tokens.isFile && tokens.length() >= 100L && phonemeData.isDirectory
+    }
+
+    /** Full model fingerprint is calculated only when a worker prepares inference. */
+    fun installedModel(voiceId: String = PersianSpeechVoices.DEFAULT_ID): InstalledPersianSpeechModel? {
+        if (!hasInstalledModel(voiceId)) return null
+        val voice = PersianSpeechVoices.find(voiceId)
+        val directory = directoryFor(voice)
+        val model = File(directory, voice.modelFileName)
+        val tokens = File(directory, "tokens.txt")
+        val phonemeData = File(directory, "espeak-ng-data")
         return InstalledPersianSpeechModel(
             voice.id, voice.displayName, directory, model, tokens, phonemeData, sha256(model)
         )
     }
+
+    fun installedVoiceIds(): Set<String> =
+        PersianSpeechVoices.all.filter { hasInstalledModel(it.id) }.mapTo(linkedSetOf()) { it.id }
 
     fun installedModels(): List<InstalledPersianSpeechModel> =
         PersianSpeechVoices.all.mapNotNull { installedModel(it.id) }
@@ -192,7 +205,7 @@ class SazehbanSpeechModelInstaller(context: Context) {
 
     fun statusText(voiceId: String = PersianSpeechVoices.DEFAULT_ID): String {
         val voice = PersianSpeechVoices.find(voiceId)
-        return if (installedModel(voice.id) != null) {
+        return if (hasInstalledModel(voice.id)) {
             "مدل صدای ${voice.displayName} وارد شده است؛ سازگاری و اجرای واقعی آن باید با آزمون زنده تأیید شود."
         } else {
             "مدل صدای ${voice.displayName} هنوز وارد نشده است؛ موتور گفتار دستگاه استفاده نمی‌شود."

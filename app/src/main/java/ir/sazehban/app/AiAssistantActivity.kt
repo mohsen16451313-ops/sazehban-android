@@ -88,8 +88,8 @@ private fun AiAssistantScreen(projectName: String) {
     val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
     val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
     var selectedSpeechVoiceId by remember { mutableStateOf(PersianSpeechVoices.DEFAULT_ID) }
-    var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedModels().map { it.voiceId }.toSet()) }
-    var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel(selectedSpeechVoiceId) != null) }
+    var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedVoiceIds()) }
+    var speechModelReady by remember { mutableStateOf(speechInstaller.hasInstalledModel(selectedSpeechVoiceId)) }
     var speechStatus by remember { mutableStateOf(speechInstaller.statusText(selectedSpeechVoiceId)) }
     var speechPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(localLanguageModel) {
@@ -207,13 +207,13 @@ private fun AiAssistantScreen(projectName: String) {
             speechStatus = "در حال واردکردن مدل گفتار به حافظه خصوصی سازه‌بان…"
             runCatching { speechInstaller.importModelFolder(treeUri, selectedSpeechVoiceId) }
                 .onSuccess {
-                    installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
-                    speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                    installedSpeechVoiceIds = speechInstaller.installedVoiceIds()
+                    speechModelReady = speechInstaller.hasInstalledModel(selectedSpeechVoiceId)
                     speechStatus = speechInstaller.statusText(selectedSpeechVoiceId)
                 }
                 .onFailure {
-                    installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
-                    speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                    installedSpeechVoiceIds = speechInstaller.installedVoiceIds()
+                    speechModelReady = speechInstaller.hasInstalledModel(selectedSpeechVoiceId)
                     speechStatus = it.message ?: "ورود مدل گفتار ناموفق بود."
                 }
         }
