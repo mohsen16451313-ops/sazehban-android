@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import socket
 from uuid import uuid4
 
@@ -37,7 +38,7 @@ async def _write_heartbeat(database: Database, worker_id: str):
         await connection.execute(
             """INSERT INTO service_heartbeats(
                    worker_id,worker_type,is_ready,capabilities,last_seen
-               ) VALUES (%s,'media_gpu',%s,%s,now())
+               ) VALUES (%s,'media',%s,%s,now())
                ON CONFLICT (worker_id) DO UPDATE SET
                    is_ready=EXCLUDED.is_ready,
                    capabilities=EXCLUDED.capabilities,
