@@ -14,7 +14,8 @@ from app.ai.providers import configured_engines
 from app.ai.router import EngineRequest, EngineRouter, TaskType
 from app.core.config import get_settings
 from app.core.database import Database
-from app.media.local_diffusion import LocalModelUnavailable, generate_local_video
+from app.media.local_diffusion import LocalModelUnavailable, generate_local_video, generate_local_image
+from app.media.audio import LocalAudioUnavailable
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("sazehban.worker")
@@ -320,3 +321,51 @@ async def run_worker():
 
 if __name__ == "__main__":
     asyncio.run(run_worker())
+
+
+async def process_media_image(database: Database, job: dict, settings):
+    org_id, job_id, payload = job["organization_id"], job["id"], job["payload"]
+    root = Path(os.getenv("SAZEHBAN_MEDIA_ROOT", "/var/lib/sazehban/media")).resolve()
+    relative_key = f"{org_id}/{job_id}.png"
+    destination = (root / relative_key).resolve()
+    if root not in destination.parents:
+        await _fail_job(database, job, "INVALID_MEDIA_PATH", settings, "MEDIA_IMAGE_FAILED", False)
+        return
+    lease_task = asyncio.create_task(_renew_media_lease(database, job))
+    try:
+        await _update_media_progress(database, job, 10)
+        await asyncio.to_thread(generate_local_image, payload["prompt"], destination,
+            int(payload.get("width", 1024)), int(payload.get("height", 1024)),
+            payload.get("negative_prompt"), payload.get("seed"))
+        if not destination.is_file() or destination.stat().st_size < 1024:
+            raise RuntimeError("IMAGE_OUTPUT_INVALID")
+        digest = hashlib.sha256()
+        with destination.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        async with database.connection(org_id) as connection:
+            await connection.execute(
+                """INSERT INTO media_assets(organization_id,job_id,storage_key,mime_type,byte_size,sha256)
+                   VALUES (%s,%s,%s,'image/png',%s,%s)
+                   ON CONFLICT (organization_id,job_id) DO UPDATE SET
+                   storage_key=EXCLUDED.storage_key,byte_size=EXCLUDED.byte_size,
+                   sha256=EXCLUDED.sha256,created_at=now()""",
+                (org_id, job_id, relative_key, destination.stat().st_size, digest.hexdigest()))
+            await connection.execute(
+                """UPDATE background_jobs SET status='succeeded',completed_at=now(),
+                   locked_at=NULL,worker_id=NULL,last_error=NULL,progress_percent=100
+                   WHERE organization_id=%s AND id=%s""", (org_id, job_id))
+            await connection.execute(
+                """INSERT INTO audit_logs(organization_id,actor_type,action,resource_type,
+                   resource_id,request_id,result,metadata)
+                   VALUES (%s,'worker','MEDIA_IMAGE_COMPLETED','background_job',%s,%s,
+                   'success',jsonb_build_object('byte_size',%s,'sha256',%s))""",
+                (org_id, job_id, job_id, destination.stat().st_size, digest.hexdigest()))
+    except Exception as exc:
+        destination.unlink(missing_ok=True)
+        code = getattr(exc, "code", type(exc).__name__.upper())
+        retryable = not isinstance(exc, (LocalModelUnavailable, ValueError))
+        await _fail_job(database, job, code, settings, "MEDIA_IMAGE_FAILED", retryable)
+    finally:
+        lease_task.cancel()
+        await asyncio.gather(lease_task, return_exceptions=True)
