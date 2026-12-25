@@ -11,9 +11,10 @@ def test_chat_history_excludes_the_current_user_turn():
     current_job_id = uuid4()
     captured = {}
 
+    # The SQL orders newest-first; load_chat_history reverses rows for the model.
     rows = [
-        {"role_key": "user", "content": "پرسش قبلی"},
         {"role_key": "assistant", "content": "پاسخ قبلی"},
+        {"role_key": "user", "content": "پرسش قبلی"},
     ]
 
     class Connection:
