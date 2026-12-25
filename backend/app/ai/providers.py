@@ -52,7 +52,11 @@ class OpenAICompatibleEngine:
             response = await self._client.post(
                 f"{self._config.base_url}/chat/completions",
                 headers=({"Authorization": f"Bearer {self._api_key}"}
-                         if self._api_key else {}) | {"Content-Type": "application/json"},
+                         if self._api_key else {}) | {
+                             "Content-Type": "application/json",
+                             # Reused for retries of the same durable queue job.
+                             "Idempotency-Key": request.request_id,
+                         },
                 json={"model": self._config.model,
                       "messages": ([{"role": "system", "content": system}]
                                    + (list(request.context_messages)
