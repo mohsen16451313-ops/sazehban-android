@@ -27,6 +27,11 @@ import androidx.work.WorkManager
 import androidx.lifecycle.Observer
 import ir.sazehban.app.creative.Media3ExportWorker
 import ir.sazehban.app.creative.AndroidGeometryPngRenderer
+import ir.sazehban.app.creative.LocalGifTaskEngine
+import ir.sazehban.app.creative.CreativeOrchestratorFactory
+import ir.sazehban.app.creative.CreativeEngineRegistry
+import ir.sazehban.app.creative.CreativeResourceBudget
+import ir.sazehban.app.creative.CreativeTaskSpec
 import ir.sazehban.app.creative.CreativeMotionPreset
 import ir.sazehban.app.data.CreativeMediaExportEntity
 import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
@@ -109,6 +114,9 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var geometryStatus by remember { mutableStateOf("مدل هندسی پارامتریک آماده است؛ ابعاد بر حسب متر هستند.") }
     var geometryBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var geometryFile by remember { mutableStateOf<File?>(null) }
+    var gifBusy by remember { mutableStateOf(false) }
+    var gifStatus by remember { mutableStateOf("موتور GIF محلی آماده است؛ حداقل دو تصویر لازم است.") }
+    var gifFile by remember { mutableStateOf<File?>(null) }
     DisposableEffect(diffusionRuntime) {
         onDispose {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -331,6 +339,75 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 geometryStatus = "رندر هندسی ناموفق: ${error.message ?: "خطای موتور"}"
             }
             geometryBusy = false
+        }
+    }
+
+    val saveGifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/gif")
+    ) { destination ->
+        val source = gifFile
+        if (destination == null) {
+            gifStatus = "ذخیره GIF لغو شد."
+        } else if (source == null || !source.isFile || source.length() <= 64L) {
+            gifStatus = "فایل GIF معتبر در دسترس نیست."
+        } else {
+            val result = runCatching {
+                context.contentResolver.openOutputStream(destination, "w")?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("فضای ذخیره‌سازی در دسترس نیست.")
+            }
+            gifStatus = if (result.isSuccess) "GIF در محل انتخابی ذخیره شد؛ SHA-256 فایل در موتور کنترل شده است."
+            else "ذخیره GIF ناموفق بود: ${result.exceptionOrNull()?.message ?: "خطای نوشتن"}"
+        }
+    }
+
+    fun createAnimatedGif() {
+        if (gifBusy) return
+        if (images.size !in 2..24) {
+            gifStatus = "برای ساخت GIF بین ۲ تا ۲۴ تصویر انتخاب کنید."
+            return
+        }
+        gifBusy = true
+        gifStatus = "در حال رمزگشایی فریم‌ها و ساخت GIF محلی…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val orchestrator = CreativeOrchestratorFactory.create(
+                        context = context.applicationContext,
+                        organizationId = projectIdentity.organizationId,
+                        budget = CreativeResourceBudget(1, 1, 768, 0, 0),
+                        engineRegistry = CreativeEngineRegistry()
+                    )
+                    try {
+                        val task = CreativeTaskSpec(
+                            taskId = "gif-encode",
+                            engineId = LocalGifTaskEngine.ENGINE_ID,
+                            maxAttempts = 1,
+                            idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
+                            parameters = mapOf(
+                                "frameUris" to images.take(24).joinToString("\\n") { it.toString() },
+                                "frameDelayMs" to "600"
+                            )
+                        )
+                        val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
+                        check(execution.successful) {
+                            execution.failures.joinToString("; ") { it.reason }.ifBlank { "اجرای موتور GIF ناموفق بود." }
+                        }
+                        execution.outputs[task.taskId]?.outputReference
+                            ?.let(::File)?.also { require(it.isFile && it.length() > 64L) }
+                            ?: error("موتور GIF فایل خروجی معتبر برنگرداند.")
+                    } finally {
+                        orchestrator.close()
+                    }
+                }
+            }
+            result.onSuccess { file ->
+                gifFile = file
+                gifStatus = "GIF ساخته شد: ${images.size.coerceAtMost(24)} فریم، ${file.length() / 1024L} کیلوبایت."
+            }.onFailure { error ->
+                gifStatus = "ساخت GIF ناموفق بود: ${error.message ?: "خطای موتور"}"
+            }
+            gifBusy = false
         }
     }
 
@@ -614,6 +691,18 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 }
                 Text(if (images.isEmpty()) "هنوز تصویری انتخاب نشده است." else "${images.size} تصویر انتخاب شده است.")
                 Text("ترتیب خروجی مطابق ترتیب انتخاب فایل‌ها خواهد بود.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    onClick = { createAnimatedGif() },
+                    enabled = !gifBusy && images.size in 2..24,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (gifBusy) "در حال ساخت GIF…" else "ساخت انیمیشن GIF محلی") }
+                if (gifBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(gifStatus, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    onClick = { saveGifLauncher.launch("${projectName.ifBlank { "sazehban" }}_animation.gif") },
+                    enabled = !gifBusy && gifFile != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("ذخیره GIF") }
                 Text("مدت نمایش هر تصویر: ${secondsPerImage} ثانیه")
                 Slider(
                     value = secondsPerImage.toFloat(),

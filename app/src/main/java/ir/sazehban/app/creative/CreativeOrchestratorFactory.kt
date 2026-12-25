@@ -40,6 +40,18 @@ object CreativeOrchestratorFactory {
                 )
             )
         }
+        if (engineRegistry.snapshot().none { it.engineId == LocalGifTaskEngine.ENGINE_ID }) {
+            engineRegistry.register(
+                LocalGifTaskEngine(context.applicationContext),
+                CreativeEngineDescriptor(
+                    engineId = LocalGifTaskEngine.ENGINE_ID,
+                    engineVersion = "1.0.0",
+                    capabilities = setOf("media.gif.encode", "media.animation.local"),
+                    priority = 10,
+                    executionMode = CreativeEngineExecutionMode.LOCAL
+                )
+            )
+        }
         val database = SazehbanDatabase.get(context.applicationContext)
         val healthMonitor = CreativeEngineHealthMonitor(RoomCreativeEngineHealthStore(database))
         val checkpoint = RoomCreativeOrchestrationCheckpoint(database, organizationId)
