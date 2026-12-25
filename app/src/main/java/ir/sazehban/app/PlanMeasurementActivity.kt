@@ -83,6 +83,16 @@ private fun PlanMeasurementScreen(project: String) {
     var dxfBusy by remember { mutableStateOf(false) }
     var dxfStatus by remember { mutableStateOf("برای برداشت اولیه، فایل DXF با واحد مشخص انتخاب کنید.") }
     var dxfReport by remember { mutableStateOf("") }
+    var ifcUri by remember { mutableStateOf<Uri?>(null) }
+    var ifcBusy by remember { mutableStateOf(false) }
+    var ifcStatus by remember { mutableStateOf("برای بررسی ساختار، فایل IFC با فرمت STEP انتخاب کنید.") }
+    var ifcReport by remember { mutableStateOf("") }
+    val ifcPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        ifcUri = uri
+        ifcReport = ""
+        if (uri != null) ifcStatus = "فایل IFC انتخاب شد؛ ساختار STEP و واحدها هنگام تحلیل بررسی می‌شوند."
+    }
+
     val dxfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         dxfUri = uri
         dxfReport = ""
@@ -298,4 +308,55 @@ private fun PlanMeasurementScreen(project: String) {
             }
         }
     }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("بررسی ساختار مدل BIM (IFC)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("استخراج آفلاین پروژه، ساختمان، طبقات، فضاها، عناصر شناخته‌شده، روابط فضایی و فراداده واحدها. این نسخه هندسه سه‌بعدی یا متره مصالح تولید نمی‌کند.")
+                Button(onClick = { ifcPicker.launch(arrayOf("application/octet-stream", "application/step", "model/ifc", "*/*")) },
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(if (ifcUri == null) "انتخاب فایل IFC" else "تغییر فایل IFC")
+                }
+                Button(
+                    enabled = ifcUri != null && !ifcBusy,
+                    onClick = {
+                        val uri = ifcUri ?: return@Button
+                        ifcBusy = true
+                        ifcStatus = "در حال خواندن ساختار IFC و کنترل روابط..."
+                        scope.launch {
+                            try {
+                                val identity = ProjectIdentity.fromProjectName(project)
+                                val report = withContext(Dispatchers.IO) {
+                                    val orchestrator = CreativeOrchestratorFactory.create(
+                                        context = context,
+                                        organizationId = identity.organizationId,
+                                        budget = CreativeResourceBudget(1, 1, 768, 0, 0),
+                                        engineRegistry = CreativeEngineRegistry()
+                                    )
+                                    try {
+                                        val task = CreativeTaskSpec(
+                                            taskId = "ifc-metadata",
+                                            engineId = "bim.ifc.metadata.local",
+                                            maxAttempts = 1,
+                                            idempotencyKey = UUID.randomUUID().toString(),
+                                            parameters = mapOf("sourceUri" to uri.toString())
+                                        )
+                                        val result = orchestrator.execute(identity.projectId, listOf(task))
+                                        val output = result.outputs[task.taskId]
+                                            ?: error(result.failures.joinToString { it.reason }.ifBlank { "خروجی موتور IFC دریافت نشد." })
+                                        File(output.outputReference).readText(Charsets.UTF_8)
+                                    } finally { orchestrator.close() }
+                                }
+                                ifcReport = report
+                                ifcStatus = "ساختار IFC بررسی شد؛ گزارش فقط فراداده است و متره هندسی محسوب نمی‌شود."
+                            } catch (error: Exception) {
+                                ifcStatus = "تحلیل IFC ناموفق بود: ${error.message ?: "خطای نامشخص"}"
+                            } finally { ifcBusy = false }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (ifcBusy) "در حال بررسی..." else "تحلیل ساختار IFC") }
+                Text(ifcStatus, color = if (ifcStatus.startsWith("تحلیل IFC ناموفق")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                if (ifcReport.isNotBlank()) Text(ifcReport, style = MaterialTheme.typography.bodySmall)
+            }
+        }
 }
