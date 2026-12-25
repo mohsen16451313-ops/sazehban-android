@@ -83,3 +83,23 @@ def test_self_hosted_provider_rejects_plain_http_public_host():
             '"base_url":"http://inference.example.com/v1","model":"m",'
             '"auth_required":false}]'
         )
+
+
+def test_local_provider_is_selected_when_external_ai_is_disabled():
+    import asyncio
+    from app.ai.providers import configured_engines
+    from app.core.config import _provider_configs
+
+    configs = _provider_configs(
+        '[{"provider_key":"qwen-local","provider_type":"self_hosted",'
+        '"base_url":"https://qwen.internal/v1","model":"Qwen/Qwen4-35B-A3B",'
+        '"auth_required":false,"tasks":["text","code"]},'
+        '{"provider_key":"external","provider_type":"external",'
+        '"base_url":"https://api.example.com/v1","model":"external-model",'
+        '"api_key_env":"TEST_EXTERNAL_KEY","tasks":["text"]}]'
+    )
+    engines = configured_engines(configs, external_enabled=False, local_enabled=True)
+    try:
+        assert [engine.provider_key for engine in engines] == ["qwen-local"]
+    finally:
+        asyncio.run(engines[0].close())
