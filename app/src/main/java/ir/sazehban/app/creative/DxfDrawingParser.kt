@@ -86,7 +86,37 @@ object DxfDrawingParser {
                     fields.getOrPut(fieldCode) { mutableListOf() }.add(fieldValue.trim())
                     cursor++
                 }
-                parseEntity(type, fields)?.let { entities += it }
+                if (type == "POLYLINE") {
+                    val flags = fields[70]?.firstOrNull()?.toIntOrNull() ?: 0
+                    require(flags and (8 or 16 or 64) == 0) {
+                        "چندخطی سه‌بعدی یا دارای مختصات غیرصفحه‌ای فعلاً پشتیبانی نمی‌شود."
+                    }
+                    val points = mutableListOf<Pair<Double, Double>>()
+                    while (cursor < codes.size && codes[cursor].first == 0 && codes[cursor].second.uppercase() == "VERTEX") {
+                        cursor++
+                        val vertexFields = linkedMapOf<Int, MutableList<String>>()
+                        while (cursor < codes.size && codes[cursor].first != 0) {
+                            val (vertexCode, vertexValue) = codes[cursor]
+                            vertexFields.getOrPut(vertexCode) { mutableListOf() }.add(vertexValue.trim())
+                            cursor++
+                        }
+                        fun coordinate(code: Int): Double =
+                            vertexFields[code]?.firstOrNull()?.toDoubleOrNull()?.takeIf(Double::isFinite)
+                                ?: throw IllegalArgumentException("مختصات چندخطی قدیمی در کد $code نامعتبر است.")
+                        points += coordinate(10) to coordinate(20)
+                    }
+                    require(cursor < codes.size && codes[cursor].first == 0 &&
+                        codes[cursor].second.uppercase() == "SEQEND") {
+                        "پایان دنباله چندخطی قدیمی DXF (SEQEND) پیدا نشد."
+                    }
+                    cursor++
+                    while (cursor < codes.size && codes[cursor].first != 0) cursor++
+                    require(points.size >= 2) { "چندخطی قدیمی DXF کمتر از دو رأس دارد." }
+                    val layer = fields[8]?.firstOrNull()?.ifBlank { "0" } ?: "0"
+                    entities += DxfEntity.Polyline(points, (flags and 1) != 0, layer)
+                } else {
+                    parseEntity(type, fields)?.let { entities += it }
+                }
                 require(entities.size <= MAX_ENTITIES) { "تعداد اجزای DXF از حد مجاز بیشتر است." }
                 continue
             }
