@@ -72,6 +72,18 @@ jobs:
           test -f app/src/main/AndroidManifest.xml
       - name: Run governance and unit tests
         run: gradle testDebugUnitTest --stacktrace
+      - name: Assert APK publication remains hard-locked
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq "SAZEHBAN_RELEASE_GATE_PASSED: 'false'" .github/workflows/android-apk.yml
+          LOCK_COUNT="$(grep -Fc 'if: ${{ false }}' .github/workflows/android-apk.yml)"
+          test "$LOCK_COUNT" -eq 4
+          if grep -E 'name:.*debug.*' .github/workflows/android-apk.yml | grep -q 'sazehban-'; then
+            echo "::error::A debug APK artifact name must not be published."
+            exit 1
+          fi
+          echo "Release signing/build/verification/upload are hard-locked; debug APK upload is absent."
       - name: Enable KVM access for Android Emulator
         run: |
           if [[ ! -e /dev/kvm ]]; then
