@@ -35,6 +35,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ir.sazehban.app.creative.CreativeOrchestratorFactory
+import ir.sazehban.app.creative.CreativeEngineRegistry
+import ir.sazehban.app.creative.CreativeResourceBudget
+import ir.sazehban.app.creative.CreativeTaskSpec
+import java.util.UUID
+import java.io.File
 
 private data class NormalizedPlanPoint(val x: Float, val y: Float)
 
@@ -70,6 +79,15 @@ private fun PlanMeasurementScreen(project: String) {
     var metersPerPixel by remember { mutableStateOf<Double?>(null) }
     var message by remember { mutableStateOf("") }
     var savedCount by remember { mutableIntStateOf(0) }
+    var dxfUri by remember { mutableStateOf<Uri?>(null) }
+    var dxfBusy by remember { mutableStateOf(false) }
+    var dxfStatus by remember { mutableStateOf("برای برداشت اولیه، فایل DXF با واحد مشخص انتخاب کنید.") }
+    var dxfReport by remember { mutableStateOf("") }
+    val dxfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        dxfUri = uri
+        dxfReport = ""
+        if (uri != null) dxfStatus = "فایل DXF انتخاب شد؛ واحد فایل هنگام تحلیل اعتبارسنجی می‌شود."
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -229,5 +247,55 @@ private fun PlanMeasurementScreen(project: String) {
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodySmall
         )
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("برداشت اولیه از فایل CAD (DXF)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("پشتیبانی فعلی: LINE، LWPOLYLINE، CIRCLE، ARC و TEXT. واحد نامشخص یا ناشناخته حدس زده نمی‌شود.")
+                Button(onClick = { dxfPicker.launch(arrayOf("application/dxf", "application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (dxfUri == null) "انتخاب فایل DXF" else "تغییر فایل DXF")
+                }
+                Button(
+                    enabled = dxfUri != null && !dxfBusy,
+                    onClick = {
+                        val uri = dxfUri ?: return@Button
+                        dxfBusy = true
+                        dxfStatus = "در حال تحلیل هندسه و محاسبه برداشت اولیه..."
+                        scope.launch {
+                            try {
+                                val identity = ProjectIdentity.fromProjectName(project)
+                                val report = withContext(Dispatchers.IO) {
+                                    val orchestrator = CreativeOrchestratorFactory.create(
+                                        context = context,
+                                        organizationId = identity.organizationId,
+                                        budget = CreativeResourceBudget(1, 1, 512, 0, 0),
+                                        engineRegistry = CreativeEngineRegistry()
+                                    )
+                                    try {
+                                        val task = CreativeTaskSpec(
+                                            taskId = "dxf-parse",
+                                            engineId = "cad.dxf.parse.local",
+                                            maxAttempts = 1,
+                                            idempotencyKey = UUID.randomUUID().toString(),
+                                            parameters = mapOf("sourceUri" to uri.toString())
+                                        )
+                                        val result = orchestrator.execute(identity.projectId, listOf(task))
+                                        val output = result.outputs[task.taskId]
+                                            ?: error(result.failures.joinToString { it.reason }.ifBlank { "خروجی موتور DXF دریافت نشد." })
+                                        File(output.outputReference).readText(Charsets.UTF_8)
+                                    } finally { orchestrator.close() }
+                                }
+                                dxfReport = report
+                                dxfStatus = "برداشت اولیه انجام شد. مقادیر برای استفاده قطعی نیازمند تأیید مهندس هستند."
+                            } catch (error: Exception) {
+                                dxfStatus = "تحلیل DXF ناموفق بود: ${error.message ?: "خطای نامشخص"}"
+                            } finally { dxfBusy = false }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (dxfBusy) "در حال تحلیل..." else "تحلیل و محاسبه برداشت") }
+                Text(dxfStatus, color = if (dxfStatus.startsWith("تحلیل DXF ناموفق")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                if (dxfReport.isNotBlank()) Text(dxfReport, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
