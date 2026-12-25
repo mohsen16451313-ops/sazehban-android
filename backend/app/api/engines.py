@@ -18,21 +18,29 @@ router = APIRouter(prefix="/api/v1", tags=["engines"])
 def engine_status(settings: Settings, media_capabilities: dict | None = None) -> dict:
     providers = []
     for provider in sorted(settings.providers, key=lambda item: item.priority):
-        credential_ready = bool(os.getenv(provider.api_key_env, ""))
-        if not settings.external_ai_enabled:
-            state = "policy_disabled"
-        elif not provider.enabled:
+        credential_ready = (bool(os.getenv(provider.api_key_env, "")) if provider.api_key_env else False)
+        policy_enabled = (
+            settings.external_ai_enabled if provider.provider_type == "external"
+            else settings.local_ai_enabled
+        )
+        if not provider.enabled:
             state = "disabled"
-        elif not credential_ready:
+        elif not policy_enabled:
+            state = "policy_disabled"
+        elif provider.auth_required and not credential_ready:
             state = "credential_missing"
         else:
             state = "ready"
+        if not provider.auth_required:
+            credential_ready = True
         providers.append({
             "provider_key": provider.provider_key,
+            "provider_type": provider.provider_type,
             "model": provider.model,
             "tasks": list(provider.tasks),
             "priority": provider.priority,
             "enabled": provider.enabled,
+            "auth_required": provider.auth_required,
             "credential_ready": credential_ready,
             "status": state,
         })
@@ -52,6 +60,7 @@ def engine_status(settings: Settings, media_capabilities: dict | None = None) ->
     worker_online = bool(media.get("worker_online", False))
     return {
         "external_processing_enabled": settings.external_ai_enabled,
+        "local_processing_enabled": settings.local_ai_enabled,
         "router_status": "ready" if text_ready else "not_ready",
         "supported_tasks": ["text", "code"],
         "planned_tasks": ["media_image", "media_audio", "math"],
