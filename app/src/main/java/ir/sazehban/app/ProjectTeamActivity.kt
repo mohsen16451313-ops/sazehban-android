@@ -88,9 +88,9 @@ private fun buildOperationsEmployeeSnapshot(prefs:android.content.SharedPreferen
   OutlinedTextField(name,{name=it},label={Text("نام و نام خانوادگی")},modifier=Modifier.fillMaxWidth())
   OutlinedButton(onClick={showTeamAdvanced=!showTeamAdvanced},modifier=Modifier.fillMaxWidth()){Text(if(showTeamAdvanced)"بستن تنظیمات تکمیلی" else "اطلاعات تماس و دسترسی‌ها · اختیاری")}
   var deptOpen by remember{mutableStateOf(false)}
-  ExposedDropdownMenuBox(expanded=deptOpen,onExpandedChange={deptOpen=!deptOpen}){OutlinedTextField(department,{},readOnly=true,label={Text("واحد سازمانی")},modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(expanded=deptOpen,onDismissRequest={deptOpen=false}){departments.forEach{DropdownMenuItem(text={Text(it)},onClick={department=it;deptOpen=false})}}}
+  ExposedDropdownMenuBox(expanded=deptOpen,onExpandedChange={deptOpen=!deptOpen}){OutlinedTextField(department,{},readOnly=true,label={Text("واحد سازمانی")},modifier=Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth());ExposedDropdownMenu(expanded=deptOpen,onDismissRequest={deptOpen=false}){departments.forEach{DropdownMenuItem(text={Text(it)},onClick={department=it;deptOpen=false})}}}
   var roleOpen by remember{mutableStateOf(false)}
-  ExposedDropdownMenuBox(expanded=roleOpen,onExpandedChange={roleOpen=!roleOpen}){OutlinedTextField(role,{},readOnly=true,label={Text("سمت")},modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(expanded=roleOpen,onDismissRequest={roleOpen=false}){roles.forEach{DropdownMenuItem(text={Text(it)},onClick={role=it;roleOpen=false})}}}
+  ExposedDropdownMenuBox(expanded=roleOpen,onExpandedChange={roleOpen=!roleOpen}){OutlinedTextField(role,{},readOnly=true,label={Text("سمت")},modifier=Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth());ExposedDropdownMenu(expanded=roleOpen,onDismissRequest={roleOpen=false}){roles.forEach{DropdownMenuItem(text={Text(it)},onClick={role=it;roleOpen=false})}}}
   if(showTeamAdvanced){
       OutlinedTextField(phone,{phone=it},label={Text("شماره تماس اختیاری")},modifier=Modifier.fillMaxWidth())
       Text("دسترسی‌های موردنیاز")
