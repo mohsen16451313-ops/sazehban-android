@@ -1,9 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <!-- Authentication/session material and local archives are never cloud backed up. -->
         <exclude domain="sharedpref" path="sazehban_backend_connection.xml" />
+        <exclude domain="sharedpref" path="sazehban_ai_secure.xml" />
+        <exclude domain="file" path="automatic-backups/" />
+        <!-- On-device model weights are re-importable and may be several gigabytes. -->
+        <exclude domain="file" path="local-ai-models/" />
+        <exclude domain="file" path="local-diffusion-models/" />
+        <exclude domain="file" path="sazehban-asr/" />
+        <exclude domain="file" path="sazehban-speech/" />
+        <exclude domain="file" path="sazehban-ocr/" />
     </cloud-backup>
     <device-transfer>
+        <!-- Never migrate authentication/session material or private backup archives. -->
         <exclude domain="sharedpref" path="sazehban_backend_connection.xml" />
+        <exclude domain="sharedpref" path="sazehban_ai_secure.xml" />
+        <exclude domain="file" path="automatic-backups/" />
+        <!-- Model weights are intentionally re-imported on the destination device. -->
+        <exclude domain="file" path="local-ai-models/" />
+        <exclude domain="file" path="local-diffusion-models/" />
+        <exclude domain="file" path="sazehban-asr/" />
+        <exclude domain="file" path="sazehban-speech/" />
+        <exclude domain="file" path="sazehban-ocr/" />
     </device-transfer>
 </data-extraction-rules>
