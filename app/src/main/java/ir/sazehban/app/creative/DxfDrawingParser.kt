@@ -36,6 +36,8 @@ data class DxfDrawing(val entities: List<DxfEntity>, val measurement: DxfMeasure
 object DxfDrawingParser {
     private const val MAX_SOURCE_CHARS = 10_000_000
     private const val MAX_ENTITIES = 100_000
+    private const val MAX_POLYLINE_VERTICES = 100_000
+    private const val MAX_ABS_COORDINATE = 1.0e12
 
     fun parse(source: String): DxfDrawing {
         require(source.isNotBlank() && source.length <= MAX_SOURCE_CHARS) { "فایل DXF خالی یا بیش از حد بزرگ است." }
@@ -101,9 +103,12 @@ object DxfDrawingParser {
                             cursor++
                         }
                         fun coordinate(code: Int): Double =
-                            vertexFields[code]?.firstOrNull()?.toDoubleOrNull()?.takeIf(Double::isFinite)
+                            val value = vertexFields[code]?.firstOrNull()?.toDoubleOrNull()
                                 ?: throw IllegalArgumentException("مختصات چندخطی قدیمی در کد $code نامعتبر است.")
+                            require(value.isFinite() && abs(value) <= MAX_ABS_COORDINATE) { "مختصات چندخطی قدیمی خارج از محدوده عددی امن است." }
+                            value
                         points += coordinate(10) to coordinate(20)
+                        require(points.size <= MAX_POLYLINE_VERTICES) { "تعداد رأس‌های چندخطی از حد مجاز بیشتر است." }
                     }
                     require(cursor < codes.size && codes[cursor].first == 0 &&
                         codes[cursor].second.uppercase() == "SEQEND") {
@@ -130,16 +135,18 @@ object DxfDrawingParser {
     private fun parseEntity(type: String, f: Map<Int, List<String>>): DxfEntity? {
         fun number(code: Int, default: Double? = null): Double {
             val raw = f[code]?.firstOrNull()
-            return raw?.toDoubleOrNull()?.takeIf { it.isFinite() }
-                ?: default ?: throw IllegalArgumentException("مقدار عددی کد $code در DXF معتبر نیست.")
+            val value = raw?.toDoubleOrNull() ?: default
+                ?: throw IllegalArgumentException("مقدار عددی کد $code در DXF معتبر نیست.")
+            require(value.isFinite() && abs(value) <= MAX_ABS_COORDINATE) { "مقدار عددی کد $code در DXF خارج از محدوده امن است." }
+            return value
         }
         val layer = f[8]?.firstOrNull()?.ifBlank { "0" } ?: "0"
         return when (type) {
             "LINE" -> DxfEntity.Line(number(10), number(20), number(11), number(21), layer)
             "LWPOLYLINE" -> {
-                val xs = f[10].orEmpty().map { it.toDoubleOrNull()?.takeIf(Double::isFinite) ?: error("مختصات X چندخطی نامعتبر است.") }
-                val ys = f[20].orEmpty().map { it.toDoubleOrNull()?.takeIf(Double::isFinite) ?: error("مختصات Y چندخطی نامعتبر است.") }
-                require(xs.size >= 2 && xs.size == ys.size) { "چندخطی DXF مختصات ناقص دارد." }
+                val xs = f[10].orEmpty().map { raw -> raw.toDoubleOrNull()?.takeIf { it.isFinite() && abs(it) <= MAX_ABS_COORDINATE } ?: error("مختصات X چندخطی نامعتبر یا خارج از محدوده است.") }
+                val ys = f[20].orEmpty().map { raw -> raw.toDoubleOrNull()?.takeIf { it.isFinite() && abs(it) <= MAX_ABS_COORDINATE } ?: error("مختصات Y چندخطی نامعتبر یا خارج از محدوده است.") }
+                require(xs.size >= 2 && xs.size == ys.size && xs.size <= MAX_POLYLINE_VERTICES) { "چندخطی DXF مختصات ناقص یا بیش از حد مجاز دارد." }
                 DxfEntity.Polyline(xs.indices.map { xs[it] to ys[it] }, ((f[70]?.firstOrNull()?.toIntOrNull() ?: 0) and 1) != 0, layer)
             }
             "CIRCLE" -> DxfEntity.Circle(number(10), number(20), number(40).also { require(it > 0) }, layer)
@@ -180,8 +187,22 @@ object DxfDrawingParser {
                     for (n in 0 until p.lastIndex) polyline += kotlin.math.hypot(p[n + 1].first - p[n].first, p[n + 1].second - p[n].second) * scale
                     if (entity.closed) {
                         polyline += kotlin.math.hypot(p.first().first - p.last().first, p.first().second - p.last().second) * scale
+                        // Translate to the first vertex before applying the shoelace formula.
+                        // This avoids catastrophic cancellation for plans with large world coordinates.
+                        val originX = p.first().first
+                        val originY = p.first().second
                         var twice = 0.0
-                        p.indices.forEach { n -> val a=p[n]; val b=p[(n+1)%p.size]; twice += a.first*b.second-b.first*a.second }
+                        var compensation = 0.0
+                        p.indices.forEach { n ->
+                            val a = p[n]
+                            val b = p[(n + 1) % p.size]
+                            val term = (a.first - originX) * (b.second - originY) -
+                                (b.first - originX) * (a.second - originY)
+                            val corrected = term - compensation
+                            val next = twice + corrected
+                            compensation = (next - twice) - corrected
+                            twice = next
+                        }
                         area += abs(twice) * 0.5 * scale * scale
                     }
                     points += p
