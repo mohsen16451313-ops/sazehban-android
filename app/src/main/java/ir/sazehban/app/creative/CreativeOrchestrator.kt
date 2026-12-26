@@ -319,11 +319,9 @@ class CreativeOrchestrator(
                     val completed = future.get()
                     outputs[task.taskId] = completed.output
                     synchronized(circuitStateLock) {
-                        synchronized(circuitStateLock) {
-                            consecutiveFailures[task.engineId] = 0
-                            openCircuitsUntil.remove(task.engineId)
-                            halfOpenProbes.remove(task.engineId)
-                        }
+                        consecutiveFailures[task.engineId] = 0
+                        openCircuitsUntil.remove(task.engineId)
+                        halfOpenProbes.remove(task.engineId)
                     }
                 } catch (error: ExecutionException) {
                     val cause = error.cause ?: error
@@ -337,9 +335,11 @@ class CreativeOrchestrator(
                         // Generation succeeded. Only durable persistence failed:
                         // do not penalize the engine, open its circuit, or call markFailed
                         // against the same persistence backend that just failed.
-                        consecutiveFailures[task.engineId] = 0
-                        openCircuitsUntil.remove(task.engineId)
-                        halfOpenProbes.remove(task.engineId)
+                        synchronized(circuitStateLock) {
+                            consecutiveFailures[task.engineId] = 0
+                            openCircuitsUntil.remove(task.engineId)
+                            halfOpenProbes.remove(task.engineId)
+                        }
                         val message = cause.message?.take(500) ?: "ذخیره checkpoint ناموفق بود."
                         failures += CreativeTaskFailure(task.taskId, message, 1)
                         continue
