@@ -303,7 +303,7 @@ private fun PlanMeasurementScreen(project: String) {
                                 dxfPreview?.recycle()
                                 dxfPreview = report.first
                                 dxfReport = report.second
-                                dxfStatus = "نقشه واقعی رندر شد؛ برداشت اولیه آماده بررسی است. شناسه صحت تصویر: \${report.third.take(12)}"
+                                dxfStatus = "نقشه واقعی رندر شد؛ برداشت اولیه آماده بررسی است. شناسه صحت تصویر: ${report.third.take(12)}"
                             } catch (error: Exception) {
                                 dxfStatus = "تحلیل DXF ناموفق بود: ${error.message ?: "خطای نامشخص"}"
                             } finally { dxfBusy = false }
