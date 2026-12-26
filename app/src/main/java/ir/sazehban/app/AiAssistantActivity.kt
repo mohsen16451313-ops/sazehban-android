@@ -266,22 +266,22 @@ private fun AiAssistantScreen(projectName: String) {
         val asksForVideo = Regex("(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ).{0,80}(بساز|تولید کن|درست کن)|(بساز|تولید کن|درست کن).{0,80}(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ)")
             .containsMatchIn(normalizedText)
         if (asksForVideo && !SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(false)) {
+            // A chat command must never navigate away to the legacy manual studio.
+            // Until the complete prompt-to-scenes-to-video pipeline is available,
+            // fail honestly in this conversation instead of claiming an export.
             busy = true
             prompt = ""
-            val message = "استودیوی ساخت MP4 باز می‌شود. برای ساخت فایل واقعی، تصاویر صحنه‌ها را انتخاب کن؛ در صورت نیاز گویندگی و موسیقی را هم اضافه کن. توجه: این مسیر تدوین واقعی تصاویر و صداست، نه تولید مولد صحنه‌های ویدئویی از متن."
+            generatedVideoUri = null
+            val message = "موتور تولید فیلم از متن هنوز روی این دستگاه آماده نیست؛ هیچ فیلمی ساخته نشده است."
             answer = message
-            status = "در حال بازکردن استودیوی ساخت ویدئو…"
+            status = "تولید ویدئو در همین گفتگو در دسترس نیست."
             scope.launch {
                 try {
                     val sessionId = ensureChatSession(normalizedText)
                     persistChatMessage(sessionId, "USER", normalizedText)
-                    context.startActivity(Intent(context, MediaStudioActivity::class.java))
                     persistChatMessage(sessionId, "ASSISTANT", message)
-                    status = "استودیوی ساخت MP4 باز شد؛ برای خروجی واقعی، رسانه‌های ورودی را انتخاب کن."
                 } catch (error: Exception) {
-                    val failure = "بازکردن استودیوی ویدئو ناموفق بود: " + (error.message ?: "خطای نامشخص")
-                    answer = failure
-                    status = failure
+                    status = error.message ?: "ثبت درخواست ناموفق بود."
                 } finally {
                     busy = false
                 }
@@ -808,38 +808,6 @@ private fun AiAssistantScreen(projectName: String) {
                             }
                         }
                     }
-                }
-            } else if (chatMessages.isEmpty()) {
-                Spacer(Modifier.height(72.dp))
-                Text(
-                    "سلام! چه کاری برایتان انجام بدهم؟",
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    "درخواستتان را همین‌جا بنویسید؛ مثلاً «یک فیلم سینمایی درباره تخت‌جمشید با گویندگی فارسی بساز».",
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            prompt = "یک فیلم سینمایی ۱۲ ثانیه‌ای درباره تخت‌جمشید بساز؛ با روایت فارسی، موسیقی اصیل و سه صحنه پیوسته."
-                            status = "شرح آماده شد؛ اما موتور تولید ویدئوی مولد محلی هنوز یکپارچه و روی دستگاه واقعی تأیید نشده است. ارسال این درخواست هیچ اتصال سروری ایجاد نمی‌کند."
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("ساخت فیلم با متن") }
-                    OutlinedButton(
-                        onClick = {
-                            context.startActivity(Intent(context, MediaStudioActivity::class.java))
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("تدوین از تصاویر") }
                 }
             }
 
