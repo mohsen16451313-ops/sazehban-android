@@ -42,8 +42,26 @@ class UnifiedAiStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val project = ProjectIdentity.fromIntent(intent).projectName
-        startActivity(Intent(this, AiAssistantActivity::class.java).putExtra("project_name", project))
-        finish()
+        setContent {
+            SazehbanTheme {
+                UnifiedAiStudioScreen(
+                    projectName = project,
+                    localModelStatus = "",
+                    onOpenAssistant = {
+                        startActivity(
+                            Intent(this, AiAssistantActivity::class.java)
+                                .putExtra("project_name", project)
+                        )
+                    },
+                    onOpenMedia = {
+                        startActivity(
+                            Intent(this, MediaStudioActivity::class.java)
+                                .putExtra("project_name", project)
+                        )
+                    }
+                )
+            }
+        }
     }
 }
 
