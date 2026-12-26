@@ -87,7 +87,10 @@ object GeometrySceneRenderer {
         require(width.toLong() * height <= 4_194_304L)
         val camera = scene.camera
         val forward = (camera.target - camera.position).normalized()
-        val right = forward.cross(GeometryVec3(0.0, 0.0, 1.0)).normalized()
+        val worldUp = GeometryVec3(0.0, 0.0, 1.0)
+        // Avoid a singular camera basis when the view direction is parallel to Z.
+        val referenceUp = if (abs(forward.dot(worldUp)) > 0.98) GeometryVec3(0.0, 1.0, 0.0) else worldUp
+        val right = forward.cross(referenceUp).normalized()
         val up = right.cross(forward).normalized()
         val focal = (height * 0.5) / kotlin.math.tan(Math.toRadians(camera.verticalFovDegrees) * 0.5)
         val pixels = IntArray(width * height) { scene.backgroundArgb }
