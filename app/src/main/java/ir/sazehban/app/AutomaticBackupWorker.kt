@@ -23,7 +23,7 @@ import java.util.zip.ZipFile
  * storage are deliberately excluded: they are large/re-importable or explicitly marked sensitive.
  *
  * The archive remains in app-private storage. It is not an off-device backup.
- * The encrypted API-key preference is deliberately excluded.
+ * Authentication/session preferences and encrypted API-key material are deliberately excluded.
  */
 class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
 
@@ -87,8 +87,8 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                 val filesRoot = context.filesDir
                 addDirectory(zip, filesRoot, filesRoot, "files", checksums)
 
-                // Preserve app preferences needed to reconstruct the local workspace, but never
-                // export the encrypted API-key blob or its Keystore-bound metadata.
+                // Preserve workspace preferences, but never export authentication/session
+                // credentials or encrypted API-key material tied to Android Keystore.
                 val preferencesDir = File(context.applicationInfo.dataDir, "shared_prefs")
                 if (preferencesDir.exists()) {
                     preferencesDir.listFiles()?.filter {
