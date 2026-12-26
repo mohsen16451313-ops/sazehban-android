@@ -84,6 +84,21 @@ private fun PlanMeasurementScreen(project: String) {
     var dxfStatus by remember { mutableStateOf("برای برداشت اولیه، فایل DXF با واحد مشخص انتخاب کنید.") }
     var dxfReport by remember { mutableStateOf("") }
     var dxfPreview by remember { mutableStateOf<Bitmap?>(null) }
+
+    // Bitmap ownership follows Compose state: replaced previews and screen teardown
+    // release their native pixel buffers instead of accumulating memory.
+    DisposableEffect(bitmap) {
+        val ownedBitmap = bitmap
+        onDispose {
+            if (ownedBitmap != null && !ownedBitmap.isRecycled) ownedBitmap.recycle()
+        }
+    }
+    DisposableEffect(dxfPreview) {
+        val ownedPreview = dxfPreview
+        onDispose {
+            if (ownedPreview != null && !ownedPreview.isRecycled) ownedPreview.recycle()
+        }
+    }
     var ifcUri by remember { mutableStateOf<Uri?>(null) }
     var ifcBusy by remember { mutableStateOf(false) }
     var ifcStatus by remember { mutableStateOf("برای بررسی ساختار، فایل IFC با فرمت STEP انتخاب کنید.") }
@@ -300,7 +315,6 @@ private fun PlanMeasurementScreen(project: String) {
                                         Triple(previewBitmap, reportFile.readText(Charsets.UTF_8), output.metadata["sha256"].orEmpty())
                                     } finally { orchestrator.close() }
                                 }
-                                dxfPreview?.recycle()
                                 dxfPreview = report.first
                                 dxfReport = report.second
                                 dxfStatus = "نقشه واقعی رندر شد؛ برداشت اولیه آماده بررسی است. شناسه صحت تصویر: ${report.third.take(12)}"
