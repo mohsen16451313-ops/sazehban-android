@@ -17,12 +17,15 @@ import org.json.JSONObject
 import java.util.Locale
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
+
+private const val MAX_PRICE_FEED_BYTES = 1_048_576
 
 private data class EstItem(val key:String,val title:String,val unit:String,val factor:Double,val note:String)
 private val estimateCities = listOf("شیراز","تهران","اصفهان","مشهد","تبریز","کرج","اهواز","قم","کرمان","یزد","رشت","بندرعباس")
@@ -215,14 +218,42 @@ private fun BuildingEstimatorScreen(projectName:String){
         Text(tr("قالب منبع: {\"city\":\"شیراز\",\"currency\":\"IRR\",\"updatedAt\":\"2026-12-21T10:00:00Z\",\"prices\":{\"concrete\":45000000,\"rebar\":420000}}"),style=MaterialTheme.typography.bodySmall)
         Text(tr("آخرین به‌روزرسانی: ")+(priceUpdatedAt.ifBlank{"هنوز دریافت نشده"})+" | منبع: "+priceSource,style=MaterialTheme.typography.bodySmall)
         Button(onClick={
-            save()
-            if(priceFeedUrl.isBlank()){notice="ابتدا نشانی منبع قیمت معتبر را وارد کن."} else scope.launch {
+            if(!save()) { /* save() reports the validation or persistence error. */ }
+            else if(priceFeedUrl.isBlank()){notice="ابتدا نشانی منبع قیمت معتبر را وارد کن."} else scope.launch {
                 notice="در حال دریافت قیمت‌های روز..."
                 try {
                     val payload=withContext(Dispatchers.IO){
                         if(!priceFeedUrl.startsWith("https://", ignoreCase=true)) throw IllegalStateException("برای امنیت، نشانی منبع باید با HTTPS شروع شود.")
-                        val connection=(URL(priceFeedUrl).openConnection() as HttpURLConnection).apply{requestMethod="GET";connectTimeout=12000;readTimeout=12000;setRequestProperty("Accept","application/json")}
-                        try { if(connection.responseCode !in 200..299) throw IllegalStateException("خطای سرور: ${connection.responseCode}"); connection.inputStream.bufferedReader().use{it.readText()} } finally { connection.disconnect() }
+                        val url = URL(priceFeedUrl)
+                        if (!url.protocol.equals("https", ignoreCase = true) || url.userInfo != null) {
+                            throw IllegalStateException("نشانی منبع باید HTTPS و بدون اطلاعات ورود در URL باشد.")
+                        }
+                        val connection=(url.openConnection() as HttpURLConnection).apply {
+                            requestMethod="GET"; connectTimeout=12000; readTimeout=12000
+                            instanceFollowRedirects=false; useCaches=false
+                            setRequestProperty("Accept","application/json")
+                        }
+                        try {
+                            if(connection.responseCode !in 200..299) throw IllegalStateException("خطای سرور یا تغییرمسیر غیرمجاز: ${connection.responseCode}")
+                            val contentType=connection.contentType.orEmpty().substringBefore(';').trim()
+                            if(contentType.isNotBlank() && contentType !in setOf("application/json","application/ld+json")) {
+                                throw IllegalStateException("نوع پاسخ منبع JSON نیست.")
+                            }
+                            if(connection.contentLengthLong > MAX_PRICE_FEED_BYTES) throw IllegalStateException("حجم پاسخ منبع از یک مگابایت بیشتر است.")
+                            connection.inputStream.use { input ->
+                                val output=ByteArrayOutputStream()
+                                val buffer=ByteArray(8192)
+                                var total=0
+                                while(true) {
+                                    val count=input.read(buffer)
+                                    if(count<0) break
+                                    total+=count
+                                    if(total>MAX_PRICE_FEED_BYTES) throw IllegalStateException("حجم پاسخ منبع از یک مگابایت بیشتر است.")
+                                    output.write(buffer,0,count)
+                                }
+                                output.toString("UTF-8")
+                            }
+                        } finally { connection.disconnect() }
                     }
                     val root=JSONObject(payload)
                     val currency=root.optString("currency","").uppercase(Locale.ROOT)
@@ -230,12 +261,30 @@ private fun BuildingEstimatorScreen(projectName:String){
                     val feedCity=root.optString("city","")
                     if(feedCity.isNotBlank() && feedCity!=selectedCity) throw IllegalStateException("قیمت‌های دریافتی مربوط به شهر $feedCity است، نه $selectedCity.")
                     val data=root.optJSONObject("prices") ?: throw IllegalStateException("ساختار منبع فاقد بخش prices است.")
-                    var changed=0
-                    estItems.forEach{item->if(data.has(item.key) && !manualOverrides[item.key]!!){val v=data.optDouble(item.key,0.0);if(v>0){prices[item.key]=v.toLong().toString();changed++}}}
-                    if(changed==0) throw IllegalStateException("قیمت تازه‌ای برای اقلام قابل به‌روزرسانی پیدا نشد.")
-                    priceUpdatedAt=root.optString("updatedAt",java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(java.util.Date()))
-                    priceSource=root.optString("source","منبع JSON متصل")
-                    save();notice="$changed قلم قیمت با موفقیت به‌روزرسانی شد. قیمت‌های دستی بدون تغییر ماندند."
+                    val stagedPrices=linkedMapOf<String,String>()
+                    estItems.forEach { item ->
+                        if(data.has(item.key) && manualOverrides[item.key] != true) {
+                            val raw=data.get(item.key)
+                            val amount=runCatching { BigDecimal(raw.toString()).setScale(0,RoundingMode.HALF_UP) }
+                                .getOrElse { throw IllegalStateException("قیمت قلم ${item.title} عدد معتبر نیست.") }
+                            if(amount.signum()<=0) throw IllegalStateException("قیمت قلم ${item.title} باید بزرگ‌تر از صفر باشد.")
+                            val rial=runCatching { amount.longValueExact() }
+                                .getOrElse { throw IllegalStateException("قیمت قلم ${item.title} از محدوده عددی ریال خارج است.") }
+                            stagedPrices[item.key]=rial.toString()
+                        }
+                    }
+                    if(stagedPrices.isEmpty()) throw IllegalStateException("قیمت تازه‌ای برای اقلام قابل به‌روزرسانی پیدا نشد.")
+                    val previousPrices=stagedPrices.keys.associateWith { prices[it] }
+                    stagedPrices.forEach { (key,value) -> prices[key]=value }
+                    val newUpdatedAt=root.optString("updatedAt",java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(java.util.Date())).take(64)
+                    val newSource=root.optString("source","منبع JSON متصل").take(128)
+                    priceUpdatedAt=newUpdatedAt
+                    priceSource=newSource
+                    if(!save()) {
+                        previousPrices.forEach { (key,value) -> if(value!=null) prices[key]=value }
+                        throw IllegalStateException("ذخیره اتمی قیمت‌های جدید ناموفق بود؛ مقادیر قبلی حفظ شدند.")
+                    }
+                    notice="${stagedPrices.size} قلم قیمت با موفقیت به‌روزرسانی شد. قیمت‌های دستی بدون تغییر ماندند."
                 } catch(e:Exception){notice="به‌روزرسانی انجام نشد: ${e.message ?: "خطای نامشخص"}"}
             }
         },modifier=Modifier.fillMaxWidth()){Text(tr("به‌روزرسانی خودکار قیمت‌ها")) }
