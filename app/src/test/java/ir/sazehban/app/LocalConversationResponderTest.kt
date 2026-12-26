@@ -26,6 +26,11 @@ class LocalConversationResponderTest {
         assertNull(LocalConversationResponder.reply("پروژه من چقدر هزینه دارد؟"))
     }
 
+    @Test fun recognizesColloquialWhatIsNewGreeting() {
+        assertNotNull(LocalConversationResponder.reply("چه خبرا"))
+        assertTrue(LocalConversationResponder.reply("چه خبرها؟")!!.contains("آماده‌ام درخواستت را بررسی کنم"))
+    }
+
     @Test fun respondsToCapabilityQuestion() {
         assertTrue(LocalConversationResponder.reply("چه کارهایی می‌تونی انجام بدی؟")!!.contains("مدل زبانی مولد"))
     }
