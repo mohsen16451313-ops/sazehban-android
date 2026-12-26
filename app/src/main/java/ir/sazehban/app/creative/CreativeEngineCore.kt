@@ -285,9 +285,17 @@ object CreativeAudioEngine {
             val right = min(left + 1, inputFrames - 1)
             val fraction = (sourcePosition - left).toFloat()
             for (ch in 0 until outputChannels) {
-                val sourceChannel = if (clip.channels == 1) 0 else ch.coerceAtMost(clip.channels - 1)
-                val a = source[left * clip.channels + sourceChannel]
-                val b = source[right * clip.channels + sourceChannel]
+                fun sourceSample(sourceFrame: Int): Float = when {
+                    clip.channels == 1 -> source[sourceFrame]
+                    outputChannels == 1 -> {
+                        val leftChannel = source[sourceFrame * clip.channels]
+                        val rightChannel = source[sourceFrame * clip.channels + 1]
+                        (leftChannel + rightChannel) * 0.5f
+                    }
+                    else -> source[sourceFrame * clip.channels + ch]
+                }
+                val a = sourceSample(left)
+                val b = sourceSample(right)
                 resampled[frame * outputChannels + ch] = a + (b - a) * fraction
             }
         }
