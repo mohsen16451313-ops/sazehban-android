@@ -597,7 +597,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 Text("در صورت تطبیق شماره بانکی، قبل از ثبت، پرونده مشابه برای تأیید نمایش داده می‌شود.",style=MaterialTheme.typography.bodySmall)
             }
             item{
-                Divider();Text("جست‌وجوی استادکار و سوابق مالی",style=MaterialTheme.typography.titleMedium)
+                HorizontalDivider();Text("جست‌وجوی استادکار و سوابق مالی",style=MaterialTheme.typography.titleMedium)
                 OutlinedTextField(query,{query=it;searchExecuted=false},label={Text("نام، تخصص، تماس، شماره کارت، شبا یا حساب")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Text,autoCorrectEnabled=false,imeAction=ImeAction.Search),modifier=Modifier.fillMaxWidth(),enabled=!isLoading)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     FilterChip(selected=!searchAllProjects,onClick={searchAllProjects=false;searchExecuted=false},label={Text("فقط این پروژه")})
@@ -648,7 +648,7 @@ private fun ContractorDirectoryScreen(context:Context,project:String,onBack:()->
                 },enabled=!isLoading,modifier=Modifier.fillMaxWidth()){Text("اجرای جست‌وجو")}
                 Text(if(searchExecuted)"تعداد همکاران: "+found.size+" | پرداخت‌ها: "+paymentSearchResults.size else "برای دیدن نتیجه، دکمه اجرای جست‌وجو را بزنید.")
                 if(paymentSearchResults.isNotEmpty()){
-                    Divider()
+                    HorizontalDivider()
                     Text("پرداخت‌های پیدا شده",style=MaterialTheme.typography.titleSmall)
                     paymentSearchResults.forEach{(payment,personName)->
                         Card{
@@ -845,7 +845,7 @@ ${draftDisputeTerms.trim().ifBlank{"موارد فسخ، اخطار و مهلت �
                             }){Text("افزودن نسخه بعدی قرارداد")}
 
                         }
-                        Divider()
+                        HorizontalDivider()
                         Text("ثبت مرحله پرداخت",style=MaterialTheme.typography.titleSmall)
                         if(linkedContracts.isNotEmpty()){
                             linkedContracts.forEach{contract->
