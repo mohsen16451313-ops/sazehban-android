@@ -19,7 +19,8 @@ import java.util.zip.ZipFile
 
 /**
  * Creates a complete local archive of the Room database, app-private documents,
- * no-backup files and non-secret SharedPreferences.
+ * recoverable app-private files and non-secret SharedPreferences. Model weights and no-backup
+ * storage are deliberately excluded: they are large/re-importable or explicitly marked sensitive.
  *
  * The archive remains in app-private storage. It is not an off-device backup.
  * The encrypted API-key preference is deliberately excluded.
@@ -84,30 +85,30 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                 addFile(zip, snapshot, "database/sazehban-local.sqlite", checksums)
 
                 val filesRoot = context.filesDir
-                addDirectory(zip, filesRoot, filesRoot, "files", checksums, setOf("automatic-backups"))
-                val noBackupRoot = context.noBackupFilesDir
-                if (noBackupRoot.exists()) {
-                    addDirectory(zip, noBackupRoot, noBackupRoot, "no-backup", checksums, emptySet())
-                }
+                addDirectory(zip, filesRoot, filesRoot, "files", checksums, BACKUP_EXCLUDED_ROOT_DIRECTORIES)
 
                 // Preserve app preferences needed to reconstruct the local workspace, but never
                 // export the encrypted API-key blob or its Keystore-bound metadata.
                 val preferencesDir = File(context.applicationInfo.dataDir, "shared_prefs")
                 if (preferencesDir.exists()) {
-                    preferencesDir.listFiles()?.filter { it.isFile && it.name != "sazehban_ai_secure.xml" }
+                    preferencesDir.listFiles()?.filter {
+                        it.isFile && it.name !in EXCLUDED_PREFERENCE_FILES
+                    }
                         ?.sortedBy { it.name }
                         ?.forEach { addFile(zip, it, "shared_prefs/${it.name}", checksums) }
                 }
 
                 val manifest = JSONObject()
                     .put("format", "sazehban-full-local-backup")
-                    .put("schemaVersion", 3)
+                    .put("schemaVersion", 4)
                     .put("createdAtEpochMs", System.currentTimeMillis())
                     .put("appId", context.packageName)
                     .put("database", "database/sazehban-local.sqlite")
                     .put("fileCount", checksums.length())
                     .put("files", checksums)
-                    .put("restorePolicy", "Restore is not automated by this worker; verify archive before any manual recovery.")
+                    .put("excludedRootDirectories", JSONArray(BACKUP_EXCLUDED_ROOT_DIRECTORIES.sorted()))
+                    .put("excludedData", JSONArray(listOf("noBackupFilesDir", "shared_prefs/sazehban_ai_secure.xml", "shared_prefs/sazehban_backend_connection.xml")))
+                    .put("restorePolicy", "Restore is not automated by this worker; verify archive before any manual recovery. Model weights must be re-imported.")
                 zip.putNextEntry(ZipEntry("manifest.json"))
                 zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
@@ -181,7 +182,8 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
     ) {
         current.listFiles()?.sortedBy { it.name }?.forEach { child ->
             if (child.isDirectory) {
-                if (child.name !in excludedDirectoryNames) {
+                val excluded = if (current == root) child.name in excludedDirectoryNames else false
+                if (!excluded) {
                     addDirectory(zip, root, child, archivePrefix, checksums, excludedDirectoryNames)
                 }
             } else if (child.isFile) {
@@ -211,5 +213,22 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                 .put("sizeBytes", file.length())
                 .put("sha256", digest.digest().joinToString("") { "%02x".format(it) })
         )
+    }
+
+    companion object {
+        internal val BACKUP_EXCLUDED_ROOT_DIRECTORIES = setOf(
+            "automatic-backups",
+            "local-ai-models",
+            "local-diffusion-models",
+            "sazehban-asr",
+            "sazehban-speech",
+            "sazehban-ocr"
+        )
+        internal val EXCLUDED_PREFERENCE_FILES = setOf(
+            "sazehban_ai_secure.xml",
+            "sazehban_backend_connection.xml"
+        )
+        internal fun shouldIncludeFilesRootDirectory(name: String): Boolean =
+            name !in BACKUP_EXCLUDED_ROOT_DIRECTORIES
     }
 }
