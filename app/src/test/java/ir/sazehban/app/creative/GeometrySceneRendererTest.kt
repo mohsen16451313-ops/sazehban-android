@@ -23,6 +23,17 @@ class GeometrySceneRendererTest {
         }
     }
 
+    @Test fun handlesCameraLookingAlongWorldVerticalAxis() {
+        val scene = ArchitecturalGeometry.room(4.0, 5.0, 2.7).copy(
+            camera = GeometryCamera(
+                position = GeometryVec3(2.0, 2.0, 5.0),
+                target = GeometryVec3(2.0, 2.0, 0.0)
+            )
+        )
+        val frame = GeometrySceneRenderer.render(scene, 320, 240)
+        assertEquals(320 * 240, frame.argbPixels.size)
+    }
+
     @Test fun validatesTriangleIndicesAndPixelBudget() {
         val invalid = GeometryMesh("bad", listOf(
             GeometryVec3(0.0,0.0,0.0), GeometryVec3(1.0,0.0,0.0), GeometryVec3(0.0,1.0,0.0)
