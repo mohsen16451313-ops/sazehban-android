@@ -91,11 +91,13 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                 // credentials or encrypted API-key material tied to Android Keystore.
                 val preferencesDir = File(context.applicationInfo.dataDir, "shared_prefs")
                 if (preferencesDir.exists()) {
-                    preferencesDir.listFiles()?.filter {
+                    val preferenceFiles = preferencesDir.listFiles()
+                        ?: error("خواندن تنظیمات پشتیبان ناموفق بود.")
+                    preferenceFiles.filter {
                         it.isFile && it.name !in EXCLUDED_PREFERENCE_FILES
                     }
-                        ?.sortedBy { it.name }
-                        ?.forEach { addFile(zip, it, "shared_prefs/${it.name}", checksums) }
+                        .sortedBy { it.name }
+                        .forEach { addFile(zip, it, "shared_prefs/${it.name}", checksums) }
                 }
 
                 val manifest = JSONObject()
@@ -179,7 +181,9 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
         archivePrefix: String,
         checksums: JSONArray
     ) {
-        current.listFiles()?.sortedBy { it.name }?.forEach { child ->
+        val children = current.listFiles()
+            ?: error("خواندن فهرست پوشه پشتیبان ناموفق بود: ${current.name}")
+        children.sortedBy { it.name }.forEach { child ->
             if (child.isDirectory) {
                 val excluded = current == root && !shouldIncludeFilesRootDirectory(child.name)
                 if (!excluded) {
@@ -193,8 +197,11 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
     }
 
     private fun addFile(zip: ZipOutputStream, file: File, archivePath: String, checksums: JSONArray) {
+        val initialLength = file.length()
+        val initialModified = file.lastModified()
         val digest = MessageDigest.getInstance("SHA-256")
         val entry = ZipEntry(archivePath)
+        var copied = 0L
         zip.putNextEntry(entry)
         FileInputStream(file).use { input ->
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -203,13 +210,19 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                 if (count < 0) break
                 digest.update(buffer, 0, count)
                 zip.write(buffer, 0, count)
+                copied += count
             }
         }
         zip.closeEntry()
+        check(
+            copied == initialLength &&
+                file.length() == initialLength &&
+                file.lastModified() == initialModified
+        ) { "فایل هنگام پشتیبان‌گیری تغییر کرد؛ اجرای بعدی دوباره تلاش می‌کند: ${file.name}" }
         checksums.put(
             JSONObject()
                 .put("path", archivePath)
-                .put("sizeBytes", file.length())
+                .put("sizeBytes", copied)
                 .put("sha256", digest.digest().joinToString("") { "%02x".format(it) })
         )
     }
