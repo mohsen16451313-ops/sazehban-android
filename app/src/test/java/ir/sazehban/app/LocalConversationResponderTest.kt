@@ -12,7 +12,9 @@ class LocalConversationResponderTest {
         val second = LocalConversationResponder.reply("سلام خوبی")
         assertNotNull(first)
         assertEquals(first, second)
-        assertTrue(first!!.contains("آماده‌ام کمک کنم"))
+        assertTrue(first!!.contains("هر چیزی لازم داری"))
+        assertTrue(first.contains("طبیعی و راحت بنویس"))
+        assertTrue(!first.contains("پروژه، هزینه‌ها، قراردادها"))
     }
 
     @Test fun normalizesPersianPunctuationAndArabicLetters() {
@@ -32,7 +34,9 @@ class LocalConversationResponderTest {
     }
 
     @Test fun respondsToCapabilityQuestion() {
-        assertTrue(LocalConversationResponder.reply("چه کارهایی می‌تونی انجام بدی؟")!!.contains("مدل زبانی مولد"))
+        val reply = LocalConversationResponder.reply("چه کارهایی می‌تونی انجام بدی؟")!!
+        assertTrue(reply.contains("زبان طبیعی"))
+        assertTrue(reply.contains("وانمود نمی‌کنم"))
     }
 
     @Test fun startsAnExplicitGettingToKnowConversation() {
