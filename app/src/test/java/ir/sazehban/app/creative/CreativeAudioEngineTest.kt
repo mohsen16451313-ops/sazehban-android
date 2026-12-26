@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class CreativeAudioEngineTest {
+class CreativeAudioChannelConversionTest {
     @Test
     fun stereoToMonoDownmixUsesBothChannelsAndCancelsOppositePhase() {
         val clip = CreativeAudioClip(
@@ -24,7 +24,7 @@ class CreativeAudioEngineTest {
 
         assertEquals(1, mixed.channels)
         assertEquals(2, mixed.pcm16Le.size / 2)
-        assertEquals(0, sampleAt(mixed.pcm16Le, 0), 2)
+        assertEquals(0.0, sampleAt(mixed.pcm16Le, 0).toDouble(), 2.0)
         assertTrue(sampleAt(mixed.pcm16Le, 1) > 20_000)
     }
 
