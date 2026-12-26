@@ -31,6 +31,8 @@ import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
+import ir.sazehban.app.ai.runtime.BackendApiClient
+import ir.sazehban.app.ai.runtime.BackendSecureStore
 import org.json.JSONArray
 import java.util.UUID
 import androidx.media3.common.C
@@ -73,6 +75,10 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     }
     val exportHistory by historyFlow.collectAsState(initial = emptyList())
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var imagePrompt by remember { mutableStateOf("") }
+    var generatingImage by remember { mutableStateOf(false) }
+    var imageProgress by remember { mutableIntStateOf(0) }
+    var generatedImageUri by remember { mutableStateOf<Uri?>(null) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var narration by remember { mutableStateOf("") }
     var secondsPerImage by remember { mutableIntStateOf(5) }
@@ -233,6 +239,35 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         }
     }
 
+    fun generateImageFromPrompt() {
+        if (generatingImage) return
+        if (!BackendSecureStore.isRemoteEnabled(context)) {
+            status = "برای تولید تصویر، ابتدا اتصال امن سرور را از بخش اتصال AI فعال کنید."
+            return
+        }
+        if (imagePrompt.isBlank()) {
+            status = "شرح تصویر را بنویسید."
+            return
+        }
+        generatingImage = true
+        imageProgress = 0
+        generatedImageUri = null
+        scope.launch {
+            runCatching {
+                BackendApiClient.generateImage(context, imagePrompt.trim()) { value ->
+                    imageProgress = value
+                }
+            }.onSuccess { uri ->
+                generatedImageUri = uri
+                imageProgress = 100
+                status = "تصویر با مدل مولد سرور ساخته و پس از بررسی سلامت فایل در گالری ذخیره شد."
+            }.onFailure { error ->
+                status = error.message ?: "تولید تصویر انجام نشد."
+            }
+            generatingImage = false
+        }
+    }
+
     fun createNarrationFile() {
         val text = narration.trim()
         if (text.isBlank()) {
@@ -356,10 +391,52 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     Text("پروژه فعال: $projectName", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Text(
-                    "با تصاویر، حرکت دوربین، گویندگی و موسیقی، یک ویدئوی MP4 متحرک بسازید؛ پردازش روی همین گوشی انجام می‌شود.",
+                    "از تصاویر انتخابی، حرکت دوربین روی تصویر، گویندگی و موسیقی یک فایل MP4 تدوین کنید. این ابزار تدوین محلی است؛ تولید تصویر تازه یا انیمیشن مولد شخصیت در این نسخه فعال نیست.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
+            }
+        }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("تولید تصویر با هوش مصنوعی", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "شرح تصویر را بنویسید؛ سازه‌بان آن را با مدل SDXL روی سرور متصل تولید می‌کند. این بخش با تدوین عکس‌های موجود متفاوت است.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = imagePrompt,
+                    onValueChange = { imagePrompt = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    enabled = !generatingImage,
+                    label = { Text("چه تصویری ساخته شود؟") },
+                    placeholder = { Text("برای نمونه: نمای سینمایی یک شهر تاریخی در نور طلوع…") }
+                )
+                Button(
+                    onClick = { generateImageFromPrompt() },
+                    enabled = !generatingImage && imagePrompt.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (generatingImage) "در حال تولید تصویر…" else "تولید تصویر")
+                }
+                if (generatingImage) {
+                    LinearProgressIndicator(
+                        progress = { imageProgress / 100f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("پیشرفت گزارش‌شده سرور: $imageProgress٪")
+                }
+                generatedImageUri?.let { uri ->
+                    Text("تصویر نهایی در گالری، پوشه Pictures/Sazehban ذخیره شد.")
+                    TextButton(onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/png")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        }.onFailure { status = "بازکردن تصویر ناموفق بود: ${it.message}" }
+                    }) { Text("مشاهده تصویر ساخته‌شده") }
+                }
             }
         }
         Card {

@@ -632,13 +632,12 @@ private fun SazehbanApp() {
                             selected = false,
                             onClick = {
                                 context.startActivity(
-                                    ProjectIdentity.fromProjectName(project).attachTo(
-                                            Intent(context, UnifiedAiStudioActivity::class.java)
-                                        )
+                                    Intent(context, AiAssistantActivity::class.java)
+                                            .putExtra("project_name", project)
                                 )
                             },
                             icon = { Text("✦", style = MaterialTheme.typography.titleLarge, color = Teal) },
-                            label = { Text(language.text("هوش مصنوعی و استودیو", "الذكاء الاصطناعي والاستوديو", "AI & Studio")) }
+                            label = { Text(language.text("دستیار هوشمند", "المساعد الذكي", "Assistant")) }
                         )
                     }
                 }

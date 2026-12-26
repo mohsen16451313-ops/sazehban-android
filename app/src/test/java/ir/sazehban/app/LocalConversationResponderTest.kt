@@ -29,4 +29,46 @@ class LocalConversationResponderTest {
     @Test fun respondsToCapabilityQuestion() {
         assertTrue(LocalConversationResponder.reply("چه کارهایی می‌تونی انجام بدی؟")!!.contains("مدل زبانی مولد"))
     }
+
+    @Test fun startsAnExplicitGettingToKnowConversation() {
+        val reply = LocalConversationResponder.reply("می‌خوام من رو بشناسی ابتدا")
+        assertNotNull(reply)
+        assertTrue(reply!!.contains("چه نقشی داری"))
+        assertTrue(reply.contains("اطلاعات خصوصی"))
+    }
+
+    @Test fun recognizesColloquialPersianGettingToKnowRequests() {
+        val withWant = LocalConversationResponder.reply("می‌خوام من رو بشناسی ابتدا")
+        val imperative = LocalConversationResponder.reply("من رو ابتدا بشناس")
+        assertNotNull(withWant)
+        assertNotNull(imperative)
+        assertTrue(withWant!!.contains("چه نقشی داری"))
+        assertTrue(imperative!!.contains("اطلاعات خصوصی"))
+    }
+
+    @Test fun onboardingContinuesAcrossThreeUserTurns() {
+        val start = LocalConversationResponder.reply("من رو ابتدا بشناس")
+        val role = LocalConversationResponder.reply(
+            "مدیر پروژه هستم",
+            listOf("ASSISTANT" to start!!)
+        )
+        assertTrue(role!!.contains("چه نوع پروژه‌هایی"))
+        val projects = LocalConversationResponder.reply(
+            "پروژه‌های مسکونی و تجاری",
+            listOf("ASSISTANT" to start, "USER" to "مدیر پروژه هستم", "ASSISTANT" to role)
+        )
+        assertTrue(projects!!.contains("انتظار داری"))
+        val goals = LocalConversationResponder.reply(
+            "برنامه‌ریزی و کنترل هزینه",
+            listOf("ASSISTANT" to start, "USER" to "مدیر پروژه هستم", "ASSISTANT" to role,
+                "USER" to "پروژه‌های مسکونی و تجاری", "ASSISTANT" to projects)
+        )
+        assertTrue(goals!!.contains("پروفایل دائمی"))
+    }
+
+    @Test fun explainsCurrentKnowledgeWithoutPretendingToKnowTheUser() {
+        val reply = LocalConversationResponder.reply("تو منو می‌شناسی؟")
+        assertNotNull(reply)
+        assertTrue(reply!!.contains("حدس"))
+    }
 }

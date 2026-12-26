@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Never copy the bearer-token ciphertext or connection session preferences. -->
+    <exclude domain="sharedpref" path="sazehban_backend_connection.xml" />
+</full-backup-content>

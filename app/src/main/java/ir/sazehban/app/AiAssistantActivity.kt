@@ -1,6 +1,7 @@
 package ir.sazehban.app
 
 import android.os.Bundle
+import android.net.Uri
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.app.Activity
@@ -13,11 +14,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
 import ir.sazehban.app.ai.core.PersianVoiceCommandParser
 import ir.sazehban.app.ai.core.AssistantClarificationPlanner
 import ir.sazehban.app.ai.core.SazehbanLocalAnalysisAgentAdapter
@@ -44,11 +48,14 @@ import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
+import ir.sazehban.app.ai.runtime.BackendApiClient
+import ir.sazehban.app.ai.runtime.BackendSecureStore
 import android.media.MediaPlayer
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import java.util.UUID
 import java.util.Locale
 
@@ -90,6 +97,7 @@ private fun AiAssistantScreen(projectName: String) {
         onDispose { runCatching { player?.release() } }
     }
     var prompt by remember { mutableStateOf("") }
+    var generatedVideoUri by remember { mutableStateOf<Uri?>(null) }
     var pendingClarificationRequest by remember { mutableStateOf("") }
     var pendingClarificationQuestion by remember { mutableStateOf<AssistantClarificationPlanner.Question?>(null) }
     val parsedVoiceCommand = remember(prompt) { PersianVoiceCommandParser.parse(prompt) }
@@ -250,11 +258,135 @@ private fun AiAssistantScreen(projectName: String) {
         pendingClarificationQuestion = null
         pendingClarificationRequest = ""
 
+        // Video requests are routed to the local-diffusion endpoint only when
+        // the authenticated self-hosted backend is explicitly enabled.
+        val asksForVideo = Regex("(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ).{0,80}(بساز|تولید کن|درست کن)|(بساز|تولید کن|درست کن).{0,80}(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ)")
+            .containsMatchIn(normalizedText)
+        if (asksForVideo && !BackendSecureStore.isRemoteEnabled(context)) {
+            busy = true
+            prompt = ""
+            val message = "برای تولید واقعی فیلم، اتصال امن به سرور مستقل سازه‌بان باید از بخش اتصال سازمانی فعال باشد. در حالت آفلاین، برنامه وانمود نمی‌کند که ویدئویی ساخته شده است."
+            answer = message
+            status = message
+            scope.launch {
+                try {
+                    val sessionId = ensureChatSession(normalizedText)
+                    persistChatMessage(sessionId, "USER", normalizedText)
+                    persistChatMessage(sessionId, "ASSISTANT", message)
+                } finally {
+                    busy = false
+                }
+            }
+            return
+        }
+        if (asksForVideo && BackendSecureStore.isRemoteEnabled(context)) {
+            busy = true
+            prompt = ""
+            answer = ""
+            generatedVideoUri = null
+            status = "درخواست تولید ویدئو به موتور مستقل سرور ارسال شد؛ این فرایند ممکن است چند دقیقه طول بکشد."
+            scope.launch {
+                try {
+                    val sessionId = ensureChatSession(normalizedText)
+                    persistChatMessage(sessionId, "USER", normalizedText)
+                    val videoUri = BackendApiClient.generateVideo(
+                        context, normalizedText, 12,
+                        Regex("(?:متن گویندگی|نریشن|گویندگی)[:：]\\s*(.+)$", RegexOption.DOT_MATCHES_ALL)
+                            .find(normalizedText)?.groupValues?.get(1)?.trim(),
+                        Regex("(گویندگی|نریشن|گوینده|با صدا)", RegexOption.IGNORE_CASE)
+                            .containsMatchIn(normalizedText)
+                    ) { percent ->
+                        status = "در حال تولید ویدئو روی سرور مستقل: $percent٪"
+                    }
+                    generatedVideoUri = videoUri
+                    val message = "ویدئو با موفقیت تولید و در پوشه فیلم‌ها / Sazehban ذخیره شد."
+                    persistChatMessage(sessionId, "ASSISTANT", message)
+                    status = "فایل MP4 ذخیره شد؛ برای پخش، دکمه «پخش ویدئو» را بزنید."
+                } catch (error: Exception) {
+                    val message = error.message ?: "تولید ویدئو ناموفق بود."
+                    answer = message
+                    status = message
+                    currentSessionId?.let { persistChatMessage(it, "ASSISTANT", message) }
+                } finally {
+                    busy = false
+                }
+            }
+            return
+        }
+
+        // Remote mode is opt-in. The Android app sends only the current request
+        // and optional project context explicitly enabled by the user.
+        if (BackendSecureStore.isRemoteEnabled(context)) {
+            busy = true
+            prompt = ""
+            answer = ""
+            feedbackCorrection = ""
+            feedbackStatus = ""
+            feedbackSaved = false
+            lastAnsweredPrompt = normalizedText
+            lastAnsweredProject = activeProjectName
+            status = "در حال ارسال امن درخواست به Backend سازمانی…"
+            scope.launch {
+                try {
+                    val sessionId = ensureChatSession(normalizedText)
+                    persistChatMessage(sessionId, "USER", normalizedText)
+                    val projectContext = if (includeProjectContext && activeProjectName.isNotBlank()) {
+                        withContext(Dispatchers.IO) {
+                            buildProjectContext(context.applicationContext, activeProjectName).take(8000)
+                        }
+                    } else ""
+                    val remotePrompt = if (projectContext.isNotBlank()) {
+                        "زمینه مجاز پروژه انتخاب‌شده (از داده محلی گوشی):\n$projectContext\n\nدرخواست کاربر:\n$normalizedText"
+                    } else normalizedText
+                    val boundedRemotePrompt = remotePrompt.take(19000)
+                    val previousRemoteId = BackendSecureStore.remoteConversationId(context, sessionId)
+                    val ticket = BackendApiClient.enqueueChat(context, boundedRemotePrompt, previousRemoteId)
+                    BackendSecureStore.saveRemoteConversationId(context, sessionId, ticket.conversationId)
+                    status = "درخواست به صف سرور رسید؛ در حال دریافت پاسخ موتور سازمانی…"
+                    var attempts = 0
+                    var completed = false
+                    while (attempts < 120 && !completed) {
+                        delay(1000)
+                        val job = BackendApiClient.jobStatus(context, ticket.jobId)
+                        when (job.status) {
+                            "succeeded" -> {
+                                val messages = BackendApiClient.messages(context, ticket.conversationId)
+                                val remoteAnswer = messages.lastOrNull { it.role == "assistant" && it.jobId == ticket.jobId }?.content
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: throw IllegalStateException("پردازش پایان یافت اما پاسخ متنی دریافت نشد.")
+                                answer = remoteAnswer
+                                persistChatMessage(sessionId, "ASSISTANT", remoteAnswer)
+                                status = "پاسخ از Backend سازمانی دریافت و در تاریخچه محلی ذخیره شد."
+                                completed = true
+                            }
+                            "failed", "cancelled" -> {
+                                throw IllegalStateException(
+                                    job.lastError ?: "پردازش درخواست در سرور ناموفق بود."
+                                )
+                            }
+                        }
+                        attempts++
+                    }
+                    if (!completed) {
+                        answer = "درخواست هنوز در سرور در حال پردازش است. شناسه پیگیری: ${ticket.jobId}"
+                        status = "زمان انتظار این صفحه تمام شد؛ پردازش سمت سرور ادامه دارد و پیام دوباره ارسال نشده است."
+                    }
+                } catch (error: Exception) {
+                    answer = "پاسخ از سرور دریافت نشد. اگر خطا موقتی باشد، می‌توانید وضعیت اتصال را بررسی کنید؛ درخواست مالی یا تغییری در داده‌های پروژه انجام نشده است."
+                    status = error.message ?: "ارتباط با Backend سازمانی ناموفق بود."
+                } finally {
+                    busy = false
+                }
+            }
+            return
+        }
+
         // Handle ordinary conversational turns directly. The installed build has
         // no generative model by default; do not route "سلام" through a project
         // workflow and present a domain-analysis report as a chat reply.
         if (previousQuestion == null) {
-            val conversationalReply = LocalConversationResponder.reply(normalizedText)
+            val conversationContext = chatMessages.takeLast(12).map { it.role to it.content }
+            val conversationalReply = LocalConversationResponder.reply(normalizedText, conversationContext)
             if (conversationalReply != null) {
                 busy = true
                 prompt = ""
@@ -452,7 +584,7 @@ private fun AiAssistantScreen(projectName: String) {
                         status = "مدل زبانی محلی اجرا نشد؛ تنظیمات مدل را بررسی کنید. جزئیات فنی در امکانات بیشتر است."
                         "پاسخ طبیعی این درخواست آماده نشد، چون اجرای مدل زبانی محلی با خطا روبه‌رو شد. هیچ عملیات یا تغییری در اطلاعات پروژه انجام نشد. وضعیت مدل را در تنظیمات بررسی کنید."
                     }
-                } else "درخواست دریافت شد، اما مدل زبانی مولد روی این گوشی نصب نیست. موتور فعلی فقط فرمان‌ها و قواعد مشخص را می‌شناسد و نمی‌تواند به پرسش آزاد مانند یک دستیار گفت‌وگویی پاسخ دهد. برای فعال‌کردن پاسخ‌گویی طبیعی، از «تنظیمات و مدل‌ها» مدل زبانی محلی را نصب کنید."
+                } else "در حال حاضر موتور گفت‌وگوی مولد برای پاسخ آزاد در دسترس نیست؛ بنابراین نمی‌توانم این درخواست را به‌عنوان کار انجام‌شده اعلام کنم. قابلیت موردنیاز باید از مسیر هوش مصنوعی سازه‌بان به‌صورت خودکار فراهم شود."
                 answer = finalAnswer
                 persistChatMessage(sessionId, "ASSISTANT", finalAnswer)
                 if (!modelExecutionFailed) {
@@ -480,417 +612,156 @@ private fun AiAssistantScreen(projectName: String) {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("سازه‌بان", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                Text("دستیار هوشمند پروژه", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("پروژه: " + projectName.ifBlank { "انتخاب نشده" }, style = MaterialTheme.typography.labelMedium)
-            }
-            Box {
-                FilledTonalIconButton(onClick = { showQuickMenu = true }) { Text("☰") }
-                DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
-                    DropdownMenuItem(text = { Text("گفتگوهای قبلی") }, onClick = { showHistory = !showHistory; showQuickMenu = false })
-                    DropdownMenuItem(text = { Text("مرکز دانش") }, onClick = {
-                        showQuickMenu = false
-                        context.startActivity(Intent(context, AiKnowledgeActivity::class.java))
-                    })
-                    DropdownMenuItem(text = { Text("تنظیمات و مدل‌ها") }, onClick = { showAdvancedTools = true; showQuickMenu = false })
-                    DropdownMenuItem(text = { Text("گالری ظاهر و تم‌ها") }, onClick = {
-                        showQuickMenu = false
-                        context.startActivity(Intent(context, UnifiedAiStudioActivity::class.java).putExtra("project_name", projectName))
-                    })
-                }
-            }
-        }
-        if (showHistory) {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("گفتگوهای قبلی همین پروژه", style = MaterialTheme.typography.titleSmall)
-                    if (recentSessions.isEmpty()) {
-                        Text("هنوز گفتگویی ذخیره نشده است.", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        recentSessions.forEach { session ->
-                            TextButton(
-                                onClick = {
-                                    scope.launch {
-                                        try {
-                                            val loaded = withContext(Dispatchers.IO) {
-                                                historyRepository.loadMessages(
-                                                    session.id,
-                                                    AiChatHistoryScope.LOCAL_ORGANIZATION_ID,
-                                                    historyProjectKey
-                                                )
-                                            }
-                                            currentSessionId = session.id
-                                            chatMessages = loaded
-                                            answer = loaded.lastOrNull { it.role == "ASSISTANT" }?.content.orEmpty()
-                                            lastAnsweredPrompt = loaded.lastOrNull { it.role == "USER" }?.content.orEmpty()
-                                            lastAnsweredProject = historyProjectName
-                                            feedbackSaved = false
-                                            feedbackStatus = ""
-                                            engineDetailsText = ""
-                                            showEngineDetails = false
-                                            workforceExecutionText = ""
-                                            showSpecialistReports = false
-                                            showHistory = false
-                                            status = "گفتگوی ذخیره‌شده بارگذاری شد."
-                                        } catch (error: Exception) {
-                                            status = error.message ?: "بازکردن گفتگوی قبلی ناموفق بود."
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    session.title + " · " +
-                                        java.text.DateFormat.getDateTimeInstance(
-                                            java.text.DateFormat.SHORT,
-                                            java.text.DateFormat.SHORT,
-                                            Locale("fa", "IR")
-                                        ).format(java.util.Date(session.updatedAt))
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        chatMessages.takeLast(30).forEach { message ->
-            val isLegacyTechnicalReport = message.role == "ASSISTANT" &&
-                message.content.trimStart().startsWith("گزارش مدیر مرکزی هوش مصنوعی سازه‌بان")
-            val displayContent = if (isLegacyTechnicalReport && !showAdvancedTools) {
-                "این پیام از نسخه قبلی و گزارش فنی موتور است. برای مشاهده متن کامل، «امکانات بیشتر» را باز کنید."
-            } else message.content
-            SazehbanChatMessage(
-                if (message.role == "USER") "شما" else "دستیار سازه‌بان",
-                displayContent,
-                isUser = message.role == "USER"
-            )
-        }
-        if (busy) {
-            SazehbanChatMessage("دستیار سازه‌بان", "در حال تحلیل درخواست و بررسی اطلاعات مجاز پروژه…", isUser = false)
-        }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // کادر اصلی نوشتن در نوار ثابت پایین صفحه قرار دارد.
-                pendingClarificationQuestion?.let { question ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("سؤال تکمیلی مدیر مرکزی", style = MaterialTheme.typography.titleSmall)
-                            Text(question.text, style = MaterialTheme.typography.bodyMedium)
-                            Text("پاسخ شما به درخواست قبلی اضافه می‌شود؛ اطلاعات قبلی از بین نمی‌رود.", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                if (parsedVoiceCommand.intent != PersianVoiceCommandParser.Intent.UNKNOWN) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Text("برداشت اولیه از فرمان", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                when (parsedVoiceCommand.intent) {
-                                    PersianVoiceCommandParser.Intent.CREATE_EXPENSE_DRAFT -> "نوع درخواست: پیش‌نویس هزینه"
-                                    PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT -> "نوع درخواست: پیش‌نویس پرداخت"
-                                    PersianVoiceCommandParser.Intent.REGISTER_BANK_RECEIPT_DRAFT -> "نوع درخواست: پیش‌نویس فیش بانکی"
-                                    PersianVoiceCommandParser.Intent.REGISTER_PURCHASE_INVOICE_DRAFT -> "نوع درخواست: ثبت پیش‌نویس فاکتور خرید"
-                                    PersianVoiceCommandParser.Intent.FIND_RECORDS -> "نوع درخواست: جست‌وجوی سوابق"
-                                    PersianVoiceCommandParser.Intent.CREATE_REPORT -> "نوع درخواست: تهیه گزارش"
-                                    PersianVoiceCommandParser.Intent.UNKNOWN -> "نوع درخواست: نامشخص"
-                                }
-                            )
-                            parsedVoiceCommand.amount?.let { amount ->
-                                Text("مبلغ شنیده‌شده: " + "%,d".format(Locale("fa", "IR"), amount))
-                            }
-                            parsedVoiceCommand.currency?.let { Text("واحد پول: " + it.name) }
-                            parsedVoiceCommand.projectHint?.let { Text("پروژه احتمالی: " + it) }
-                            parsedVoiceCommand.counterpartyHint?.let { Text("طرف حساب احتمالی: " + it) }
-                            parsedVoiceCommand.descriptionHint?.let { Text("شرح احتمالی: " + it) }
-                            if (parsedVoiceCommand.missingRequired.isNotEmpty()) {
-                                Text("موارد ناقص: " + parsedVoiceCommand.missingRequired.joinToString("، "))
-                            }
-                            parsedVoiceCommand.warnings.forEach { Text("هشدار: " + it, color = MaterialTheme.colorScheme.error) }
-                            Text(
-                                "این فقط پیش‌نمایش تشخیص گفتار است؛ هنوز سندی ثبت یا پرداختی انجام نشده است.",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (parsedVoiceCommand.intent in setOf(
-                                    PersianVoiceCommandParser.Intent.REGISTER_BANK_RECEIPT_DRAFT,
-                                    PersianVoiceCommandParser.Intent.REGISTER_PURCHASE_INVOICE_DRAFT
-                                )) {
-                                val activeProjectName = projectName.takeIf { it.isNotBlank() }
-                                    ?: context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
-                                        .getString("project_name", "").orEmpty()
-                                Button(
-                                    enabled = activeProjectName.isNotBlank(),
-                                    onClick = {
-                                        context.startActivity(
-                                            Intent(context, DocumentsActivity::class.java)
-                                                .putExtra("project_name", activeProjectName)
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(if (parsedVoiceCommand.intent == PersianVoiceCommandParser.Intent.REGISTER_BANK_RECEIPT_DRAFT)
-                                        "بازکردن اسناد برای اسکن و تطبیق فیش"
-                                    else "بازکردن اسناد برای اسکن و ثبت فاکتور خرید")
-                                }
-                                if (activeProjectName.isBlank()) Text("ابتدا پروژه فعال را انتخاب کنید.",
-                                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (parsedVoiceCommand.intent in setOf(
-                                    PersianVoiceCommandParser.Intent.CREATE_EXPENSE_DRAFT,
-                                    PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT
-                                )) {
-                                val isRial = parsedVoiceCommand.currency == PersianVoiceCommandParser.Currency.IRR
-                                val isComplete = parsedVoiceCommand.amount != null &&
-                                    parsedVoiceCommand.amount > 0L &&
-                                    parsedVoiceCommand.missingRequired.isEmpty()
-                                val activeProjectName = projectName.takeIf { it.isNotBlank() }
-                                    ?: context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
-                                        .getString("project_name", "").orEmpty()
-                                val projectMatches = parsedVoiceCommand.projectHint.isNullOrBlank() ||
-                                    parsedVoiceCommand.projectHint.equals(activeProjectName, ignoreCase = true)
-                                Button(
-                                    enabled = isRial && isComplete && !busy && activeProjectName.isNotBlank() && projectMatches,
-                                    onClick = {
-                                        val action = if (parsedVoiceCommand.intent == PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT) "payment" else "expense"
-                                        val launch = Intent(context, FinanceActivity::class.java)
-                                            .putExtra("project_name", activeProjectName)
-                                            .putExtra("assistant_action", action)
-                                            .putExtra("assistant_amount", parsedVoiceCommand.amount.toString())
-                                            .putExtra("assistant_counterparty", parsedVoiceCommand.counterpartyHint.orEmpty())
-                                            .putExtra("assistant_description", parsedVoiceCommand.descriptionHint ?: parsedVoiceCommand.normalizedText.take(100))
-                                            .putExtra("assistant_note", "فرمان دستیار صوتی: " + parsedVoiceCommand.normalizedText)
-                                        context.startActivity(launch)
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(if (parsedVoiceCommand.intent == PersianVoiceCommandParser.Intent.CREATE_PAYMENT_DRAFT)
-                                        "بازکردن فرم بازبینی پیش‌نویس پرداخت"
-                                    else "بازکردن فرم بازبینی پیش‌نویس هزینه")
-                                }
-                                if (activeProjectName.isBlank()) {
-                                    Text("برای انتقال فرمان مالی، ابتدا یک پروژه را در سازه‌بان فعال کنید.",
-                                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                                } else if (!projectMatches) {
-                                    Text("پروژه گفته‌شده با پروژه فعال برنامه یکسان نیست؛ ابتدا همان پروژه را فعال کنید تا سند در پرونده اشتباه ثبت نشود.",
-                                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                                }
-                                if (!isRial && parsedVoiceCommand.currency != null) {
-                                    Text("فرم مالی فعلی فقط مبلغ ریالی می‌پذیرد؛ برای جلوگیری از تبدیل اشتباه، انتقال خودکار مبلغ تومان یا ارز دیگر غیرفعال است.",
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
-                }
-                TextButton(onClick = { showAdvancedTools = !showAdvancedTools }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (showAdvancedTools) "بستن امکانات بیشتر" else "امکانات بیشتر و تنظیمات")
-                }
-                if (showAdvancedTools) {
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("مغز زبانی محلی", style = MaterialTheme.typography.titleSmall)
-                            Text("مدل‌های پیشنهادی: Qwen3 0.6B (گوشی‌های ۴ گیگابایتی) یا Qwen3 1.7B (ترجیحاً ۸ گیگابایت RAM). هر دو با مجوز Apache-2.0.", style = MaterialTheme.typography.bodySmall)
-                            Text(modelStatus, style = MaterialTheme.typography.bodySmall)
-                            installedModel?.let { model ->
-                                Text(localModelReadiness(context, model.descriptor), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text(if (installedModel != null) installedModel!!.descriptor.displayName + " · " + installedModel!!.descriptor.estimatedSizeLabel else "فایل یکی از دو مدل رسمی را از صفحه همان مدل دریافت و در این قسمت انتخاب کنید. وزن مدل داخل APK قرار نمی‌گیرد.", style = MaterialTheme.typography.bodySmall)
-                            if (installedModel != null) {
-                                Text("مجوز مدل: " + installedModel!!.descriptor.license + " · حجم: " + installedModel!!.descriptor.estimatedSizeLabel, style = MaterialTheme.typography.bodySmall)
-                            } else {
-                                Text("برای پاسخ‌گویی آزاد، یکی از مدل‌های پشتیبانی‌شده را دریافت و از اینجا وارد کنید. وزن مدل داخل APK قرار نمی‌گیرد و هیچ مدل ابری به‌طور پنهانی فعال نمی‌شود.", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { modelFilePicker.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.weight(1f)) { Text(if (installedModel == null) "انتخاب فایل مدل" else "جایگزینی مدل") }
-                                TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(SazehbanLocalModelCatalog.models[0].modelCardUrl))) }) { Text("مدل سبک") }
-                            }
-                            if (installedModel != null) {
-                                OutlinedButton(enabled = !busy, onClick = {
-                                    localLanguageModel.close()
-                                    if (modelInstaller.removeInstalledModel()) {
-                                        installedModel = null
-                                        modelStatus = modelInstaller.statusText()
-                                        status = "مدل زبانی محلی حذف شد؛ تاریخچه گفتگو و اطلاعات پروژه دست‌نخورده باقی ماند."
-                                    } else {
-                                        modelStatus = "حذف امن مدل انجام نشد؛ فایل یا اطلاعات نصب حفظ شد."
-                                    }
-                                }, modifier = Modifier.fillMaxWidth()) { Text("حذف مدل زبانی از این دستگاه") }
-                            }
-                            TextButton(
-                                onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(SazehbanLocalModelCatalog.models[1].modelCardUrl))) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("دریافت مدل قوی‌تر Qwen3 1.7B") }
-                            Text("پیش از اجرا، فضای حافظه و RAM بررسی می‌شود؛ اگر مدل انتخابی برای گوشی سنگین باشد، اجرای آن متوقف و موتور محلی سبک فعال می‌ماند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    OutlinedButton(onClick = { startSpeechInput() }, modifier = Modifier.fillMaxWidth()) { Text("🎙 تبدیل گفتار فارسی به متن") }
-                    OutlinedButton(enabled = !busy, onClick = { runRequest("برای یک فیلم کوتاه فارسی درباره پروژه، یک سناریوی اجرایی شامل عنوان، پیام اصلی، ۶ نمای تصویری با شرح حرکت دوربین، متن گویندگی فارسی هر نما، افکت‌های صوتی و پایان‌بندی بنویس. خروجی را به تفکیک نماها و آماده تولید ارائه کن. از ادعای تولید فایل ویدئویی خودداری کن.") }, modifier = Modifier.fillMaxWidth()) { Text("ساخت سناریو و استوری‌بورد") }
-                    Text(speechInputStatus, style = MaterialTheme.typography.bodySmall)
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Checkbox(checked = includeProjectContext, onCheckedChange = { includeProjectContext = it })
-                        Text("خواندن اطلاعات پروژه از پایگاه داده همین گوشی")
-                    }
-                    Text("با فعال‌سازی، موتور داخلی اطلاعات مجاز همین پروژه را فقط از پایگاه داده محلی می‌خواند.", style = MaterialTheme.typography.bodySmall)
-                }
-                // ارسال از نوار ثابت پایین صفحه انجام می‌شود.
-                if (answer.isNotBlank()) {
-                    if (showAdvancedTools && engineDetailsText.isNotBlank()) {
-                        OutlinedButton(onClick = { showEngineDetails = !showEngineDetails }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (showEngineDetails) "بستن جزئیات فنی موتور" else "جزئیات فنی موتور (اختیاری)")
-                        }
-                        if (showEngineDetails) Card(Modifier.fillMaxWidth()) {
-                            Text(engineDetailsText, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    if (showAdvancedTools && workforceExecutionText.isNotBlank()) {
-                        OutlinedButton(onClick = { showSpecialistReports = !showSpecialistReports }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (showSpecialistReports) "پنهان‌کردن گزارش کارمندان تخصصی" else "نمایش گزارش تفصیلی کارمندان تخصصی")
-                        }
-                        if (showSpecialistReports) Text(workforceExecutionText, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (showAdvancedTools) {
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("بازخورد برای بهبود کیفیت تحلیل", style = MaterialTheme.typography.titleSmall)
-                            Text("بازخورد فقط به‌صورت محلی ذخیره می‌شود و برای ارزیابی کیفیت و اصلاح قواعد آینده به کار می‌رود؛ مدل یا وزن‌های هوش مصنوعی خودکار بازآموزی نمی‌شوند.", style = MaterialTheme.typography.bodySmall)
-                            OutlinedTextField(
-                                value = feedbackCorrection,
-                                onValueChange = { feedbackCorrection = it.take(2000) },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("اصلاح دقیق شما برای یادگیری سازه‌بان") },
-                                minLines = 2
-                            )
-                            Text(
-                                "برای اینکه این خطا به یک درس قابل بازیابی تبدیل شود، اصلاح درست را بنویسید؛ رأی بدون توضیح به‌عنوان درس ذخیره نمی‌شود.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                Button(enabled = !feedbackSaved, onClick = {
-                                    scope.launch {
-                                        try {
-                                            val digest = java.security.MessageDigest.getInstance("SHA-256")
-                                                .digest(answer.toByteArray(Charsets.UTF_8))
-                                                .joinToString("") { "%02x".format(it) }
-                                            SazehbanDatabase.get(context).aiResponseFeedback().insert(
-                                                AiResponseFeedbackEntity(
-                                                    id = java.util.UUID.randomUUID().toString(),
-                                                    projectId = feedbackProjectId(lastAnsweredProject),
-                                                    requestText = lastAnsweredPrompt.take(4000),
-                                                    responseDigest = digest,
-                                                    rating = "USEFUL",
-                                                    correction = feedbackCorrection.trim(),
-                                                    createdAt = System.currentTimeMillis()
-                                                )
-                                            )
-                                            feedbackSaved = true
-                                            feedbackStatus = "بازخورد مثبت در حافظه محلی ثبت شد."
-                                        } catch (error: Exception) {
-                                            feedbackStatus = error.message ?: "ذخیره بازخورد ناموفق بود."
-                                        }
-                                    }
-                                }, modifier = Modifier.weight(1f)) { Text("مفید بود") }
-                                OutlinedButton(enabled = !feedbackSaved && feedbackCorrection.isNotBlank(), onClick = {
-                                    scope.launch {
-                                        try {
-                                            val digest = java.security.MessageDigest.getInstance("SHA-256")
-                                                .digest(answer.toByteArray(Charsets.UTF_8))
-                                                .joinToString("") { "%02x".format(it) }
-                                            SazehbanDatabase.get(context).aiResponseFeedback().insert(
-                                                AiResponseFeedbackEntity(
-                                                    id = java.util.UUID.randomUUID().toString(),
-                                                    projectId = feedbackProjectId(lastAnsweredProject),
-                                                    requestText = lastAnsweredPrompt.take(4000),
-                                                    responseDigest = digest,
-                                                    rating = "NEEDS_IMPROVEMENT",
-                                                    correction = feedbackCorrection.trim(),
-                                                    createdAt = System.currentTimeMillis()
-                                                )
-                                            )
-                                            feedbackSaved = true
-                                            feedbackStatus = "بازخورد اصلاحی در حافظه محلی ثبت شد."
-                                        } catch (error: Exception) {
-                                            feedbackStatus = error.message ?: "ذخیره بازخورد ناموفق بود."
-                                        }
-                                    }
-                                }, modifier = Modifier.weight(1f)) { Text("نیاز به اصلاح دارد") }
-                            }
-                            if (feedbackStatus.isNotBlank()) Text(feedbackStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    PersianSpeechVoiceSelector(
-                        selectedVoiceId = selectedSpeechVoiceId,
-                        installedVoiceIds = installedSpeechVoiceIds,
-                        enabled = !busy,
-                        onVoiceSelected = { voiceId ->
-                            selectedSpeechVoiceId = voiceId
-                            speechModelReady = speechInstaller.installedModel(voiceId) != null
-                            speechStatus = speechInstaller.statusText(voiceId)
-                        }
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { speechModelPicker.launch(null) }) {
-                            Text(if (speechModelReady) "تغییر مدل صدای فارسی" else "واردکردن مدل صدای فارسی")
-                        }
-                        Button(enabled = speechModelReady && answer.isNotBlank(), onClick = {
-                            val installed = speechInstaller.installedModel(selectedSpeechVoiceId)
-                            if (installed == null) {
-                                speechModelReady = false
-                                speechStatus = speechInstaller.statusText(selectedSpeechVoiceId)
-                            } else scope.launch {
-                                speechStatus = "در حال تولید گفتار با مدل عصبی محلی…"
-                                val target = File(context.cacheDir, "assistant_speech_${System.currentTimeMillis()}.wav")
-                                runCatching { speechRuntime.synthesizeToWav(installed, answer, target) }
-                                    .onSuccess { file ->
-                                        runCatching { speechPlayer?.release() }
-                                        val player = MediaPlayer()
-                                        speechPlayer = player
-                                        runCatching {
-                                            player.setDataSource(file.absolutePath)
-                                            player.setOnPreparedListener { it.start(); speechStatus = "در حال پخش صدای محلی سازه‌بان." }
-                                            player.setOnCompletionListener { it.release(); if (speechPlayer === it) speechPlayer = null; speechStatus = "پخش پاسخ پایان یافت." }
-                                            player.setOnErrorListener { p, _, _ -> p.release(); if (speechPlayer === p) speechPlayer = null; speechStatus = "پخش فایل صوتی ناموفق بود."; true }
-                                            player.prepareAsync()
-                                        }.onFailure {
-                                            player.release()
-                                            speechPlayer = null
-                                            speechStatus = "آماده‌سازی پخش صوت ناموفق بود: ${it.message ?: "خطای پخش"}"
-                                        }
-                                    }
-                                    .onFailure { speechStatus = "تولید گفتار ناموفق بود: ${it.message ?: "خطای موتور صوتی"}" }
-                            }
-                        }) { Text("خواندن پاسخ با صدای انتخاب‌شده") }
-                        OutlinedButton(enabled = speechPlayer != null, onClick = {
-                            runCatching { speechPlayer?.stop(); speechPlayer?.release() }
-                            speechPlayer = null
-                            speechStatus = "پخش گفتار متوقف شد."
-                        }) { Text("توقف صدا") }
-                    }
-                    Text(speechStatus, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-        }
-        if (showAdvancedTools || status.contains("ناموفق") || status.contains("خطا") || status.contains("لازم است")) {
-            Text(status, color = if(status.contains("ناموفق") || status.contains("خطا") || status.contains("لازم")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        }
-        if (showAdvancedTools) Text("گویندگی پاسخ‌ها با مدل عصبی فارسی روی گوشی اجرا می‌شود؛ برای استفاده باید مدل گفتار را یک‌بار از پوشه محلی وارد کنید. تشخیص گفتار ورودی ممکن است به موتور Android وابسته باشد و آفلاین‌بودن آن تضمین‌شده نیست.", style = MaterialTheme.typography.bodySmall)
+    val chatScrollState = rememberScrollState()
+    LaunchedEffect(chatMessages.size, busy, answer) {
+        chatScrollState.animateScrollTo(chatScrollState.maxValue)
     }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize()
+                .verticalScroll(chatScrollState)
+                .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 108.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("سازه‌بان", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        if (projectName.isBlank()) "دستیار هوشمند" else projectName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        context.startActivity(Intent(context, BackendConnectionActivity::class.java))
+                    }) {
+                        Text(if (BackendSecureStore.isRemoteEnabled(context)) "AI متصل" else "اتصال AI")
+                    }
+                    TextButton(onClick = {
+                        context.startActivity(Intent(context, MediaStudioActivity::class.java))
+                    }) {
+                        Text("استودیو")
+                    }
+                    TextButton(onClick = { showHistory = !showHistory }) {
+                        Text(if (showHistory) "بازگشت" else "تاریخچه")
+                    }
+                }
+            }
+
+            if (showHistory) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (recentSessions.isEmpty()) {
+                            Text("هنوز گفتگویی ذخیره نشده است.", style = MaterialTheme.typography.bodyMedium)
+                        } else {
+                            recentSessions.forEach { session ->
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            runCatching {
+                                                val loaded = withContext(Dispatchers.IO) {
+                                                    historyRepository.loadMessages(
+                                                        session.id,
+                                                        AiChatHistoryScope.LOCAL_ORGANIZATION_ID,
+                                                        historyProjectKey
+                                                    )
+                                                }
+                                                currentSessionId = session.id
+                                                chatMessages = loaded
+                                                answer = loaded.lastOrNull { it.role == "ASSISTANT" }?.content.orEmpty()
+                                                lastAnsweredPrompt = loaded.lastOrNull { it.role == "USER" }?.content.orEmpty()
+                                                lastAnsweredProject = historyProjectName
+                                                showHistory = false
+                                            }.onFailure {
+                                                status = it.message ?: "بازکردن گفتگو ناموفق بود."
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(session.title, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (chatMessages.isEmpty()) {
+                Spacer(Modifier.height(72.dp))
+                Text(
+                    "سلام! چه کاری برایتان انجام بدهم؟",
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "درخواستتان را همین‌جا بنویسید؛ مثلاً «یک فیلم سینمایی درباره تخت‌جمشید با گویندگی فارسی بساز».",
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            prompt = "یک فیلم سینمایی ۱۲ ثانیه‌ای درباره تخت‌جمشید بساز؛ با روایت فارسی، موسیقی اصیل و سه صحنه پیوسته."
+                            status = if (BackendSecureStore.isRemoteEnabled(context)) {
+                                "شرح آماده است؛ برای تولید واقعی، ارسال را بزنید."
+                            } else {
+                                "برای تولید مولد فیلم، ابتدا اتصال امن سرور و آماده‌بودن GPU را فعال کنید."
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("ساخت فیلم با متن") }
+                    OutlinedButton(
+                        onClick = {
+                            context.startActivity(Intent(context, MediaStudioActivity::class.java))
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("تدوین از تصاویر") }
+                }
+            }
+
+            if (!showHistory) {
+                chatMessages.takeLast(60).forEach { message ->
+                    SazehbanChatMessage(
+                        if (message.role == "USER") "شما" else "سازه‌بان",
+                        message.content,
+                        isUser = message.role == "USER"
+                    )
+                }
+                if (busy) {
+                    SazehbanChatMessage(
+                        "سازه‌بان",
+                        "در حال انجام درخواست شما…",
+                        isUser = false
+                    )
+                }
+                generatedVideoUri?.let { videoUri ->
+                    Button(
+                        onClick = {
+                            val playIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(videoUri, "video/mp4")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            runCatching { context.startActivity(playIntent) }
+                                .onFailure { status = "برنامه‌ای برای پخش MP4 پیدا نشد؛ فایل در پوشه فیلم‌ها / Sazehban ذخیره است." }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("▶ پخش ویدئو") }
+                }
+            }
+        }
     Surface(
         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding(),
         color = MaterialTheme.colorScheme.surface,
@@ -910,7 +781,11 @@ private fun AiAssistantScreen(projectName: String) {
                 placeholder = { Text(if (pendingClarificationQuestion != null) "پاسخ خود را بنویسید…" else "پیام خود را برای سازه‌بان بنویسید…") },
                 maxLines = 4,
                 minLines = 1,
-                shape = RoundedCornerShape(24.dp)
+                shape = RoundedCornerShape(24.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = {
+                    if (!busy && prompt.isNotBlank()) runRequest(prompt.trim())
+                })
             )
             FilledIconButton(
                 onClick = { runRequest(prompt.trim()) },
@@ -934,6 +809,7 @@ private fun AiAssistantScreen(projectName: String) {
                         pendingClarificationQuestion = null
                         pendingClarificationRequest = ""
                         currentSessionId = null
+                        generatedVideoUri = null
                         chatMessages = emptyList()
                         showHistory = false
                         status = "گفتگوی تازه آماده است؛ گفتگوهای قبلی در تاریخچه باقی می‌مانند."
