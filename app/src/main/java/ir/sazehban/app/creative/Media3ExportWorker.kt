@@ -15,7 +15,6 @@ import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -295,7 +294,6 @@ class Media3ExportWorker(appContext: Context, params: WorkerParameters) : Worker
     }
 }
 
-@OptIn(UnstableApi::class)
 private class Media3ExportEngine(
     private val context: Context,
     private val cancellation: AtomicBoolean,
