@@ -91,10 +91,32 @@ object IfcStepMetadataParser {
                     require(children.isNotEmpty() && children.distinct().size == children.size) {
                         "فهرست عناصر رابطه IFCRELCONTAINEDINSPATIALSTRUCTURE خالی یا تکراری است."
                     }
-                    children.forEach { child -> assignParent(child, parent) }
+                    require(byId.containsKey(parent) && children.all { byId.containsKey(it) }) {
+                        "رابطه IFCRELCONTAINEDINSPATIALSTRUCTURE به شناسه رکورد ناموجود اشاره می‌کند."
+                    }
+                    // Spatial containment is not the same relation as decomposition;
+                    // keep it out of the single-parent aggregation hierarchy map.
                     containmentCount++
                 }
             }
+        }
+
+        // A decomposition hierarchy must be acyclic. Use iterative path colouring to
+        // avoid recursion depth failures on large IFC files.
+        val hierarchyState = HashMap<Long, Int>(parentByChild.size)
+        parentByChild.keys.forEach { start ->
+            if (hierarchyState[start] == 2) return@forEach
+            val path = mutableListOf<Long>()
+            var current: Long? = start
+            while (current != null && hierarchyState[current] == null) {
+                hierarchyState[current] = 1
+                path += current
+                current = parentByChild[current]
+            }
+            require(current == null || hierarchyState[current] != 1) {
+                "چرخه در روابط تجزیه فضایی IFC شناسایی شد."
+            }
+            path.forEach { hierarchyState[it] = 2 }
         }
 
         val spatialTypes = setOf(
