@@ -41,7 +41,13 @@ internal object LegacyExpenseMigration {
             val item = array.optJSONObject(index)
                 ?: throw IllegalArgumentException("ردیف هزینه شماره ${index + 1} معتبر نیست.")
             val title = item.optString("title").trim()
-            val amount = item.optLong("amount", -1L)
+            // Financial amounts are integer rial. Do not let JSONObject.optLong silently
+            // truncate fractional values or overflow while importing legacy records.
+            val amount = try {
+                java.math.BigDecimal(item.get("amount").toString().trim()).longValueExact()
+            } catch (e: Exception) {
+                throw IllegalArgumentException("مبلغ هزینه شماره ${index + 1} عدد صحیح و قابل ذخیره نیست.", e)
+            }
             val project = item.optString("project").trim().ifBlank { fallbackProjectName.trim() }
             val recordedBy = item.optString("recordedBy").trim()
             require(title.isNotBlank()) { "شرح هزینه شماره ${index + 1} خالی است." }

@@ -40,6 +40,31 @@ class LegacyExpenseMigrationTest {
     }
 
     @Test
+    fun rejectsFractionalAndOverflowingLegacyAmountsInsteadOfTruncating() {
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.parse(
+                """[{"title":"هزینه کسری","amount":125.75}]""",
+                "پروژه الف"
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.parse(
+                """[{"title":"مبلغ خارج از محدوده","amount":9223372036854775808}]""",
+                "پروژه الف"
+            )
+        }
+    }
+
+    @Test
+    fun acceptsIntegerAmountStoredAsLegacyNumericString() {
+        val row = LegacyExpenseMigration.parse(
+            """[{"title":"هزینه قدیمی","amount":"125000","project":"پروژه الف"}]""",
+            "پروژه پیش‌فرض"
+        ).single()
+        assertEquals(125_000L, row.amountRial)
+    }
+
+    @Test
     fun legacyImportDoesNotInventApprovalOrPaymentStatus() {
         val record = LegacyExpenseMigration.parse(
             """[{"title":"هزینه قدیمی","amount":500,"recordedBy":""}]""",
