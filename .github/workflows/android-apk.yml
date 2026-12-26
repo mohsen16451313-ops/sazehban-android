@@ -128,13 +128,37 @@ jobs:
           path: app/schemas/**/*.json
           if-no-files-found: error
           compression-level: 6
-      - name: Build debug APK (test only)
-        run: gradle assembleDebug --stacktrace
+      - name: Build ARM64 owner debug APK (test only)
+        run: gradle clean assembleDebug -PsazehbanOwnerDeviceAbi=arm64-v8a --stacktrace
       - name: Confirm debug APK is test-only
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           echo "Debug APK is for owner-led fresh-install testing only; it is not a signed release or update-compatible package."
           echo "Release gate remains closed until on-device LLM and diffusion render are verified."
+      - name: Verify owner APK architecture and size
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import zipfile
+
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          size = os.path.getsize(apk)
+          with zipfile.ZipFile(apk) as archive:
+              abis = sorted({
+                  item.filename.split("/")[1]
+                  for item in archive.infolist()
+                  if item.filename.startswith("lib/") and item.filename.endswith(".so")
+              })
+          expected = ["arm64-v8a"]
+          if abis != expected:
+              raise SystemExit(f"Expected ARM64-only native libraries, found: {abis}")
+          limit = 180 * 1024 * 1024
+          if size > limit:
+              raise SystemExit(f"Debug APK exceeds 180 MiB size budget: {size} bytes")
+          print(f"Verified ARM64-only owner test APK: {size} bytes; native ABI={abis[0]}")
+          PY
       - name: Upload owner device-test debug APK
         uses: actions/upload-artifact@v4
         with:
