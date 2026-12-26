@@ -50,6 +50,18 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
         val verifiedKnowledge = runCatching {
             SazehbanDatabase.get(appContext).aiKnowledge().allVerifiedKnowledge(100)
         }.getOrDefault(emptyList())
+        // Human corrections are retrieved as unverified hints, never as factual evidence.
+        val experienceHints = runCatching {
+            val database = SazehbanDatabase.get(appContext)
+            AiExperienceMemory.retrieve(
+                normalized,
+                AiExperienceMemory.projectScope(projectName),
+                database.aiResponseFeedback().recentForProject(
+                    AiExperienceMemory.projectScope(projectName),
+                    500
+                )
+            )
+        }.getOrDefault(emptyList())
         val queryTerms = tokens(normalized).filter { it.length > 1 }.toSet()
         val knowledgeCandidates = verifiedKnowledge.mapNotNull { document ->
             val searchable = tokens(document.title + " " + document.plainText).toSet()
@@ -114,6 +126,11 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
                         if (relevant.isEmpty()) appendLine("برای تحلیل مبتنی بر سوابق، زمینه پروژه را فعال کنید یا داده لازم را در برنامه ثبت کنید.")
                         else relevant.forEach { appendLine("شاهد محلی: " + it) }
                     }
+                    else -> {
+                        appendLine("روش: تحلیل دامنه‌ای عمومی و بازیابی شواهد محلی؛ این حوزه هنوز adapter اجرایی تخصصی ندارد.")
+                        if (relevant.isEmpty()) appendLine("برای این حوزه داده یا ابزار تخصصی متصل‌شده‌ای در این build موجود نیست.")
+                        else relevant.forEach { appendLine("شاهد محلی: " + it) }
+                    }
                 }
                 if (assignment.requiresHumanReview) appendLine("کنترل: خروجی صرفاً پیشنهاد تحلیلی است و به تأیید مسئول مربوط نیاز دارد.")
             }
@@ -131,6 +148,22 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
             }
         } else "داده‌های پروژه در این درخواست بارگذاری نشدند."
 
+        val experienceReport = if (experienceHints.isEmpty()) {
+            "### حافظه تجربه اصلاحی\nبرای این درخواست اصلاح انسانی مرتبطی در محدوده همین پروژه پیدا نشد."
+        } else {
+            buildString {
+                appendLine("### حافظه تجربه اصلاحی (بازخورد انسانیِ تأییدنشده)")
+                appendLine("این موارد از اصلاحات قبلی کاربر بازیابی شده‌اند؛ حقیقت قطعی یا دانش تأییدشده نیستند و باید با اسناد پروژه یا منبع معتبر تطبیق داده شوند.")
+                if (experienceHints.any { it.possibleConflict }) {
+                    appendLine("هشدار تعارض: برای یک درخواست هم‌موضوع اصلاحات متفاوت ثبت شده است؛ هیچ‌یک بدون بررسی شواهد معتبر انتخاب نمی‌شود.")
+                }
+                experienceHints.forEachIndexed { index, hint ->
+                    val conflictLabel = if (hint.possibleConflict) "؛ تعارض احتمالی" else ""
+                    appendLine("${index + 1}. ${hint.correction} (هم‌پوشانی موضوعی: ${hint.overlap} واژه${conflictLabel})")
+                }
+            }
+        }
+
         val answer = buildString {
             appendLine("گزارش مدیر مرکزی هوش مصنوعی سازه‌بان")
             appendLine("حالت اجرا: کاملاً داخلی و آفلاین؛ هیچ درخواست شبکه‌ای یا ارسال داده انجام نشد.")
@@ -141,6 +174,8 @@ class SazehbanLocalAiEngine(private val appContext: Context) {
             append(commandReport)
             appendLine()
             append(evidenceReport)
+            appendLine()
+            append(experienceReport)
             appendLine()
             appendLine("### نتیجه و اقدام بعدی")
             appendLine(buildConclusion(normalized, command, plan, evidence, includeProjectData))

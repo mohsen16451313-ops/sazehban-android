@@ -49,6 +49,8 @@ class DatabaseMigration14To15Test {
             rawDatabase.execSQL("DROP TABLE IF EXISTS ai_response_feedback")
             rawDatabase.execSQL("DROP TABLE IF EXISTS ai_chat_messages")
             rawDatabase.execSQL("DROP TABLE IF EXISTS ai_chat_sessions")
+            rawDatabase.execSQL("DROP TABLE IF EXISTS creative_task_checkpoints")
+            rawDatabase.execSQL("DROP TABLE IF EXISTS creative_engine_health")
             rawDatabase.version = 14
         } finally {
             rawDatabase.close()
@@ -61,7 +63,10 @@ class DatabaseMigration14To15Test {
         ).addMigrations(
                 SazehbanDatabase.MIGRATION_14_15,
                 SazehbanDatabase.MIGRATION_15_16,
-                SazehbanDatabase.MIGRATION_16_17
+                SazehbanDatabase.MIGRATION_16_17,
+                SazehbanDatabase.MIGRATION_17_18,
+                SazehbanDatabase.MIGRATION_18_19,
+                SazehbanDatabase.MIGRATION_19_20
             ).build()
 
         try {

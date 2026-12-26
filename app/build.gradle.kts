@@ -14,18 +14,17 @@ android {
 
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // شناسه برنامه را برای سازگاری با نصب‌های قبلی تغییر ندهید.
-        // نسخه نمایشی 1.30.0؛ کد نصب در CI از شماره یکتای اجرای workflow گرفته می‌شود.
-        // این کار تضمین می‌کند هر APK بعدی versionCode بزرگ‌تری از APK قبلی داشته باشد.
+        // Keep the application ID stable for updates to existing installations.
+        // Increment versionName for each reviewed product release; CI supplies a unique versionCode.
         applicationId = "ir.sazehban.mobile"
         minSdk = 26
         targetSdk = 34
         versionCode = ciVersionCode
-        versionName = "1.30.0"
+        versionName = "1.34.0"
     }
 
-    // امضای ثابت انتشار از متغیرهای محیطی CI خوانده می‌شود.
-    // کلید امضا نباید داخل مخزن یا فایل APK قرار گیرد.
+    // Stable release signing is loaded from CI environment variables.
+    // Never store signing keys in the repository or APK.
     val signingStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
     if (!signingStorePath.isNullOrBlank()) {
         signingConfigs {
@@ -82,11 +81,15 @@ dependencies {
     // Optional on-device Persian/Arabic OCR; language models are downloaded on demand.
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("androidx.media3:media3-transformer:1.9.0")
+    implementation("androidx.media3:media3-effect:1.9.0")
     // On-device generative language model runtime; model weights are imported separately, never bundled in the APK.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    // Fully offline speech recognition/synthesis runtime; voice models execute in-process.
+    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
     // OkHttp DNS pinning prevents DNS rebinding between address validation and connection.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:core-ktx:1.6.1")

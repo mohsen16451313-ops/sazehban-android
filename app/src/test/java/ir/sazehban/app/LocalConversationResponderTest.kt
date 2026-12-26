@@ -1,0 +1,32 @@
+package ir.sazehban.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LocalConversationResponderTest {
+    @Test fun repeatedGreetingIsHandledAsAConversationTurn() {
+        val first = LocalConversationResponder.reply("سلام خوبی")
+        val second = LocalConversationResponder.reply("سلام خوبی")
+        assertNotNull(first)
+        assertEquals(first, second)
+        assertTrue(first!!.contains("آماده‌ام کمک کنم"))
+    }
+
+    @Test fun normalizesPersianPunctuationAndArabicLetters() {
+        assertNotNull(LocalConversationResponder.reply("سلام، خوبی؟"))
+        assertNotNull(LocalConversationResponder.reply("مَرْسی"))
+        assertNotNull(LocalConversationResponder.reply("سلام كجایی"))
+    }
+
+    @Test fun doesNotClaimToAnswerUnsupportedGeneralQuestions() {
+        assertNull(LocalConversationResponder.reply("قیمت امروز فولاد چقدر است؟"))
+        assertNull(LocalConversationResponder.reply("پروژه من چقدر هزینه دارد؟"))
+    }
+
+    @Test fun respondsToCapabilityQuestion() {
+        assertTrue(LocalConversationResponder.reply("چه کارهایی می‌تونی انجام بدی؟")!!.contains("مدل زبانی مولد"))
+    }
+}

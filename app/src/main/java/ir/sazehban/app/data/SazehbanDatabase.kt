@@ -157,6 +157,18 @@ interface LocalProjectDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(project: LocalProjectEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(project: LocalProjectEntity): Long
+
+    @Query("SELECT * FROM local_projects WHERE organizationId = :organizationId AND name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun findByNameForOrganization(organizationId: String, name: String): LocalProjectEntity?
+
+    @Query("UPDATE local_projects SET archived = 0, updatedAt = :updatedAt WHERE organizationId = :organizationId AND name = :name COLLATE NOCASE")
+    suspend fun restoreByNameForOrganization(organizationId: String, name: String, updatedAt: Long): Int
+
+    @Query("UPDATE local_projects SET archived = 1, updatedAt = :updatedAt WHERE organizationId = :organizationId AND name = :name COLLATE NOCASE AND archived = 0")
+    suspend fun archiveByNameForOrganization(organizationId: String, name: String, updatedAt: Long): Int
+
     @Query("SELECT * FROM local_projects WHERE id = :projectId AND organizationId = :organizationId LIMIT 1")
     suspend fun findByIdForOrganization(projectId: String, organizationId: String): LocalProjectEntity?
 
@@ -377,6 +389,9 @@ interface AiResponseFeedbackDao {
     @Query("SELECT * FROM ai_response_feedback ORDER BY createdAt DESC LIMIT :limit")
     suspend fun recent(limit: Int = 100): List<AiResponseFeedbackEntity>
 
+    @Query("SELECT * FROM ai_response_feedback WHERE projectId = :projectId ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun recentForProject(projectId: String, limit: Int = 100): List<AiResponseFeedbackEntity>
+
     @Query("SELECT COUNT(*) FROM ai_response_feedback WHERE rating = :rating")
     suspend fun countByRating(rating: String): Int
 
@@ -411,8 +426,8 @@ interface AiKnowledgeDao {
 }
 
 @Database(
-    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class, AiResearchSourceEntity::class, AiKnowledgeDocumentEntity::class, AiResponseFeedbackEntity::class, AiChatSessionEntity::class, AiChatMessageEntity::class, AiWorkflowRunEntity::class, AiWorkflowTaskEntity::class],
-    version = 17,
+    entities = [LocalProjectEntity::class, ProjectProfileEntity::class, ProjectOwnerEntity::class, ProjectUnitEntity::class, ProjectUnitOwnerEntity::class, SyncOutboxEntity::class, FinanceContractorEntity::class, FinanceContractorBankAccountEntity::class, FinanceContractorReceiptEntity::class, FinanceContractEntity::class, FinanceContractDocumentEntity::class, FinancePaymentEntity::class, FinanceExpenseEntity::class, FinanceApprovalEntity::class, AuditLogEntity::class, ProjectSectionEntity::class, PurchaseVendorEntity::class, PurchaseInvoiceEntity::class, PurchaseInvoiceLineEntity::class, PurchasePaymentScheduleEntity::class, PurchasePaymentEntity::class, UnitSaleEntity::class, UnitSaleInstallmentEntity::class, UnitSalePaymentEntity::class, ProjectChequeEntity::class, ScannedDocumentDraftEntity::class, AiResearchSourceEntity::class, AiKnowledgeDocumentEntity::class, AiResponseFeedbackEntity::class, AiChatSessionEntity::class, AiChatMessageEntity::class, AiWorkflowRunEntity::class, AiWorkflowTaskEntity::class, CreativeTaskCheckpointEntity::class, CreativeEngineHealthEntity::class, CreativeMediaExportEntity::class],
+    version = 20,
     exportSchema = true
 )
 abstract class SazehbanDatabase : RoomDatabase() {
@@ -429,6 +444,9 @@ abstract class SazehbanDatabase : RoomDatabase() {
     abstract fun aiResponseFeedback(): AiResponseFeedbackDao
     abstract fun aiChatHistory(): AiChatHistoryDao
     abstract fun aiWorkflows(): AiWorkflowDao
+    abstract fun creativeTaskCheckpoints(): CreativeTaskCheckpointDao
+    abstract fun creativeEngineHealth(): CreativeEngineHealthDao
+    abstract fun creativeMediaExports(): CreativeMediaExportDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -646,6 +664,29 @@ abstract class SazehbanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_17_18 = object : androidx.room.migration.Migration(17, 18) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS creative_task_checkpoints (organizationId TEXT NOT NULL, projectId TEXT NOT NULL, taskId TEXT NOT NULL, idempotencyKey TEXT NOT NULL, status TEXT NOT NULL, outputReference TEXT, qualityScore INTEGER, metadataJson TEXT NOT NULL, failureReason TEXT, retryable INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(organizationId, projectId, taskId, idempotencyKey))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_creative_task_checkpoints_organizationId_projectId_taskId_status ON creative_task_checkpoints(organizationId, projectId, taskId, status)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_creative_task_checkpoints_updatedAt ON creative_task_checkpoints(updatedAt)")
+            }
+        }
+
+        val MIGRATION_18_19 = object : androidx.room.migration.Migration(18, 19) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS creative_engine_health (engineId TEXT NOT NULL, attempts INTEGER NOT NULL, successes INTEGER NOT NULL, failures INTEGER NOT NULL, averageLatencyMs REAL NOT NULL, averageQuality REAL NOT NULL, successRate REAL NOT NULL, recommendationScore REAL NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(engineId))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_creative_engine_health_updatedAt ON creative_engine_health(updatedAt)")
+            }
+        }
+
+        val MIGRATION_19_20 = object : androidx.room.migration.Migration(19, 20) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS creative_media_exports (requestId TEXT NOT NULL, organizationId TEXT NOT NULL, projectId TEXT NOT NULL, status TEXT NOT NULL, outputReference TEXT, mimeType TEXT, durationMs INTEGER, byteCount INTEGER, sha256 TEXT, failureReason TEXT, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, completedAt INTEGER, lastAccessedAt INTEGER, PRIMARY KEY(requestId))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_creative_media_exports_organizationId_projectId_createdAt ON creative_media_exports(organizationId, projectId, createdAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_creative_media_exports_status_updatedAt ON creative_media_exports(status, updatedAt)")
+            }
+        }
+
         @Volatile private var INSTANCE: SazehbanDatabase? = null
 
         fun get(context: Context): SazehbanDatabase =
@@ -654,7 +695,7 @@ abstract class SazehbanDatabase : RoomDatabase() {
                     context.applicationContext,
                     SazehbanDatabase::class.java,
                     "sazehban-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20).build().also { INSTANCE = it }
             }
     }
 }

@@ -2,9 +2,22 @@ package ir.sazehban.app
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,20 +35,25 @@ import kotlin.math.sin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ir.sazehban.app.ai.runtime.SazehbanLocalModelInstaller
+import ir.sazehban.app.ai.runtime.SazehbanLocalModelCatalog
 
 class UnifiedAiStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val project = intent.getStringExtra("project_name").orEmpty()
+        val projectIdentity = ProjectIdentity.fromIntent(intent)
+        val project = projectIdentity.projectName
+        val localModelStatus = SazehbanLocalModelInstaller(applicationContext).statusText()
         setContent {
             SazehbanTheme {
                 UnifiedAiStudioScreen(
                     projectName = project,
+                    localModelStatus = localModelStatus,
                     onOpenAssistant = {
                         startActivity(Intent(this, AiAssistantActivity::class.java).putExtra("project_name", project))
                     },
                     onOpenMedia = {
-                        startActivity(Intent(this, MediaStudioActivity::class.java).putExtra("project_name", project))
+                        startActivity(projectIdentity.attachTo(Intent(this, MediaStudioActivity::class.java)))
                     }
                 )
             }
@@ -46,10 +64,27 @@ class UnifiedAiStudioActivity : ComponentActivity() {
 @Composable
 private fun UnifiedAiStudioScreen(
     projectName: String,
+    localModelStatus: String,
     onOpenAssistant: () -> Unit,
     onOpenMedia: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val modelInstaller = remember(context) { SazehbanLocalModelInstaller(context.applicationContext) }
+    var liveModelStatus by remember { mutableStateOf(modelInstaller.statusText()) }
+    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            liveModelStatus = "در حال بررسی فایل مدل…"
+            runCatching { modelInstaller.importModel(uri) }
+                .onSuccess { liveModelStatus = modelInstaller.statusText() }
+                .onFailure { liveModelStatus = it.message ?: "ورود مدل ناموفق بود." }
+        }
+    }
+    var selectedPanel by remember { mutableStateOf<String?>(null) }
+    var showThemeGallery by remember { mutableStateOf(false) }
+    val appearancePrefs = remember(context) { context.getSharedPreferences("sazehban_appearance", android.content.Context.MODE_PRIVATE) }
+    var selectedThemeId by remember { mutableStateOf(appearancePrefs.getString("theme_id", "royal_purple") ?: "royal_purple") }
     Column(
         Modifier.fillMaxSize().background(colors.background).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -63,8 +98,11 @@ private fun UnifiedAiStudioScreen(
                     color = colors.onSurfaceVariant
                 )
             }
-            Surface(color = colors.primaryContainer, shape = RoundedCornerShape(16.dp)) {
-                Text("AI", modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold)
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(16.dp)) {
+                    Text("AI", modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp), color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { showThemeGallery = true }) { Text("🎨 انتخاب تم") }
             }
         }
 
@@ -98,6 +136,66 @@ private fun UnifiedAiStudioScreen(
                 ) {
                     Text("شروع کار با دستیار", fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+
+        Text("وضعیت واقعی موتورهای هوشمند", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                EngineStatusRow(
+                    title = "موتور تحلیل محلی",
+                    status = "متصل درون‌برنامه‌ای",
+                    detail = "قواعد فارسی، تقسیم درخواست و بازیابی شواهد محلی؛ بدون مدل زبانی مولد عمومی.",
+                    onSettings = { selectedPanel = "local" }
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                EngineStatusRow(
+                    title = "مدل زبانی مولد محلی",
+                    status = if (liveModelStatus.contains("نصب است")) "مدل ثبت شده" else "مدل مولد نصب نیست",
+                    detail = liveModelStatus + "؛ برای مدیریت، پنل همین ردیف را باز کنید.",
+                    onSettings = { selectedPanel = "model" }
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                EngineStatusRow(
+                    title = "حافظه تجربه اصلاحی",
+                    status = "متصل به تحلیل محلی",
+                    detail = "اصلاحات صریح کاربر را در محدوده همان پروژه بازیابی می‌کند؛ بازخورد تأییدنشده به‌عنوان حقیقت قطعی استفاده نمی‌شود.",
+                    onSettings = { selectedPanel = "memory" }
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                EngineStatusRow(
+                    title = "موتور تدوین رسانه",
+                    status = "مسیر محلی موجود",
+                    detail = "تبدیل تصویر و صدای انتخابی به MP4 با Media3؛ تولید مولد ویدئو نیست.",
+                    onSettings = { selectedPanel = "media" }
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                EngineStatusRow(
+                    title = "مدل‌های مولد بیرونی",
+                    status = "هنوز متصل نشده",
+                    detail = "تصویر، ویدئو و صدای مولد به ارائه‌دهنده، کلید معتبر و آزمون اتصال نیاز دارند.",
+                    onSettings = { selectedPanel = "external" }
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                EngineStatusRow(
+                    title = "تخصص‌های اجرایی مستقل",
+                    status = "در حال توسعه",
+                    detail = "تقسیم کار و مسیریابی نقش‌ها وجود دارد؛ هر تخصص تا اتصال adapter و آزمون، موتور اجرایی محسوب نمی‌شود.",
+                    onSettings = { selectedPanel = "specialists" }
+                )
+                Text(
+                    "وضعیت‌ها بر اساس قابلیت‌های موجود در همین نسخه نمایش داده می‌شوند؛ مورد برنامه‌ریزی‌شده به‌عنوان قابلیت آماده معرفی نمی‌شود.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
             }
         }
 
@@ -145,6 +243,98 @@ private fun UnifiedAiStudioScreen(
             }
         }
     }
+    if (showThemeGallery) {
+        AlertDialog(
+            onDismissRequest = { showThemeGallery = false },
+            title = { Text("گالری ظاهر سازه‌بان") },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("پیش‌نمایش کوچک هر طرح را ببینید و سپس انتخاب کنید؛ انتخاب شما در همه صفحه‌های برنامه ذخیره می‌شود.")
+                    SazehbanThemeOptions.forEach { option ->
+                        val chosen = selectedThemeId == option.id
+                        Card(
+                            onClick = {
+                                appearancePrefs.edit().putString("theme_id", option.id).apply()
+                                selectedThemeId = option.id
+                            },
+                            colors = CardDefaults.cardColors(containerColor = option.background),
+                            border = androidx.compose.foundation.BorderStroke(
+                                if (chosen) 2.dp else 1.dp,
+                                if (chosen) option.primary else option.secondary.copy(alpha = 0.25f)
+                            ),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(
+                                    Modifier.size(width = 66.dp, height = 54.dp)
+                                        .background(option.background, RoundedCornerShape(9.dp))
+                                        .padding(5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(Modifier.fillMaxWidth().height(10.dp).background(option.primary, RoundedCornerShape(4.dp)))
+                                    Box(Modifier.fillMaxWidth(0.72f).height(8.dp).background(option.primaryContainer, RoundedCornerShape(4.dp)))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Box(Modifier.weight(1f).height(13.dp).background(option.secondary, RoundedCornerShape(4.dp)))
+                                        Box(Modifier.weight(1f).height(13.dp).background(option.tertiary, RoundedCornerShape(4.dp)))
+                                    }
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(option.title, color = option.ink, fontWeight = FontWeight.Bold)
+                                    Text(option.subtitle, color = option.ink.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text(if (chosen) "✓ انتخاب‌شده" else "انتخاب", color = option.primary, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showThemeGallery = false }) { Text("تمام") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    appearancePrefs.edit().putString("theme_id", "royal_purple").apply()
+                    selectedThemeId = "royal_purple"
+                }) { Text("بازگشت به بنفش") }
+            }
+        )
+    }
+    if (selectedPanel != null) {
+        val title = when (selectedPanel) {
+            "model" -> "مدیریت مدل زبانی محلی"
+            "local" -> "موتور تحلیل محلی"
+            "memory" -> "حافظه تجربه اصلاحی"
+            "media" -> "موتور تدوین رسانه"
+            "external" -> "مدل‌های مولد بیرونی"
+            else -> "تخصص‌های اجرایی"
+        }
+        AlertDialog(
+            onDismissRequest = { selectedPanel = null },
+            title = { Text(title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(when (selectedPanel) {
+                        "model" -> liveModelStatus + " فایل مدل جدا از APK است؛ پس از انتخاب، اندازه و SHA-256 بررسی می‌شود."
+                        "local" -> "موتور قواعد فارسی و بازیابی شواهد است؛ مدل مولد عمومی نیست."
+                        "memory" -> "اصلاحات پروژه‌ای بازیابی می‌شوند؛ مدیریت کامل تأیید و رد درس‌ها هنوز ارائه نشده است."
+                        "media" -> "تدوین تصویر و صدا به MP4 فعال است؛ تولید مولد ویدئو فعال نیست."
+                        "external" -> "اتصال مدل مولد بیرونی در این نسخه تأیید نشده است."
+                        else -> "نقش‌ها تعریف شده‌اند؛ اتصال adapter و آزمون اجرایی هر تخصص هنوز لازم است."
+                    })
+                    if (selectedPanel == "model") {
+                        Text("Qwen3 0.6B حدود ۳۲۸ مگابایت؛ Qwen3 1.7B حدود ۹۳۲ مگابایت.")
+                        OutlinedButton(onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (liveModelStatus.contains("نصب است")) "جایگزینی یا بازیابی مدل" else "انتخاب فایل مدل")
+                        }
+                        TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(SazehbanLocalModelCatalog.models[0].modelCardUrl))) }) { Text("صفحه دریافت مدل سبک") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectedPanel = null }) { Text("بستن") } }
+        )
+    }
 }
 
 
@@ -175,5 +365,25 @@ private fun PersianGeometryMark(modifier: Modifier = Modifier) {
             center = androidx.compose.ui.geometry.Offset(centerX, centerY),
             style = Stroke(width = 1.dp.toPx())
         )
+    }
+}
+@Composable
+private fun EngineStatusRow(title: String, status: String, detail: String, onSettings: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(50)) {
+                    Text(status, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
+                TextButton(onClick = onSettings) { Text("⚙") }
+            }
+        }
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }
