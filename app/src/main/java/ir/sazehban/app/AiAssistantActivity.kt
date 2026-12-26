@@ -268,14 +268,20 @@ private fun AiAssistantScreen(projectName: String) {
         if (asksForVideo && !SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(false)) {
             busy = true
             prompt = ""
-            val message = "موتور تولید ویدئوی مولدِ کاملاً محلی هنوز نصب و آزمون نشده است. در این نسخه هیچ درخواست سروری ارسال نمی‌شود و برنامه وانمود نمی‌کند که فیلم ساخته شده است."
+            val message = "استودیوی ساخت MP4 باز می‌شود. برای ساخت فایل واقعی، تصاویر صحنه‌ها را انتخاب کن؛ در صورت نیاز گویندگی و موسیقی را هم اضافه کن. توجه: این مسیر تدوین واقعی تصاویر و صداست، نه تولید مولد صحنه‌های ویدئویی از متن."
             answer = message
-            status = message
+            status = "در حال بازکردن استودیوی ساخت ویدئو…"
             scope.launch {
                 try {
                     val sessionId = ensureChatSession(normalizedText)
                     persistChatMessage(sessionId, "USER", normalizedText)
+                    context.startActivity(Intent(context, MediaStudioActivity::class.java))
                     persistChatMessage(sessionId, "ASSISTANT", message)
+                    status = "استودیوی ساخت MP4 باز شد؛ برای خروجی واقعی، رسانه‌های ورودی را انتخاب کن."
+                } catch (error: Exception) {
+                    val failure = "بازکردن استودیوی ویدئو ناموفق بود: " + (error.message ?: "خطای نامشخص")
+                    answer = failure
+                    status = failure
                 } finally {
                     busy = false
                 }
@@ -420,6 +426,29 @@ private fun AiAssistantScreen(projectName: String) {
                 }
                 return
             }
+        }
+
+        // Do not route an unsupported free-form chat turn into a project-analysis
+        // workflow when no generative model is installed. That path produced
+        // specialist reports instead of answering the user's actual question.
+        if (previousQuestion == null && installedModel == null) {
+            val message = "برای پاسخ به این درخواست هنوز مدل زبانی مولد روی دستگاه نصب نشده است. از بخش «واردکردن فایل مدل» یک مدل سازگار وارد کن؛ تا آن زمان فقط فرمان‌های مشخص و مکالمه‌های پایه پشتیبانی می‌شوند. هیچ تحلیل نامرتبطی به‌جای پاسخ اجرا نشد."
+            busy = true
+            prompt = ""
+            answer = message
+            status = "مدل زبانی مولد نصب نیست؛ درخواست آزاد اجرا نشد."
+            scope.launch {
+                try {
+                    val sessionId = ensureChatSession(normalizedText)
+                    persistChatMessage(sessionId, "USER", normalizedText)
+                    persistChatMessage(sessionId, "ASSISTANT", message)
+                } catch (error: Exception) {
+                    status = error.message ?: "ذخیره پیام ناموفق بود."
+                } finally {
+                    busy = false
+                }
+            }
+            return
         }
 
         val parsedRequest = PersianVoiceCommandParser.parse(normalizedText)
