@@ -677,7 +677,10 @@ private fun AiAssistantScreen(projectName: String) {
                         Text("نصب مدل محلی")
                     }
                     TextButton(onClick = {
-                        context.startActivity(Intent(context, MediaStudioActivity::class.java))
+                        context.startActivity(
+                            Intent(context, MediaStudioActivity::class.java)
+                                .putExtra("project_name", projectName)
+                        )
                     }) {
                         Text("استودیو")
                     }
