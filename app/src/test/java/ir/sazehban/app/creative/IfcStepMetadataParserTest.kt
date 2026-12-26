@@ -77,6 +77,29 @@ ENDSEC;END-ISO-10303-21;
         assertThrows(IllegalArgumentException::class.java) { IfcStepMetadataParser.parse(broken) }
     }
 
+    @Test fun rejectsRelationshipsWithMissingEntityReferences() {
+        val broken = """
+ISO-10303-21;HEADER;FILE_SCHEMA(('IFC4'));ENDSEC;DATA;
+#1=IFCPROJECT('project',$,'Project',$,$,$,$,$,$);
+#2=IFCRELAGGREGATES('rel',$,$,$,#1,(#999));
+ENDSEC;END-ISO-10303-21;
+""".trimIndent()
+        assertThrows(IllegalArgumentException::class.java) { IfcStepMetadataParser.parse(broken) }
+    }
+
+    @Test fun rejectsConflictingSpatialParents() {
+        val broken = """
+ISO-10303-21;HEADER;FILE_SCHEMA(('IFC4'));ENDSEC;DATA;
+#1=IFCPROJECT('project',$,'Project',$,$,$,$,$,$);
+#2=IFCSITE('site',$,'Site',$,$,$,$,$,$,$,$,$,$,$);
+#3=IFCBUILDING('building',$,'Building',$,$,$,$,$,$,$,$);
+#4=IFCRELAGGREGATES('rel-1',$,$,$,#1,(#3));
+#5=IFCRELAGGREGATES('rel-2',$,$,$,#2,(#3));
+ENDSEC;END-ISO-10303-21;
+""".trimIndent()
+        assertThrows(IllegalArgumentException::class.java) { IfcStepMetadataParser.parse(broken) }
+    }
+
     @Test fun refusesEmptyOrOversizedInput() {
         assertThrows(IllegalArgumentException::class.java) { IfcStepMetadataParser.parse(" ") }
     }
