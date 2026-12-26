@@ -63,26 +63,36 @@ object IfcStepMetadataParser {
 
         val aggregateChildren = linkedMapOf<Long, MutableList<Long>>()
         val parentByChild = linkedMapOf<Long, Long>()
+        fun assignParent(child: Long, parent: Long) {
+            require(byId.containsKey(child) && byId.containsKey(parent)) { "رابطه IFC به شناسه رکورد ناموجود اشاره می‌کند." }
+            require(child != parent) { "یک رکورد IFC نمی‌تواند والد خودش باشد." }
+            val previous = parentByChild.putIfAbsent(child, parent)
+            require(previous == null || previous == parent) { "رکورد IFC بیش از یک والد ساختاری/مکانی دارد: #$child" }
+        }
         var aggregateCount = 0
         var containmentCount = 0
         entities.forEach { entity ->
             when (entity.type) {
                 "IFCRELAGGREGATES" -> {
                     val parent = entity.arguments.getOrNull(4)?.reference()
+                        ?: throw IllegalArgumentException("والد رابطه IFCRELAGGREGATES معتبر نیست.")
                     val children = entity.arguments.getOrNull(5)?.references().orEmpty()
-                    if (parent != null) {
-                        aggregateCount++
-                        aggregateChildren.getOrPut(parent) { mutableListOf() }.addAll(children)
-                        children.forEach { child -> parentByChild.putIfAbsent(child, parent) }
+                    require(children.isNotEmpty() && children.distinct().size == children.size) {
+                        "فهرست فرزندان رابطه IFCRELAGGREGATES خالی یا تکراری است."
                     }
+                    children.forEach { child -> assignParent(child, parent) }
+                    aggregateCount++
+                    aggregateChildren.getOrPut(parent) { mutableListOf() }.addAll(children)
                 }
                 "IFCRELCONTAINEDINSPATIALSTRUCTURE" -> {
                     val children = entity.arguments.getOrNull(4)?.references().orEmpty()
                     val parent = entity.arguments.getOrNull(5)?.reference()
-                    if (parent != null) {
-                        containmentCount++
-                        children.forEach { child -> parentByChild.putIfAbsent(child, parent) }
+                        ?: throw IllegalArgumentException("ساختار مکانی رابطه IFCRELCONTAINEDINSPATIALSTRUCTURE معتبر نیست.")
+                    require(children.isNotEmpty() && children.distinct().size == children.size) {
+                        "فهرست عناصر رابطه IFCRELCONTAINEDINSPATIALSTRUCTURE خالی یا تکراری است."
                     }
+                    children.forEach { child -> assignParent(child, parent) }
+                    containmentCount++
                 }
             }
         }
