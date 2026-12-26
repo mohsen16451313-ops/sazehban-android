@@ -31,8 +31,8 @@ object DxfDrawingPngRenderer {
         val usedH = spanY * scale
         val left = (width - usedW) / 2f
         val top = (height - usedH) / 2f
-        fun x(value: Double) = left + ((value * drawing.measurement.scaleToMetres) - bounds.minX).toFloat() * scale
-        fun y(value: Double) = top + (bounds.maxY - value * drawing.measurement.scaleToMetres).toFloat() * scale
+        fun x(value: Double): Float = (left + ((value * drawing.measurement.scaleToMetres) - bounds.minX).toFloat() * scale).toFloat()
+        fun y(value: Double): Float = (top + (bounds.maxY - value * drawing.measurement.scaleToMetres).toFloat() * scale).toFloat()
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
