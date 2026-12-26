@@ -131,6 +131,33 @@ class CreativeOrchestratorTest {
         }
     }
 
+    @Test fun schedulesLongCriticalPathBeforeShortLexicallyEarlierBranch() {
+        val started = mutableListOf<String>()
+        val engine = object : CreativeTaskEngine {
+            override val engineId = "engine"
+            override fun execute(input: CreativeTaskInput): CreativeTaskOutput {
+                started += input.task.taskId
+                return CreativeTaskOutput("asset-" + input.task.taskId, 90)
+            }
+        }
+        val serialBudget = budget.copy(maxParallelTasks = 1)
+        val orchestrator = CreativeOrchestrator(serialBudget, listOf(engine), MemoryCheckpoint())
+        try {
+            val result = orchestrator.execute("project-critical-path", listOf(
+                task("z-long-root"),
+                task("z-long-mid", setOf("z-long-root")),
+                task("z-long-last", setOf("z-long-mid")),
+                task("z-long-final", setOf("z-long-last")),
+                task("a-short-root"),
+                task("a-short-last", setOf("a-short-root"))
+            ))
+            assertTrue(result.successful)
+            assertEquals("z-long-root", started.first())
+        } finally {
+            orchestrator.close()
+        }
+    }
+
     @Test fun rejectsDependencyCyclesBeforeStartingEngines() {
         val engine = object : CreativeTaskEngine {
             override val engineId = "engine"
