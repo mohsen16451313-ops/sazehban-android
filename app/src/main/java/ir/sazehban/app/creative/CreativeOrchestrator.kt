@@ -188,7 +188,7 @@ class CreativeOrchestrator(
                 "وابستگی ناشناخته در وظیفه ${task.taskId}"
             }
         }
-        validateAcyclic(byId)
+        val criticalPathPriority = calculateCriticalPathPriorities(byId)
 
         val outputs = linkedMapOf<String, CreativeTaskOutput>()
         val failures = mutableListOf<CreativeTaskFailure>()
@@ -253,7 +253,7 @@ class CreativeOrchestrator(
 
                 val ready = pending.map { byId.getValue(it) }
                     .filter { task -> task.dependencies.all { outputs.containsKey(it) } }
-                    .sortedBy { it.taskId }
+                    .sortedWith(compareByDescending<CreativeTaskSpec> { criticalPathPriority.getValue(it.taskId) }.thenBy { it.taskId })
 
                 var launched = false
                 for (task in ready) {
@@ -449,8 +449,12 @@ class CreativeOrchestrator(
         throw IllegalStateException(last?.message ?: "اجرای موتور ناموفق بود.", last)
     }
 
-    /** Kahn topological validation: O(V + E), bounded and non-recursive. */
-    private fun validateAcyclic(tasks: Map<String, CreativeTaskSpec>) {
+    /**
+     * Kahn topological traversal plus a reverse longest-path pass.
+     * O(V + E), bounded, deterministic and non-recursive. The priority is a
+     * critical-path list-scheduling heuristic, not an exact RCPSP optimizer.
+     */
+    private fun calculateCriticalPathPriorities(tasks: Map<String, CreativeTaskSpec>): Map<String, Int> {
         val indegree = tasks.mapValues { (_, task) -> task.dependencies.size }.toMutableMap()
         val dependents = HashMap<String, MutableList<String>>(tasks.size)
         tasks.forEach { (taskId, task) ->
@@ -460,17 +464,23 @@ class CreativeOrchestrator(
         }
         val ready = java.util.ArrayDeque<String>()
         tasks.keys.forEach { id -> if (indegree.getValue(id) == 0) ready.addLast(id) }
-        var visited = 0
+        val topologicalOrder = ArrayList<String>(tasks.size)
         while (ready.isNotEmpty()) {
             val completed = ready.removeFirst()
-            visited++
+            topologicalOrder += completed
             dependents[completed].orEmpty().forEach { dependent ->
                 val remaining = indegree.getValue(dependent) - 1
                 indegree[dependent] = remaining
                 if (remaining == 0) ready.addLast(dependent)
             }
         }
-        require(visited == tasks.size) { "چرخه در گراف وظایف شناسایی شد." }
+        require(topologicalOrder.size == tasks.size) { "چرخه در گراف وظایف شناسایی شد." }
+        val priority = HashMap<String, Int>(tasks.size)
+        topologicalOrder.asReversed().forEach { taskId ->
+            val longestDescendant = dependents[taskId].orEmpty().maxOfOrNull { priority.getValue(it) } ?: 0
+            priority[taskId] = longestDescendant + 1
+        }
+        return priority
     }
 
     override fun close() {
