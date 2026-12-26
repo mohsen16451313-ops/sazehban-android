@@ -1,5 +1,7 @@
 package ir.sazehban.app.creative
 
+import kotlin.math.sqrt
+
 /**
  * Aggregate-only persistence contract. Implementations must never store prompts,
  * user payloads, generated media bytes or output references.
