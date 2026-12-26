@@ -669,28 +669,23 @@ private fun AiAssistantScreen(projectName: String) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = { modelFilePicker.launch(arrayOf("*/*")) },
-                        enabled = !busy && !testingLocalModel
-                    ) {
-                        Text("نصب مدل محلی")
-                    }
-                    TextButton(onClick = {
-                        context.startActivity(
-                            Intent(context, MediaStudioActivity::class.java)
-                                .putExtra("project_name", projectName)
-                        )
-                    }) {
-                        Text("استودیو")
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { showHistory = !showHistory }) {
-                        Text(if (showHistory) "بازگشت" else "تاریخچه")
+                        Text(if (showHistory) "گفتگو" else "تاریخچه")
+                    }
+                    Box {
+                        IconButton(onClick = { showQuickMenu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
+                        DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("تنظیم مدل هوش مصنوعی") },
+                                onClick = { showAdvancedTools = !showAdvancedTools; showQuickMenu = false }
+                            )
+                        }
                     }
                 }
             }
 
-            Card(Modifier.fillMaxWidth()) {
+            if (showAdvancedTools) Card(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.fillMaxWidth().padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
