@@ -411,7 +411,7 @@ private fun SazehbanApp() {
             } catch (_: Exception) { clear() }
         }
     }
-    val formatter = remember { NumberFormat.getNumberInstance(Locale("fa", "IR")) }
+    val formatter = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("fa-IR")) }
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) writeUri(context, uri, backupJson(project, expenses, prefs))
     }
@@ -995,7 +995,7 @@ private fun SazehbanApp() {
                                         color = if (projectMessage.startsWith("ذخیره پروژه انجام نشد:")) Color(0xFFB3261E) else Teal,
                                         style = MaterialTheme.typography.bodySmall
                                     )
-                                    Divider()
+                                    HorizontalDivider()
                                     Text(tr("فهرست پروژه‌های ذخیره‌شده (${projects.size})"), fontWeight = FontWeight.Bold, color = Ink)
                                     OutlinedTextField(projectSearch,{projectSearch=it},label={Text(tr("جست‌وجوی نام پروژه"))},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={if(projectSearch.isNotBlank()) TextButton(onClick={projectSearch=""}){Text("پاک")}})
                                     projects.filter { SazehbanSearch.matches(it, projectSearch) }.forEach { savedProject ->
@@ -1028,7 +1028,7 @@ private fun SazehbanApp() {
                                             }
                                         }
                                     }
-                                    Divider()
+                                    HorizontalDivider()
                                     Text("واحدهای پروژه فعال: " + projectUnits.size, fontWeight = FontWeight.Bold, color = Navy)
                                     projectUnits.forEach { unit ->
                                         Card(colors = CardDefaults.cardColors(containerColor = Canvas), shape = RoundedCornerShape(12.dp)) {
@@ -1186,7 +1186,7 @@ private fun SazehbanApp() {
                                     ContractInput("نام و مشخصات پیمانکار *", contractDraft.contractor) { contractDraft = contractDraft.copy(contractor = it) }
                                     ContractInput("کد ملی / شناسه ملی پیمانکار", contractDraft.contractorId) { contractDraft = contractDraft.copy(contractorId = it) }
                                     ContractInput("تلفن پیمانکار", contractDraft.contractorPhone) { contractDraft = contractDraft.copy(contractorPhone = it) }
-                                    Divider()
+                                    HorizontalDivider()
                                     Text(tr("۲. موضوع و مبلغ قرارداد"), fontWeight = FontWeight.Bold, color = Teal)
                                     ContractInput("موضوع قرارداد *", contractDraft.subject) { contractDraft = contractDraft.copy(subject = it) }
                                     ContractInput("نشانی و محل اجرای کار", contractDraft.projectAddress) { contractDraft = contractDraft.copy(projectAddress = it) }
@@ -1194,7 +1194,7 @@ private fun SazehbanApp() {
                                     ContractInput("مبلغ پیش‌پرداخت", contractDraft.advance) { contractDraft = contractDraft.copy(advance = it) }
                                     ContractInput("تاریخ شروع", contractDraft.startDate) { contractDraft = contractDraft.copy(startDate = it) }
                                     ContractInput("تاریخ پایان / مدت اجرا", contractDraft.endDate) { contractDraft = contractDraft.copy(endDate = it) }
-                                    Divider()
+                                    HorizontalDivider()
                                     Text(tr("۳. شرح فنی و تعهدات"), fontWeight = FontWeight.Bold, color = Teal)
                                     ContractInput("شرح دقیق عملیات، مقدار و کیفیت کار", contractDraft.workDescription, true) { contractDraft = contractDraft.copy(workDescription = it) }
                                     ContractInput("وضعیت تأمین مصالح و ابزار", contractDraft.materials, true) { contractDraft = contractDraft.copy(materials = it) }
@@ -1212,7 +1212,7 @@ private fun SazehbanApp() {
                                             } else {
                                                 val saved = contractDraft.copy(
                                                     number = contractDraft.number.ifBlank { "SR-" + (contracts.size + 1).toString().padStart(4, '0') },
-                                                    date = contractDraft.date.ifBlank { SimpleDateFormat("yyyy/MM/dd", Locale("fa", "IR")).format(Date()) }
+                                                    date = contractDraft.date.ifBlank { SimpleDateFormat("yyyy/MM/dd", Locale.forLanguageTag("fa-IR")).format(Date()) }
                                                 )
                                                 contracts.add(0, saved)
                                                 saveContracts(prefs, contracts, project)
