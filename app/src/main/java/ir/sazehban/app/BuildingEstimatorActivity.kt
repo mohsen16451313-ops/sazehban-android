@@ -146,9 +146,9 @@ private fun BuildingEstimatorScreen(projectName:String){
         val price=SazehbanFormat.parseRial(prices[item.key]?:"0") ?: 0L
         Triple(item,qty,price)
     }
-    val sum=lines.fold(0L){acc,(_,q,p)->
-        runCatching { Math.addExact(acc,BigDecimal.valueOf(q).multiply(BigDecimal.valueOf(p)).setScale(0,RoundingMode.HALF_UP).longValueExact()) }
-            .getOrDefault(Long.MAX_VALUE)
+    // Keep aggregate money in arbitrary-precision decimal; never saturate to Long.MAX_VALUE.
+    val sum=lines.fold(BigDecimal.ZERO){acc,(_,q,p)->
+        acc.add(BigDecimal.valueOf(q).multiply(BigDecimal.valueOf(p)).setScale(0,RoundingMode.HALF_UP))
     }
     val overall=stages.mapIndexed{i,s->(progress[s]?:0f)*weights[i]}.sum()/100f
     fun save():Boolean {
@@ -300,9 +300,9 @@ private fun BuildingEstimatorScreen(projectName:String){
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(tr("قیمت‌گذاری دستی"));Switch(checked=manualOverrides[item.key]?:false,onCheckedChange={manualOverrides[item.key]=it;save()})}
             Text(if(manualOverrides[item.key]==true) tr("مبنای قیمت: دستی؛ به‌روزرسانی خودکار این قلم را تغییر نمی‌دهد.") else tr("مبنای قیمت: منبع خودکار؛ در صورت دریافت قیمت جدید جایگزین می‌شود."),style=MaterialTheme.typography.bodySmall)
             Text(tr("مقدار برآوردی: ")+String.format(Locale.US,"%.2f",qty)+" "+item.unit)
-            Text(tr("هزینه: ")+String.format(Locale.US,"%,d",runCatching { BigDecimal.valueOf(qty).multiply(BigDecimal.valueOf(price)).setScale(0,RoundingMode.HALF_UP).longValueExact() }.getOrDefault(Long.MAX_VALUE))+" ریال",fontWeight=FontWeight.SemiBold)
+            Text(tr("هزینه: ")+java.text.NumberFormat.getIntegerInstance(Locale.US).format(BigDecimal.valueOf(qty).multiply(BigDecimal.valueOf(price)).setScale(0,RoundingMode.HALF_UP))+" ریال",fontWeight=FontWeight.SemiBold)
         }}}
-        Card{Column(Modifier.padding(12.dp)){Text(tr("جمع اقلام قیمت‌گذاری‌شده"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%,d",sum)+" ریال",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary);Text(tr("اقلام با قیمت صفر در جمع وارد نمی‌شوند."),style=MaterialTheme.typography.bodySmall)}}
+        Card{Column(Modifier.padding(12.dp)){Text(tr("جمع اقلام قیمت‌گذاری‌شده"),fontWeight=FontWeight.Bold);Text(java.text.NumberFormat.getIntegerInstance(Locale.US).format(sum)+" ریال",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary);Text(tr("اقلام با قیمت صفر در جمع وارد نمی‌شوند."),style=MaterialTheme.typography.bodySmall)}}
         Button(onClick={if(save())notice="ضرایب و قیمت‌های پروژه «$project» ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره ضرایب و قیمت‌ها"))}
         HorizontalDivider()
         Text(tr("گزارش پیشرفت فیزیکی"),fontWeight=FontWeight.Bold)
