@@ -33,6 +33,15 @@ class CreativeEngineHealthMonitorTest {
         assertEquals(listOf("fast-good"), monitor.snapshot().map { it.engineId })
     }
 
+    @Test fun confidenceAdjustedRankingDoesNotOverrateOneLuckySuccess() {
+        val monitor = CreativeEngineHealthMonitor()
+        monitor.recordSuccess("one-hit", 100, 95)
+        repeat(100) { monitor.recordSuccess("stable", 100, 95) }
+        val ranking = monitor.snapshot()
+        assertEquals("stable", ranking.first().engineId)
+        assertTrue(ranking.first().recommendationScore > ranking.last().recommendationScore)
+    }
+
     @Test fun latencyAverageIncludesFailuresBeforeSuccess() {
         val monitor = CreativeEngineHealthMonitor()
         monitor.recordFailure("provider", 500)

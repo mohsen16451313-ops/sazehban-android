@@ -161,7 +161,7 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                     value = units.firstOrNull { it.id == selectedUnitId }?.let { "ساختمان ${it.buildingNumber} ـ واحد ${it.unitNumber}" }.orEmpty(),
                     onValueChange = {}, readOnly = true, label = { Text("واحد مورد معامله") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(unitMenu) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                 )
                 ExposedDropdownMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {
                     units.forEach { unit ->
@@ -299,7 +299,7 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (saving) "در حال ثبت..." else "ثبت قرارداد فروش") }
 
-        Divider()
+        HorizontalDivider()
         Text("دفتر چک‌های پروژه", style = MaterialTheme.typography.titleLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = chequeDirection == "RECEIVED", onClick = { chequeDirection = "RECEIVED"; directionFilter = "RECEIVED" }, label = { Text("چک دریافتی") })
@@ -348,8 +348,8 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
         ) { Text("ثبت چک") }
 
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
-        Divider()
-        Divider()
+        HorizontalDivider()
+        HorizontalDivider()
         Text("ثبت دریافت از خریدار", style = MaterialTheme.typography.titleLarge)
         if (sales.isEmpty()) {
             Text("ابتدا قرارداد فروش ثبت کنید.")
@@ -360,7 +360,7 @@ private fun ProjectSalesScreen(context: Context, projectName: String) {
                     value = sales.firstOrNull { it.id == selectedSaleId }?.let { "${it.contractNumber} ـ ${it.buyerName}" }.orEmpty(),
                     onValueChange = {}, readOnly = true, label = { Text("قرارداد خریدار") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(saleMenu) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                 )
                 ExposedDropdownMenu(expanded = saleMenu, onDismissRequest = { saleMenu = false }) {
                     sales.filter { it.status != "PAID" }.forEach { sale ->

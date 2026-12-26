@@ -71,7 +71,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
     val context = LocalContext.current
     var data by remember(projectName) { mutableStateOf<WorkspaceData?>(null) }
     var loadError by remember(projectName) { mutableStateOf("") }
-    val money = remember { NumberFormat.getNumberInstance(Locale("fa", "IR")) }
+    val money = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("fa-IR")) }
 
     LaunchedEffect(projectName) {
         if (projectName.isBlank()) {
@@ -318,10 +318,10 @@ private fun WorkspaceButton(label: String, tag: String, onClick: () -> Unit) {
 
 private fun purchaseMoneyLabel(value: Long, currency: String): String =
     if (currency == "USD") "$" + String.format(Locale.US, "%,.2f", value / 100.0)
-    else NumberFormat.getNumberInstance(Locale("fa", "IR")).format(value) + " " + currency
+    else NumberFormat.getNumberInstance(Locale.forLanguageTag("fa-IR")).format(value) + " " + currency
 
 private fun area(value: Double): String =
-    if (value > 0.0) "${NumberFormat.getNumberInstance(Locale("fa", "IR")).format(value)} مترمربع" else "ثبت نشده"
+    if (value > 0.0) "${NumberFormat.getNumberInstance(Locale.forLanguageTag("fa-IR")).format(value)} مترمربع" else "ثبت نشده"
 
 private fun projectTypeLabel(value: String): String = when (value) {
     "RESIDENTIAL" -> "مسکونی"

@@ -1,5 +1,7 @@
 package ir.sazehban.app.ai.runtime
 
+import ir.sazehban.app.ai.runtime.SazehbanLocalOnlyPolicy
+
 import android.content.Context
 import android.content.ContentValues
 import android.net.Uri
@@ -163,6 +165,15 @@ object BackendSecureStore {
 }
 
 object BackendApiClient {
+    private fun requireRemoteInferencePermission(context: Context) {
+        if (!SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(
+                remoteConnectionConfigured = BackendSecureStore.isRemoteEnabled(context)
+            )
+        ) {
+            throw IOException("اجرای هوش مصنوعی و تولید رسانه از مسیر سرور در سازه‌بان غیرفعال است؛ موتور محلی باید استفاده شود.")
+        }
+    }
+
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val videoClient = OkHttpClient.Builder()
         .connectTimeout(java.time.Duration.ofSeconds(20))
@@ -263,6 +274,8 @@ object BackendApiClient {
         content: String,
         conversationId: String?
     ): BackendChatTicket = withContext(Dispatchers.IO) {
+        requireRemoteInferencePermission(context)
+
         val token = BackendSecureStore.accessToken(context)
             ?: throw IOException("نشست سرور منقضی شده است؛ دوباره وارد شوید.")
         val body = JSONObject()
@@ -297,6 +310,8 @@ object BackendApiClient {
         narrationRequested: Boolean = false,
         onProgress: (Int) -> Unit = {}
     ): Uri = withContext(Dispatchers.IO) {
+        requireRemoteInferencePermission(context)
+
         require(prompt.isNotBlank()) { "شرح فیلم خالی است." }
         require(durationSeconds in 6..30) { "مدت فیلم باید بین ۶ تا ۳۰ ثانیه باشد." }
         val token = BackendSecureStore.accessToken(context)
@@ -412,6 +427,8 @@ object BackendApiClient {
         height: Int = 1024,
         onProgress: (Int) -> Unit = {}
     ): Uri = withContext(Dispatchers.IO) {
+        requireRemoteInferencePermission(context)
+
         require(prompt.isNotBlank()) { "شرح تصویر خالی است." }
         require(width in 512..1536 && height in 512..1536) { "ابعاد تصویر معتبر نیست." }
         val token = BackendSecureStore.accessToken(context)

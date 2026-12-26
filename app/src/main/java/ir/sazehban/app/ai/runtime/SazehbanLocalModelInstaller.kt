@@ -51,8 +51,21 @@ class SazehbanLocalModelInstaller(context: Context) {
         val destination = File(modelDirectory, descriptor.fileName)
         val temporary = File(modelDirectory, descriptor.fileName + ".importing")
         val backup = File(modelDirectory, descriptor.fileName + ".previous")
+        // Recover an interrupted replacement before accepting a new import.
+        if (backup.exists()) {
+            val expectedHash = preferences.getString("sha256", null)
+            val destinationMatchesMetadata = destination.isFile &&
+                expectedHash?.let { sha256(destination).equals(it, ignoreCase = true) } == true
+            if (!destinationMatchesMetadata) {
+                if (destination.exists()) {
+                    require(destination.delete()) { "پاک‌سازی مدل ناقص برای بازیابی نسخه قبلی ناموفق بود." }
+                }
+                require(backup.renameTo(destination)) { "بازیابی نسخه قبلی مدل زبانی ناموفق بود." }
+            } else {
+                backup.delete()
+            }
+        }
         temporary.delete()
-        backup.delete()
 
         val digest = MessageDigest.getInstance("SHA-256")
         var copied = 0L
@@ -77,25 +90,62 @@ class SazehbanLocalModelInstaller(context: Context) {
             }
 
             val hash = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
-            if (destination.exists()) require(destination.renameTo(backup)) {
-                "نگهداری نسخه قبلی مدل برای جایگزینی امن ناموفق بود."
+            var previousMoved = false
+            var newDestinationInstalled = false
+            var committed = false
+            try {
+                if (destination.exists()) {
+                    require(destination.renameTo(backup)) {
+                        "نگهداری نسخه قبلی مدل برای جایگزینی امن ناموفق بود."
+                    }
+                    previousMoved = true
+                }
+                require(temporary.renameTo(destination)) {
+                    "انتقال مدل به حافظه خصوصی برنامه ناموفق بود."
+                }
+                newDestinationInstalled = true
+                val metadataCommitted = preferences.edit()
+                    .putString("model_id", descriptor.id)
+                    .putString("sha256", hash)
+                    .putLong("size_bytes", copied)
+                    .putLong("installed_at", System.currentTimeMillis())
+                    .commit()
+                require(metadataCommitted) { "ثبت مشخصات مدل در حافظه برنامه ناموفق بود." }
+                committed = true
+                // The verified model and metadata are committed; old-file cleanup is best effort.
+                runCatching { backup.delete() }
+                InstalledLocalAiModel(descriptor, destination, hash, copied)
+            } catch (error: Exception) {
+                if (!committed) {
+                    if (newDestinationInstalled && destination.exists()) {
+                        runCatching { destination.delete() }
+                    }
+                    if (previousMoved && backup.exists() && !backup.renameTo(destination)) {
+                        error.addSuppressed(
+                            IllegalStateException("بازیابی نسخه قبلی مدل زبانی ناموفق بود.")
+                        )
+                    }
+                }
+                throw error
             }
-            if (!temporary.renameTo(destination)) {
-                if (backup.exists()) backup.renameTo(destination)
-                throw IllegalStateException("انتقال مدل به حافظه خصوصی برنامه ناموفق بود.")
-            }
-            backup.delete()
-            preferences.edit()
-                .putString("model_id", descriptor.id)
-                .putString("sha256", hash)
-                .putLong("size_bytes", copied)
-                .putLong("installed_at", System.currentTimeMillis())
-                .apply()
-            InstalledLocalAiModel(descriptor, destination, hash, copied)
         } catch (error: Exception) {
-            temporary.delete()
-            if (!destination.exists() && backup.exists()) backup.renameTo(destination)
+            runCatching { temporary.delete() }
             throw error
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") {
+            "%02x".format(Locale.ROOT, it.toInt() and 0xff)
         }
     }
 
@@ -128,7 +178,7 @@ class SazehbanLocalModelInstaller(context: Context) {
     fun statusText(): String {
         val model = installedModel()
         return if (model != null) {
-            "${model.descriptor.displayName} نصب است؛ پردازش مولد روی همین دستگاه انجام می‌شود."
+            "${model.descriptor.displayName} وارد شده است؛ سازگاری و پاسخ‌دهی واقعی باید با آزمون زنده تأیید شود."
         } else {
             "مدل زبانی مولد نصب نشده است؛ موتور قواعدی و تحلیل محلی همچنان فعال است."
         }

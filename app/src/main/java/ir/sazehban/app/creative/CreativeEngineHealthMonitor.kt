@@ -1,5 +1,7 @@
 package ir.sazehban.app.creative
 
+import kotlin.math.sqrt
+
 /**
  * Aggregate-only persistence contract. Implementations must never store prompts,
  * user payloads, generated media bytes or output references.
@@ -105,7 +107,19 @@ class CreativeEngineHealthMonitor(
 
     private fun toSnapshot(id: String, value: MutableStats): CreativeEngineHealthSnapshot {
         val rate = if (value.attempts == 0L) 0.0 else value.successes.toDouble() / value.attempts
-        val score = (rate * 70.0) +
+        // Wilson lower confidence bound avoids over-ranking engines with only
+        // one or two lucky successes. Raw successRate remains available for display.
+        val n = value.attempts.toDouble()
+        val z = 1.96
+        val zSquared = z * z
+        val wilsonLower = if (n <= 0.0) 0.0 else {
+            val p = rate
+            val denominator = 1.0 + zSquared / n
+            val center = p + zSquared / (2.0 * n)
+            val margin = z * sqrt((p * (1.0 - p) / n) + (zSquared / (4.0 * n * n)))
+            ((center - margin) / denominator).coerceIn(0.0, 1.0)
+        }
+        val score = (wilsonLower * 70.0) +
             ((value.averageQuality / 100.0) * 25.0) +
             (5_000.0 / (5_000.0 + value.averageLatencyMs.coerceAtLeast(0.0)))
         return CreativeEngineHealthSnapshot(

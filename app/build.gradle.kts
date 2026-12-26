@@ -7,10 +7,12 @@ plugins {
 
 // GitHub Actions assigns a monotonically increasing run number for every build.
 val ciVersionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.takeIf { it > 129 } ?: 130
+// Optional ABI restriction is used only for the owner device-test APK; emulator instrumentation stays universal.
+val ownerDeviceAbi = providers.gradleProperty("sazehbanOwnerDeviceAbi").orNull?.trim()?.takeIf { it.isNotEmpty() }
 
 android {
     namespace = "ir.sazehban.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -21,6 +23,7 @@ android {
         targetSdk = 34
         versionCode = ciVersionCode
         versionName = "1.34.0"
+        ownerDeviceAbi?.let { abi -> ndk { abiFilters.add(abi) } }
     }
 
     // Stable release signing is loaded from CI environment variables.
@@ -84,6 +87,8 @@ dependencies {
     implementation("androidx.media3:media3-effect:1.9.0")
     // On-device generative language model runtime; model weights are imported separately, never bundled in the APK.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    // Native on-device Stable Diffusion and optional text-to-video runtime (no inference server).
+    implementation("com.llamatik:library:1.10.1")
     // Fully offline speech recognition/synthesis runtime; voice models execute in-process.
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
     // OkHttp DNS pinning prevents DNS rebinding between address validation and connection.

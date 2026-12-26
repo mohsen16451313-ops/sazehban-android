@@ -413,7 +413,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                             FilterChip(currency == AccountingCurrency.IRR, { currency = AccountingCurrency.IRR }, label = { Text("ریال IRR") })
                             FilterChip(currency == AccountingCurrency.USD, { currency = AccountingCurrency.USD }, label = { Text("دلار USD") })
                         }
-                        Divider()
+                        HorizontalDivider()
                         Text(tr("خلاصه خرید", "ملخص المشتريات", "Purchase summary"), style = MaterialTheme.typography.titleMedium)
                         val selectedTotal = if (currency == AccountingCurrency.IRR) irrTotal else usdTotal
                         val selectedPaid = if (currency == AccountingCurrency.IRR) irrPaid else usdPaid
@@ -431,7 +431,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                             Text(tr("این خلاصه فقط فاکتورهای ثبت‌شده در دفتر خرید را نشان می‌دهد.", "يعرض هذا الملخص فواتير دفتر المشتريات فقط.", "This summary covers purchase-ledger invoices only."), style = MaterialTheme.typography.bodySmall)
                         }
                         if (sectionTotals.isNotEmpty()) {
-                            Divider()
+                            HorizontalDivider()
                             Text(tr("جمع خرید به تفکیک بخش", "المشتريات حسب القسم", "Purchases by section"), style = MaterialTheme.typography.titleSmall)
                             sectionTotals.forEach { Text(it.first + ": " + purchaseMoney(it.second, currency)) }
                         }
@@ -511,7 +511,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ پرداخت", "تاريخ الدفع", "Payment date")) }, modifier = Modifier.fillMaxWidth())
                 var expanded by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-                    OutlinedTextField(method, {}, readOnly = true, label = { Text(tr("روش پرداخت", "طريقة الدفع", "Payment method")) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                    OutlinedTextField(method, {}, readOnly = true, label = { Text(tr("روش پرداخت", "طريقة الدفع", "Payment method")) }, modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth())
                     ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         listOf("CASH", "CARD", "TRANSFER", "CHEQUE", "CREDIT", "OTHER").forEach {
                             DropdownMenuItem(text = { Text(it) }, onClick = { method = it; expanded = false })
@@ -607,7 +607,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                 }, modifier = Modifier.fillMaxWidth()) { Text(tr("ذخیره فاکتور", "حفظ الفاتورة", "Save invoice")) }
             }
             item {
-                Divider()
+                HorizontalDivider()
                 Text(tr("فاکتورهای پروژه", "فواتير المشروع", "Project invoices"), style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(query, { query = it }, label = { Text(tr("جستجوی فروشگاه یا شماره فاکتور", "ابحث عن متجر أو رقم فاتورة", "Search supplier or invoice number")) }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -663,7 +663,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
             }
             selected?.let { inv ->
                 item {
-                    Divider()
+                    HorizontalDivider()
                     Text(tr("ثبت پرداخت برای ", "تسجيل دفعة لـ ", "Record payment for ") + inv.invoiceNumber, style = MaterialTheme.typography.titleMedium)
                     schedules.forEach { s ->
                         Text(s.paymentMethod + " • " + s.status + " • " + purchaseMoney(s.paidMinor, s.currency) + " / " + purchaseMoney(s.amountMinor, s.currency))
@@ -683,7 +683,7 @@ private fun ProjectPurchasesScreen(context: Context, projectName: String, projec
                     OutlinedTextField(paidDate, { paidDate = it }, label = { Text(tr("تاریخ واقعی پرداخت شمسی YYYY/MM/DD", "تاريخ الدفع الفعلي", "Actual payment date")) }, modifier = Modifier.fillMaxWidth())
                     var paymentMethodExpanded by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(expanded = paymentMethodExpanded, onExpandedChange = { paymentMethodExpanded = it }) {
-                        OutlinedTextField(nextPaymentMethod, {}, readOnly = true, label = { Text(tr("روش این پرداخت", "طريقة هذه الدفعة", "Method for this payment")) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                        OutlinedTextField(nextPaymentMethod, {}, readOnly = true, label = { Text(tr("روش این پرداخت", "طريقة هذه الدفعة", "Method for this payment")) }, modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth())
                         ExposedDropdownMenu(expanded = paymentMethodExpanded, onDismissRequest = { paymentMethodExpanded = false }) {
                             listOf("CASH", "CARD", "TRANSFER", "CHEQUE", "CREDIT", "OTHER").forEach { option ->
                                 DropdownMenuItem(text = { Text(option) }, onClick = { nextPaymentMethod = option; paymentMethodExpanded = false })

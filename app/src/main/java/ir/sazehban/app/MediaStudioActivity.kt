@@ -8,6 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -23,16 +26,23 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.lifecycle.Observer
 import ir.sazehban.app.creative.Media3ExportWorker
+import ir.sazehban.app.creative.AndroidGeometryPngRenderer
+import ir.sazehban.app.creative.LocalGifTaskEngine
+import ir.sazehban.app.creative.LocalAudioMasteringTaskEngine
+import ir.sazehban.app.creative.CreativeOrchestratorFactory
+import ir.sazehban.app.creative.CreativeEngineRegistry
+import ir.sazehban.app.creative.CreativeResourceBudget
+import ir.sazehban.app.creative.CreativeTaskSpec
 import ir.sazehban.app.creative.CreativeMotionPreset
 import ir.sazehban.app.data.CreativeMediaExportEntity
 import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
 import ir.sazehban.app.data.SazehbanDatabase
 import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
-import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
+import ir.sazehban.app.ai.runtime.SazehbanWhisperModelInstaller
+import ir.sazehban.app.ai.runtime.LocalWhisperAsrTaskEngine
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
-import ir.sazehban.app.ai.runtime.BackendApiClient
-import ir.sazehban.app.ai.runtime.BackendSecureStore
+import ir.sazehban.app.ai.runtime.SazehbanLocalDiffusionModelInstaller
 import org.json.JSONArray
 import java.util.UUID
 import androidx.media3.common.C
@@ -51,6 +61,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import java.security.MessageDigest
 
 class MediaStudioActivity : ComponentActivity() {
@@ -76,10 +88,16 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     val exportHistory by historyFlow.collectAsState(initial = emptyList())
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var imagePrompt by remember { mutableStateOf("") }
+    val diffusionInstaller = remember(context) { SazehbanLocalDiffusionModelInstaller(context.applicationContext) }
+    var installedDiffusionModel by remember { mutableStateOf(diffusionInstaller.installedModel()) }
+    var diffusionModelStatus by remember { mutableStateOf(diffusionInstaller.statusText()) }
     var generatingImage by remember { mutableStateOf(false) }
-    var imageProgress by remember { mutableIntStateOf(0) }
-    var generatedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var generatedImageFile by remember { mutableStateOf<File?>(null) }
+    var generatedImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
+    var musicUri by remember { mutableStateOf<Uri?>(null) }
+    var audioMixBusy by remember { mutableStateOf(false) }
+    var audioMixStatus by remember { mutableStateOf("برای میکس، یک فایل گویندگی و یک فایل موسیقی انتخاب کنید.") }
     var narration by remember { mutableStateOf("") }
     var secondsPerImage by remember { mutableIntStateOf(5) }
     var motionPreset by remember { mutableStateOf(CreativeMotionPreset.KEN_BURNS) }
@@ -89,12 +107,34 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var exporting by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var outputFile by remember { mutableStateOf<File?>(null) }
+    val geometryRenderer = remember(context) { AndroidGeometryPngRenderer(context.applicationContext) }
+    var geometryWidth by remember { mutableStateOf("4.0") }
+    var geometryDepth by remember { mutableStateOf("5.0") }
+    var geometryHeight by remember { mutableStateOf("2.7") }
+    var geometryBusy by remember { mutableStateOf(false) }
+    var geometryStatus by remember { mutableStateOf("مدل هندسی پارامتریک آماده است؛ ابعاد بر حسب متر هستند.") }
+    var geometryBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var geometryFile by remember { mutableStateOf<File?>(null) }
+    var gifBusy by remember { mutableStateOf(false) }
+    var gifStatus by remember { mutableStateOf("موتور GIF محلی آماده است؛ حداقل دو تصویر لازم است.") }
+    var gifFile by remember { mutableStateOf<File?>(null) }
+    DisposableEffect(generatedImageBitmap) {
+        onDispose { generatedImageBitmap?.recycle() }
+    }
+    DisposableEffect(geometryBitmap) {
+        onDispose { geometryBitmap?.recycle() }
+    }
     val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
-    val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
     var selectedSpeechVoiceId by remember { mutableStateOf(PersianSpeechVoices.DEFAULT_ID) }
-    var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedModels().map { it.voiceId }.toSet()) }
-    var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel(selectedSpeechVoiceId) != null) }
+    var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedVoiceIds()) }
+    var speechModelReady by remember { mutableStateOf(speechInstaller.hasInstalledModel(selectedSpeechVoiceId)) }
     var speechModelStatus by remember { mutableStateOf(speechInstaller.statusText(selectedSpeechVoiceId)) }
+    val asrInstaller = remember(context) { SazehbanWhisperModelInstaller(context.applicationContext) }
+    var asrModelReady by remember { mutableStateOf(asrInstaller.hasInstalledModel()) }
+    var asrStatus by remember { mutableStateOf("برای تشخیص گفتار آفلاین، مدل چندزبانه Whisper را وارد کنید.") }
+    var asrAudioUri by remember { mutableStateOf<Uri?>(null) }
+    var asrBusy by remember { mutableStateOf(false) }
+    var transcript by remember { mutableStateOf("") }
     var exportWorkId by remember { mutableStateOf<UUID?>(null) }
     var pendingDelete by remember { mutableStateOf<CreativeMediaExportEntity?>(null) }
 
@@ -169,14 +209,14 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 speechModelStatus = "در حال واردکردن مدل گفتار به حافظه خصوصی سازه‌بان…"
                 runCatching { speechInstaller.importModelFolder(treeUri, selectedSpeechVoiceId) }
                     .onSuccess {
-                        installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
-                        speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                        installedSpeechVoiceIds = speechInstaller.installedVoiceIds()
+                        speechModelReady = speechInstaller.hasInstalledModel(selectedSpeechVoiceId)
                         speechModelStatus = speechInstaller.statusText(selectedSpeechVoiceId)
-                        status = "مدل صدای انتخاب‌شده با موفقیت نصب شد؛ اجرای آن کاملاً محلی است."
+                        status = "مدل صدای انتخاب‌شده وارد شد؛ برای تأیید کیفیت و سازگاری، اجرای واقعی آن باید آزمایش شود."
                     }
                     .onFailure {
-                        installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
-                        speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                        installedSpeechVoiceIds = speechInstaller.installedVoiceIds()
+                        speechModelReady = speechInstaller.hasInstalledModel(selectedSpeechVoiceId)
                         speechModelStatus = it.message ?: "ورود مدل گفتار ناموفق بود."
                         status = speechModelStatus
                     }
@@ -184,6 +224,41 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         }
     }
 
+    val asrModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) scope.launch {
+            asrStatus = "در حال اعتبارسنجی و ورود مدل Whisper…"
+            runCatching { asrInstaller.importFolder(tree) }
+                .onSuccess { asrModelReady = true; asrStatus = "مدل Whisper وارد شد؛ سازگاری و دقت آن باید با آزمون صوت واقعی تأیید شود." }
+                .onFailure { asrModelReady = asrInstaller.hasInstalledModel(); asrStatus = it.message ?: "ورود مدل ASR ناموفق بود." }
+        }
+    }
+    val asrAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        asrAudioUri = uri
+        uri?.let { runCatching { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+        asrStatus = if (uri == null) "انتخاب فایل صوتی لغو شد." else "فایل انتخاب شد؛ ورودی باید WAV PCM شانزده‌بیتی باشد."
+    }
+    fun transcribeSelectedAudio() {
+        val uri = asrAudioUri ?: return
+        if (!asrModelReady || asrBusy) return
+        asrBusy = true
+        asrStatus = "در حال تشخیص گفتار فارسی با مدل محلی…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching {
+                val orchestrator = CreativeOrchestratorFactory.create(context.applicationContext, projectIdentity.organizationId, CreativeResourceBudget(1, 2, 2048, 0, 0), CreativeEngineRegistry())
+                try {
+                    val task = CreativeTaskSpec(taskId = "asr-transcribe", engineId = LocalWhisperAsrTaskEngine.ENGINE_ID, maxAttempts = 1, idempotencyKey = UUID.randomUUID().toString().replace("-", ""), parameters = mapOf("audioUri" to uri.toString(), "language" to "fa"))
+                    val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
+                    check(execution.successful) { execution.failures.joinToString("; ") { it.reason }.ifBlank { "تشخیص گفتار ناموفق بود." } }
+                    val file = execution.outputs[task.taskId]?.outputReference?.let(::File) ?: error("فایل متن خروجی ایجاد نشد.")
+                    require(file.isFile && file.length() > 0L)
+                    file.readText(Charsets.UTF_8)
+                } finally { orchestrator.close() }
+            } }
+            result.onSuccess { transcript = it; asrStatus = "پیاده‌سازی گفتار کامل شد؛ متن در حافظه خصوصی ذخیره شد." }
+                .onFailure { asrStatus = "تشخیص گفتار انجام نشد: " + (it.message ?: "خطای موتور") }
+            asrBusy = false
+        }
+    }
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { selected ->
@@ -217,6 +292,233 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         status = if (selected == null) "انتخاب فایل صوتی لغو شد." else "فایل صوتی انتخاب شد."
     }
 
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected ->
+        musicUri = selected
+        selected?.let { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+        audioMixStatus = if (selected == null) "انتخاب موسیقی لغو شد." else "موسیقی انتخاب شد؛ برای میکس محلی آماده است."
+    }
+
+    fun mixAudioTracks() {
+        val narrationSource = audioUri ?: return
+        val musicSource = musicUri ?: return
+        if (audioMixBusy) return
+        audioMixBusy = true
+        audioMixStatus = "در حال میکس و تنظیم سطح گویندگی و موسیقی روی دستگاه…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val orchestrator = CreativeOrchestratorFactory.create(
+                        context = context.applicationContext,
+                        organizationId = projectIdentity.organizationId,
+                        budget = CreativeResourceBudget(1, 2, 1024, 0, 0),
+                        engineRegistry = CreativeEngineRegistry()
+                    )
+                    try {
+                        val task = CreativeTaskSpec(
+                            taskId = "audio-master",
+                            engineId = LocalAudioMasteringTaskEngine.ENGINE_ID,
+                            maxAttempts = 1,
+                            idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
+                            parameters = mapOf(
+                                                                "clipUris" to listOf(narrationSource.toString(), musicSource.toString()).joinToString(System.lineSeparator()),
+                                "clipKinds" to listOf("NARRATION", "MUSIC").joinToString(System.lineSeparator()),
+                                "clipStartMs" to listOf("0", "0").joinToString(System.lineSeparator()),
+                                "sampleRate" to "48000",
+                                "channels" to "2",
+                                "targetPeakDbfs" to "-1",
+                                
+"musicDuckingDb" to "-12"
+                            )
+                        )
+                        val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
+                        check(execution.successful) {
+                            execution.failures.joinToString("; ") { it.reason }.ifBlank { "میکس صوتی ناموفق بود." }
+                        }
+                        val output = execution.outputs[task.taskId]
+                            ?: error("فایل WAV میکس‌شده ایجاد نشد.")
+                        val uri = Uri.parse(output.outputReference)
+                        require(uri.scheme == "file" && File(uri.path.orEmpty()).let { it.isFile && it.length() > 44L }) {
+                            "فایل WAV خروجی معتبر نیست."
+                        }
+                        uri
+                    } finally {
+                        orchestrator.close()
+                    }
+                }
+            }
+            result.onSuccess { mixed ->
+                audioUri = mixed
+                musicUri = null
+                audioMixStatus = "میکس محلی آماده شد؛ گویندگی و موسیقی در WAV نهایی ترکیب شده‌اند."
+                status = "میکس صوتی با موتور محلی انجام شد و به پروژه ویدئو متصل شد."
+            }.onFailure { error ->
+                audioMixStatus = "میکس صوتی ناموفق بود: ${error.message ?: "خطای موتور"}"
+            }
+            audioMixBusy = false
+        }
+    }
+
+    val diffusionModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                diffusionModelStatus = "در حال واردکردن فایل وزن‌های مدل به حافظه خصوصی دستگاه…"
+                runCatching { diffusionInstaller.importModel(uri) }
+                    .onSuccess { model ->
+                        installedDiffusionModel = model
+                        diffusionModelStatus = diffusionInstaller.statusText()
+                        status = "فایل مدل وارد شد. برای تأیید سازگاری، یک رندر واقعی اجرا کنید."
+                    }
+                    .onFailure {
+                        installedDiffusionModel = diffusionInstaller.installedModel()
+                        diffusionModelStatus = it.message ?: "ورود مدل ناموفق بود."
+                    }
+            }
+        }
+    }
+
+    val saveImageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { destination ->
+        val source = generatedImageFile
+        if (destination == null) {
+            status = "ذخیره تصویر لغو شد."
+        } else if (source == null || !source.isFile || source.length() <= 4_096L) {
+            status = "فایل PNG واقعی و معتبر برای ذخیره پیدا نشد."
+        } else {
+            val result = runCatching {
+                context.contentResolver.openOutputStream(destination, "w")?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("فضای ذخیره‌سازی در دسترس نیست.")
+            }
+            status = if (result.isSuccess) "تصویر PNG در محل انتخابی ذخیره شد."
+            else "ذخیره تصویر ناموفق بود: ${result.exceptionOrNull()?.message ?: "خطای نوشتن"}"
+        }
+    }
+
+    val saveGeometryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { destination ->
+        val source = geometryFile
+        if (destination == null) {
+            geometryStatus = "ذخیره رندر هندسی لغو شد."
+        } else if (source == null || !source.isFile || source.length() <= 128L) {
+            geometryStatus = "فایل رندر هندسی معتبر پیدا نشد."
+        } else {
+            val copied = runCatching {
+                context.contentResolver.openOutputStream(destination, "w")?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("فضای ذخیره‌سازی در دسترس نیست.")
+            }
+            geometryStatus = if (copied.isSuccess) "رندر هندسی PNG ذخیره شد."
+            else "ذخیره رندر ناموفق بود: ${copied.exceptionOrNull()?.message ?: "خطای نوشتن"}"
+        }
+    }
+
+    fun renderParametricRoom() {
+        if (geometryBusy) return
+        val w = geometryWidth.toDoubleOrNull()
+        val d = geometryDepth.toDoubleOrNull()
+        val h = geometryHeight.toDoubleOrNull()
+        if (w == null || d == null || h == null) {
+            geometryStatus = "ابعاد را به‌صورت عدد معتبر وارد کنید."
+            return
+        }
+        geometryBusy = true
+        geometryStatus = "در حال ساخت هندسه سه‌بعدی واقعی و رندر CPU روی دستگاه…"
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { geometryRenderer.renderRoom(w, d, h, 1280, 720) }
+            }.onSuccess { result ->
+                val bitmap = withContext(Dispatchers.IO) {
+                    BitmapFactory.decodeFile(result.file.absolutePath)
+                        ?: error("PNG رندر هندسی قابل بازخوانی نیست.")
+                }
+                geometryBitmap?.recycle()
+                geometryBitmap = bitmap
+                geometryFile = result.file
+                geometryStatus = "رندر هندسی موفق: ${result.width}×${result.height}، ${result.visibleTriangles} مثلث قابل مشاهده، SHA-256: ${result.sha256.take(16)}…"
+            }.onFailure { error ->
+                geometryStatus = "رندر هندسی ناموفق: ${error.message ?: "خطای موتور"}"
+            }
+            geometryBusy = false
+        }
+    }
+
+    val saveGifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/gif")
+    ) { destination ->
+        val source = gifFile
+        if (destination == null) {
+            gifStatus = "ذخیره GIF لغو شد."
+        } else if (source == null || !source.isFile || source.length() <= 64L) {
+            gifStatus = "فایل GIF معتبر در دسترس نیست."
+        } else {
+            val result = runCatching {
+                context.contentResolver.openOutputStream(destination, "w")?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("فضای ذخیره‌سازی در دسترس نیست.")
+            }
+            gifStatus = if (result.isSuccess) "GIF در محل انتخابی ذخیره شد؛ SHA-256 فایل در موتور کنترل شده است."
+            else "ذخیره GIF ناموفق بود: ${result.exceptionOrNull()?.message ?: "خطای نوشتن"}"
+        }
+    }
+
+    fun createAnimatedGif() {
+        if (gifBusy) return
+        if (images.size !in 2..24) {
+            gifStatus = "برای ساخت GIF بین ۲ تا ۲۴ تصویر انتخاب کنید."
+            return
+        }
+        gifBusy = true
+        gifStatus = "در حال رمزگشایی فریم‌ها و ساخت GIF محلی…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val orchestrator = CreativeOrchestratorFactory.create(
+                        context = context.applicationContext,
+                        organizationId = projectIdentity.organizationId,
+                        budget = CreativeResourceBudget(1, 1, 768, 0, 0),
+                        engineRegistry = CreativeEngineRegistry()
+                    )
+                    try {
+                        val task = CreativeTaskSpec(
+                            taskId = "gif-encode",
+                            engineId = LocalGifTaskEngine.ENGINE_ID,
+                            maxAttempts = 1,
+                            idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
+                            parameters = mapOf(
+                                "frameUris" to images.take(24).joinToString("\n") { it.toString() },
+                                "frameDelayMs" to "600"
+                            )
+                        )
+                        val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
+                        check(execution.successful) {
+                            execution.failures.joinToString("; ") { it.reason }.ifBlank { "اجرای موتور GIF ناموفق بود." }
+                        }
+                        execution.outputs[task.taskId]?.outputReference
+                            ?.let(::File)?.also { require(it.isFile && it.length() > 64L) }
+                            ?: error("موتور GIF فایل خروجی معتبر برنگرداند.")
+                    } finally {
+                        orchestrator.close()
+                    }
+                }
+            }
+            result.onSuccess { file ->
+                gifFile = file
+                gifStatus = "GIF ساخته شد: ${images.size.coerceAtMost(24)} فریم، ${file.length() / 1024L} کیلوبایت."
+            }.onFailure { error ->
+                gifStatus = "ساخت GIF ناموفق بود: ${error.message ?: "خطای موتور"}"
+            }
+            gifBusy = false
+        }
+    }
+
     val saveVideoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("video/mp4")
     ) { destination ->
@@ -241,30 +543,77 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
 
     fun generateImageFromPrompt() {
         if (generatingImage) return
-        if (!BackendSecureStore.isRemoteEnabled(context)) {
-            status = "برای تولید تصویر، ابتدا اتصال امن سرور را از بخش اتصال AI فعال کنید."
-            return
-        }
-        if (imagePrompt.isBlank()) {
+        val prompt = imagePrompt.trim()
+        if (prompt.isBlank()) {
             status = "شرح تصویر را بنویسید."
             return
         }
+        val model = installedDiffusionModel
+        if (model == null) {
+            diffusionModelStatus = diffusionInstaller.statusText()
+            status = "ابتدا فایل مدل مولد محلی را وارد کنید؛ هیچ سروری استفاده نمی‌شود."
+            return
+        }
         generatingImage = true
-        imageProgress = 0
-        generatedImageUri = null
+        generatedImageFile = null
+        generatedImageBitmap = null
+        status = "در حال بارگذاری مدل بومی و تولید تصویر روی همین دستگاه…"
         scope.launch {
-            runCatching {
-                BackendApiClient.generateImage(context, imagePrompt.trim()) { value ->
-                    imageProgress = value
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val orchestrator = CreativeOrchestratorFactory.create(
+                        context = context.applicationContext,
+                        organizationId = projectIdentity.organizationId,
+                        budget = CreativeResourceBudget(1, 4, 3072, 0, 0),
+                        engineRegistry = CreativeEngineRegistry()
+                    )
+                    try {
+                        val task = CreativeTaskSpec(
+                            taskId = "image-generate",
+                            engineId = "image.diffusion.local",
+                            demand = ir.sazehban.app.creative.CreativeResourceDemand(
+                                cpuUnits = 4,
+                                ramMb = 3072
+                            ),
+                            maxAttempts = 1,
+                            idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
+                            parameters = mapOf(
+                                "prompt" to prompt,
+                                "width" to "512",
+                                "height" to "512",
+                                "steps" to "20",
+                                "cfgScale" to "7.0",
+                                "seed" to "-1"
+                            )
+                        )
+                        val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
+                        check(execution.successful) {
+                            execution.failures.joinToString("; ") { it.reason }.ifBlank { "تولید تصویر ناموفق بود." }
+                        }
+                        val reference = execution.outputs[task.taskId]?.outputReference
+                            ?: error("موتور تصویر مرجع خروجی برنگرداند.")
+                        val file = File(Uri.parse(reference).path ?: error("نشانی خروجی تصویر معتبر نیست."))
+                        require(file.isFile && file.length() > 4096L) { "فایل PNG خروجی معتبر نیست." }
+                        file
+                    } finally {
+                        orchestrator.close()
+                    }
                 }
-            }.onSuccess { uri ->
-                generatedImageUri = uri
-                imageProgress = 100
-                status = "تصویر با مدل مولد سرور ساخته و پس از بررسی سلامت فایل در گالری ذخیره شد."
-            }.onFailure { error ->
-                status = error.message ?: "تولید تصویر انجام نشد."
+                val bitmap = withContext(Dispatchers.IO) {
+                    BitmapFactory.decodeFile(result.absolutePath)
+                        ?: throw IllegalStateException("PNG تولیدشده قابل بازخوانی نیست.")
+                }
+                require(bitmap.width in 256..768 && bitmap.height in 256..768) {
+                    "ابعاد تصویر بازخوانی‌شده خارج از محدوده معتبر است."
+                }
+                generatedImageFile = result
+                generatedImageBitmap = bitmap
+                status = "تولید تصویر مولد محلی از مسیر هماهنگ‌کننده موفق شد: ${bitmap.width}×${bitmap.height}؛ فایل در حافظه خصوصی ذخیره شد."
+            } catch (error: Exception) {
+                status = "رندر محلی انجام نشد و هیچ خروجی موفقی ثبت نشد: ${error.message ?: "خطای موتور"}"
+            } finally {
+                generatingImage = false
             }
-            generatingImage = false
         }
     }
 
@@ -274,22 +623,51 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             status = "ابتدا متن گویندگی را وارد کنید."
             return
         }
-        val installed = speechInstaller.installedModel(selectedSpeechVoiceId)
-        if (installed == null) {
+        if (!speechInstaller.hasInstalledModel(selectedSpeechVoiceId)) {
             speechModelReady = false
             speechModelStatus = speechInstaller.statusText(selectedSpeechVoiceId)
             status = "برای گویندگی آفلاین، ابتدا پوشه مدل فارسی را وارد کنید."
             return
         }
-        val directory = File(context.filesDir, "media_exports").apply { mkdirs() }
-        val target = File(directory, "narration_${System.currentTimeMillis()}.wav")
         scope.launch {
-            status = "در حال تولید گفتار فارسی با مدل عصبی داخلی سازه‌بان…"
-            runCatching {
-                speechRuntime.synthesizeToWav(installed, text, target)
-            }.onSuccess {
+            status = "در حال تولید گفتار فارسی از مسیر هماهنگ‌کننده مرکزی…"
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val orchestrator = CreativeOrchestratorFactory.create(
+                        context = context.applicationContext,
+                        organizationId = projectIdentity.organizationId,
+                        budget = CreativeResourceBudget(1, 2, 1024, 0, 0),
+                        engineRegistry = CreativeEngineRegistry()
+                    )
+                    try {
+                        val task = CreativeTaskSpec(
+                            taskId = "speech-synthesize",
+                            engineId = "speech.tts.persian.local",
+                            maxAttempts = 1,
+                            idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
+                            parameters = mapOf(
+                                "text" to text,
+                                "voiceId" to selectedSpeechVoiceId,
+                                "speed" to "1.0"
+                            )
+                        )
+                        val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
+                        check(execution.successful) {
+                            execution.failures.joinToString("; ") { it.reason }.ifBlank { "تولید گفتار ناموفق بود." }
+                        }
+                        val reference = execution.outputs[task.taskId]?.outputReference
+                            ?: error("موتور گفتار مرجع فایل WAV برنگرداند.")
+                        val file = File(Uri.parse(reference).path ?: error("نشانی فایل WAV معتبر نیست."))
+                        require(file.isFile && file.length() > 1024L) { "فایل WAV خروجی معتبر نیست." }
+                        file
+                    } finally {
+                        orchestrator.close()
+                    }
+                }
+            }
+            result.onSuccess {
                 audioUri = Uri.fromFile(it)
-                status = "گویندگی فارسی با مدل محلی تولید و به پروژه اضافه شد."
+                status = "گویندگی فارسی آفلاین از مسیر هماهنگ‌کننده مرکزی تولید و به پروژه اضافه شد."
             }.onFailure {
                 status = "تولید گویندگی ناموفق بود: ${it.message ?: "خطای موتور صوتی"}"
             }
@@ -399,43 +777,76 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         }
         Card {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("تولید تصویر با هوش مصنوعی", style = MaterialTheme.typography.titleMedium)
+                Text("تولید تصویر مولد روی دستگاه", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "شرح تصویر را بنویسید؛ سازه‌بان آن را با مدل SDXL روی سرور متصل تولید می‌کند. این بخش با تدوین عکس‌های موجود متفاوت است.",
+                    "مدل تصویر را یک‌بار وارد کنید؛ وزن‌ها در حافظه خصوصی برنامه می‌مانند و تولید تصویر بدون سرور انجام می‌شود. فایل واردشده تا بارگذاری موفق موتور، مدل تأییدشده محسوب نمی‌شود.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(diffusionModelStatus, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    onClick = { diffusionModelPicker.launch(arrayOf("*/*")) },
+                    enabled = !generatingImage,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("واردکردن مدل Stable Diffusion با قالب safetensors") }
                 OutlinedTextField(
                     value = imagePrompt,
                     onValueChange = { imagePrompt = it },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
                     enabled = !generatingImage,
-                    label = { Text("چه تصویری ساخته شود؟") },
-                    placeholder = { Text("برای نمونه: نمای سینمایی یک شهر تاریخی در نور طلوع…") }
+                    label = { Text("شرح تصویر") },
+                    placeholder = { Text("برای نمونه: نمای معماری ایرانی، حیاط مرکزی، نور طلوع…") }
                 )
                 Button(
                     onClick = { generateImageFromPrompt() },
-                    enabled = !generatingImage && imagePrompt.isNotBlank(),
+                    enabled = installedDiffusionModel != null && !generatingImage && imagePrompt.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (generatingImage) "در حال تولید تصویر…" else "تولید تصویر")
+                    Text(if (generatingImage) "در حال رندر محلی…" else "تولید تصویر با مدل مولد")
                 }
                 if (generatingImage) {
-                    LinearProgressIndicator(
-                        progress = { imageProgress / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("پیشرفت گزارش‌شده سرور: $imageProgress٪")
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text("موتور بومی در حال تولید تصویر است؛ درصد پیشرفت از این نسخه گزارش نمی‌شود.", style = MaterialTheme.typography.bodySmall)
                 }
-                generatedImageUri?.let { uri ->
-                    Text("تصویر نهایی در گالری، پوشه Pictures/Sazehban ذخیره شد.")
-                    TextButton(onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/png")
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                        }.onFailure { status = "بازکردن تصویر ناموفق بود: ${it.message}" }
-                    }) { Text("مشاهده تصویر ساخته‌شده") }
+                generatedImageBitmap?.let { bitmap ->
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "خروجی مدل مولد تصویر محلی",
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Text("تصویر PNG مدل مولد در حافظه خصوصی ذخیره شد؛ ابعاد و هندسه آن نقشه اجرایی یا مدل BIM محسوب نمی‌شود.")
+                    OutlinedButton(
+                        onClick = { saveImageLauncher.launch("sazehban-local-render.png") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("ذخیره تصویر PNG") }
+                }
+            }
+        }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("رندر سه‌بعدی هندسی بر پایه ابعاد واقعی", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "این موتور از هندسه پارامتریک بر حسب متر، دوربین پرسپکتیو، مثلث‌بندی، بافر عمق و نوردهی سطح استفاده می‌کند؛ خروجی آن تصویر هندسی قابل‌اندازه‌گیری است، نه تصویر تخمینی هوش مصنوعی و نه هنوز فایل CAD/BIM.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = geometryWidth, onValueChange = { geometryWidth = it }, modifier = Modifier.weight(1f), label = { Text("عرض (متر)") }, enabled = !geometryBusy, singleLine = true)
+                    OutlinedTextField(value = geometryDepth, onValueChange = { geometryDepth = it }, modifier = Modifier.weight(1f), label = { Text("طول (متر)") }, enabled = !geometryBusy, singleLine = true)
+                    OutlinedTextField(value = geometryHeight, onValueChange = { geometryHeight = it }, modifier = Modifier.weight(1f), label = { Text("ارتفاع (متر)") }, enabled = !geometryBusy, singleLine = true)
+                }
+                Button(onClick = { renderParametricRoom() }, enabled = !geometryBusy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (geometryBusy) "در حال رندر هندسی…" else "ساخت و رندر فضای سه‌بعدی")
+                }
+                if (geometryBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(geometryStatus, style = MaterialTheme.typography.bodySmall)
+                geometryBitmap?.let { bitmap ->
+                    Image(bitmap = bitmap.asImageBitmap(), contentDescription = "رندر هندسی پارامتریک سازه‌بان", modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp), contentScale = ContentScale.Fit)
+                    OutlinedButton(onClick = { saveGeometryLauncher.launch("sazehban-geometry-render.png") }, modifier = Modifier.fillMaxWidth()) {
+                        Text("ذخیره رندر هندسی PNG")
+                    }
                 }
             }
         }
@@ -447,6 +858,18 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 }
                 Text(if (images.isEmpty()) "هنوز تصویری انتخاب نشده است." else "${images.size} تصویر انتخاب شده است.")
                 Text("ترتیب خروجی مطابق ترتیب انتخاب فایل‌ها خواهد بود.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    onClick = { createAnimatedGif() },
+                    enabled = !gifBusy && images.size in 2..24,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (gifBusy) "در حال ساخت GIF…" else "ساخت انیمیشن GIF محلی") }
+                if (gifBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(gifStatus, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    onClick = { saveGifLauncher.launch("${projectName.ifBlank { "sazehban" }}_animation.gif") },
+                    enabled = !gifBusy && gifFile != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("ذخیره GIF") }
                 Text("مدت نمایش هر تصویر: ${secondsPerImage} ثانیه")
                 Slider(
                     value = secondsPerImage.toFloat(),
@@ -499,7 +922,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     enabled = !exporting,
                     onVoiceSelected = { voiceId ->
                         selectedSpeechVoiceId = voiceId
-                        speechModelReady = speechInstaller.installedModel(voiceId) != null
+                        speechModelReady = speechInstaller.hasInstalledModel(voiceId)
                         speechModelStatus = speechInstaller.statusText(voiceId)
                     }
                 )
@@ -510,14 +933,25 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 Button(onClick = { createNarrationFile() }, enabled = !exporting && speechModelReady && narration.isNotBlank()) {
                     Text("تولید گویندگی آفلاین")
                 }
-                OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }, enabled = !exporting) {
-                    Text("انتخاب فایل صوتی یا موسیقی")
+                OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) }, enabled = !exporting && !audioMixBusy) {
+                    Text("انتخاب گویندگی یا ترک اصلی (WAV)")
                 }
                 Text(
-                    if (audioUri == null) "صدای جداگانه انتخاب نشده است."
-                    else "یک فایل صوتی برای ترکیب با ویدئو انتخاب شده است.",
+                    if (audioUri == null) "گویندگی یا ترک اصلی انتخاب نشده است."
+                    else "ترک اصلی انتخاب شده است.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                OutlinedButton(onClick = { musicPicker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) }, enabled = !exporting && !audioMixBusy) {
+                    Text("انتخاب موسیقی پس‌زمینه (WAV)")
+                }
+                Text(if (musicUri == null) "موسیقی جداگانه انتخاب نشده است." else "موسیقی پس‌زمینه انتخاب شده است.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    onClick = { mixAudioTracks() },
+                    enabled = !exporting && !audioMixBusy && audioUri != null && musicUri != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (audioMixBusy) "در حال میکس صدا…" else "میکس گویندگی و موسیقی با موتور محلی") }
+                if (audioMixBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(audioMixStatus, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(checked = loopAudio, onCheckedChange = { loopAudio = it }, enabled = !exporting)
                     Text("تکرار صدای پس‌زمینه تا پایان ویدئو (مناسب موسیقی)")
@@ -526,6 +960,21 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     "گویندگی با مدل عصبی فارسی درون سازه‌بان و بدون سرویس ابری انجام می‌شود. برای موسیقی، فقط از فایل‌هایی استفاده کنید که اجازه استفاده از آن‌ها را دارید.",
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+        }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("تشخیص گفتار فارسی آفلاین (ASR)", style = MaterialTheme.typography.titleMedium)
+                Text("ورودی WAV PCM شانزده‌بیتی mono/stereo است. مدل Whisper چندزبانه را جداگانه وارد کنید؛ فایل صوتی به سرور ارسال نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { asrModelPicker.launch(null) }, enabled = !asrBusy, modifier = Modifier.fillMaxWidth()) { Text(if (asrModelReady) "جایگزینی مدل Whisper" else "واردکردن پوشه مدل Whisper") }
+                Text(if (asrModelReady) "فایل‌های مدل Whisper شناسایی شدند." else "مدل Whisper هنوز نصب نشده است.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { asrAudioPicker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) }, enabled = !asrBusy, modifier = Modifier.fillMaxWidth()) { Text("انتخاب فایل صوتی WAV") }
+                Text(asrAudioUri?.lastPathSegment ?: "فایل صوتی انتخاب نشده است.", style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { transcribeSelectedAudio() }, enabled = asrModelReady && asrAudioUri != null && !asrBusy, modifier = Modifier.fillMaxWidth()) { Text(if (asrBusy) "در حال تبدیل گفتار به متن…" else "تبدیل گفتار فارسی به متن") }
+                if (asrBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(asrStatus, style = MaterialTheme.typography.bodySmall)
+                if (transcript.isNotBlank()) OutlinedTextField(value = transcript, onValueChange = {}, readOnly = true, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("متن تشخیص‌داده‌شده") })
+                if (transcript.isNotBlank()) OutlinedButton(onClick = { (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Sazehban transcript", transcript)) }, modifier = Modifier.fillMaxWidth()) { Text("کپی متن پیاده‌سازی‌شده") }
             }
         }
         Card {

@@ -13,8 +13,8 @@ on:
       - feature/receipt-invoice-extraction-v1
       - feature/executive-ai-voice-ocr-v2
       - feature/creative-orchestrator-core-pr-v1
-      - feature/live-provider-readiness-v1
       - feature/ai-self-learning-research-v1
+      - feature/live-provider-readiness-v1
   push:
     branches:
       - main
@@ -36,6 +36,7 @@ on:
       - feature/executive-ai-voice-ocr-v2
       - feature/ai-self-learning-research-v1
       - feature/creative-orchestrator-core-pr-v1
+      - feature/on-device-ai-independence-v2
 # Every capability commit on this branch is built before release review.
 # UX simplification changes are validated on their exact head commit.
 permissions:
@@ -49,20 +50,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      SAZEHBAN_RELEASE_GATE_PASSED: 'false'
       ANDROID_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.SIGNING_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+      # Release remains locked until physical-device AI and real-render acceptance is signed off.
+      SAZEHBAN_RELEASE_GATE_PASSED: 'false'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '8.13'
+          gradle-version: '8.14.4'
       - name: Verify project files
         run: |
           test -f settings.gradle.kts
@@ -70,6 +72,27 @@ jobs:
           test -f app/src/main/AndroidManifest.xml
       - name: Run governance and unit tests
         run: gradle testDebugUnitTest --stacktrace
+      - name: Assert APK publication remains hard-locked
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          workflow = Path(".github/workflows/android-apk.yml").read_text(encoding="utf-8")
+          lock_marker = "if: " + chr(36) + chr(123) + chr(123) + " false " + chr(125) + chr(125)
+          locked_steps = [
+              line.strip() for line in workflow.splitlines()
+              if line.strip().startswith(lock_marker) and "Hard lock:" in line
+          ]
+          assert "SAZEHBAN_RELEASE_GATE_PASSED: 'false'" in workflow, "Release gate must remain false"
+          assert len(locked_steps) == 4, f"Expected 4 hard-locked release steps, found {len(locked_steps)}"
+          assert "name: sazehban-owner-device-test-build-" in workflow, "Owner-only debug APK test artifact must be uploaded"
+          assert "path: app/build/outputs/apk/debug/app-debug.apk" in workflow, "Only the debug APK may be uploaded for device testing"
+          assert "name: sazehban-release-signed-v1.34.0-build-" in workflow, "Signed release artifact definition must remain present but hard-locked"
+          assert "actions/upload-artifact@v7" in workflow, "Expected schema and test APK artifact upload to remain available"
+          print("Owner-only debug APK test artifact is enabled; signed release signing/build/verification/upload remain hard-locked.")
+          PY
       - name: Enable KVM access for Android Emulator
         run: |
           if [[ ! -e /dev/kvm ]]; then
@@ -99,21 +122,53 @@ jobs:
           test -s "$SCHEMA_DIR/20.json"
           python3 -m json.tool "$SCHEMA_DIR/20.json" > /dev/null
       - name: Upload Room schema snapshots
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sazehban-room-schema-v20-build-${{ github.run_number }}
           path: app/schemas/**/*.json
           if-no-files-found: error
           compression-level: 6
-      - name: Build debug APK (test only)
-        run: gradle assembleDebug --stacktrace
-      - name: Withhold all APK artifacts until local AI and real-render acceptance passes
-        if: env.SAZEHBAN_RELEASE_GATE_PASSED != 'true'
+      - name: Build ARM64 owner debug APK (test only)
+        run: gradle clean assembleDebug -PsazehbanOwnerDeviceAbi=arm64-v8a --stacktrace
+      - name: Confirm debug APK is test-only
         run: |
-          echo "Release APK build and upload are intentionally blocked."
-          echo "Required gates: verified on-device model inference, real local image render, GIF and MP4 artifacts, airplane-mode validation, and physical-device acceptance."
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          echo "Debug APK is for owner-led fresh-install testing only; it is not a signed release or update-compatible package."
+          echo "Release gate remains closed until on-device LLM and diffusion render are verified."
+      - name: Verify owner APK architecture and size
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import zipfile
+
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          size = os.path.getsize(apk)
+          with zipfile.ZipFile(apk) as archive:
+              abis = sorted({
+                  item.filename.split("/")[1]
+                  for item in archive.infolist()
+                  if item.filename.startswith("lib/") and item.filename.endswith(".so")
+              })
+          expected = ["arm64-v8a"]
+          if abis != expected:
+              raise SystemExit(f"Expected ARM64-only native libraries, found: {abis}")
+          limit = 180 * 1024 * 1024
+          if size > limit:
+              raise SystemExit(f"Debug APK exceeds 180 MiB size budget: {size} bytes")
+          print(f"Verified ARM64-only owner test APK: {size} bytes; native ABI={abis[0]}")
+          PY
+      - name: Upload owner device-test debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: sazehban-owner-device-test-build-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
       - name: Prepare and validate stable release signing key
-        if: env.ANDROID_KEYSTORE_BASE64 != '' && env.SAZEHBAN_RELEASE_GATE_PASSED == 'true'
+        if: ${{ false }} # Hard lock: re-enable only after signed physical-device acceptance.
         shell: bash
         run: |
           set -euo pipefail
@@ -173,10 +228,10 @@ jobs:
           echo "Signing certificate fingerprint matches the previously verified certificate."
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_OUTPUT" >> "$GITHUB_ENV"
       - name: Build update-compatible release APK
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: ${{ false }} # Hard lock: re-enable only after signed physical-device acceptance.
         run: gradle assembleRelease --stacktrace
       - name: Verify installable APK identity, version and signature
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: ${{ false }} # Hard lock: re-enable only after signed physical-device acceptance.
         shell: bash
         run: |
           set -euo pipefail
@@ -203,13 +258,13 @@ jobs:
           test "$ACTUAL_APK_FINGERPRINT" = "$EXPECTED_APK_FINGERPRINT"
           echo "APK signature matches the stable update certificate."
       - name: Upload signed release APK
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
-        uses: actions/upload-artifact@v4
+        if: ${{ false }} # Hard lock: re-enable only after signed physical-device acceptance.
+        uses: actions/upload-artifact@v7
         with:
           name: sazehban-release-signed-v1.34.0-build-${{ github.run_number }}
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - name: Explain missing signing setup
-        if: env.ANDROID_KEYSTORE_BASE64 == ''
+        if: ${{ always() }}
         run: |
-          echo "::warning::Stable release APK was not produced. Configure the four SIGNING_* repository secrets first. Debug APK is test-only and may not update an existing installation."
+          echo "::notice::No release APK is produced while the physical-device AI and real-render acceptance gate is closed or stable signing is unavailable."

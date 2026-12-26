@@ -48,6 +48,7 @@ import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
+import ir.sazehban.app.ai.runtime.SazehbanLocalOnlyPolicy
 import ir.sazehban.app.ai.runtime.BackendApiClient
 import ir.sazehban.app.ai.runtime.BackendSecureStore
 import android.media.MediaPlayer
@@ -75,6 +76,8 @@ private fun AiAssistantScreen(projectName: String) {
     val localLanguageModel = remember(context) { LiteRtLocalLanguageModelRuntime(context.applicationContext) }
     var installedModel by remember { mutableStateOf(modelInstaller.installedModel()) }
     var modelStatus by remember { mutableStateOf(modelInstaller.statusText()) }
+    var modelTestStatus by remember { mutableStateOf("آزمون زنده مدل هنوز اجرا نشده است.") }
+    var testingLocalModel by remember { mutableStateOf(false) }
     val historyProjectName = remember(context, projectName) {
         projectName.ifBlank {
             context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
@@ -85,8 +88,8 @@ private fun AiAssistantScreen(projectName: String) {
     val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
     val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
     var selectedSpeechVoiceId by remember { mutableStateOf(PersianSpeechVoices.DEFAULT_ID) }
-    var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedModels().map { it.voiceId }.toSet()) }
-    var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel(selectedSpeechVoiceId) != null) }
+    var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedVoiceIds()) }
+    var speechModelReady by remember { mutableStateOf(speechInstaller.hasInstalledModel(selectedSpeechVoiceId)) }
     var speechStatus by remember { mutableStateOf(speechInstaller.statusText(selectedSpeechVoiceId)) }
     var speechPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(localLanguageModel) {
@@ -204,13 +207,13 @@ private fun AiAssistantScreen(projectName: String) {
             speechStatus = "در حال واردکردن مدل گفتار به حافظه خصوصی سازه‌بان…"
             runCatching { speechInstaller.importModelFolder(treeUri, selectedSpeechVoiceId) }
                 .onSuccess {
-                    installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
-                    speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                    installedSpeechVoiceIds = speechInstaller.installedVoiceIds()
+                    speechModelReady = speechInstaller.hasInstalledModel(selectedSpeechVoiceId)
                     speechStatus = speechInstaller.statusText(selectedSpeechVoiceId)
                 }
                 .onFailure {
-                    installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
-                    speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                    installedSpeechVoiceIds = speechInstaller.installedVoiceIds()
+                    speechModelReady = speechInstaller.hasInstalledModel(selectedSpeechVoiceId)
                     speechStatus = it.message ?: "ورود مدل گفتار ناموفق بود."
                 }
         }
@@ -262,24 +265,30 @@ private fun AiAssistantScreen(projectName: String) {
         // the authenticated self-hosted backend is explicitly enabled.
         val asksForVideo = Regex("(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ).{0,80}(بساز|تولید کن|درست کن)|(بساز|تولید کن|درست کن).{0,80}(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ)")
             .containsMatchIn(normalizedText)
-        if (asksForVideo && !BackendSecureStore.isRemoteEnabled(context)) {
+        if (asksForVideo && !SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(false)) {
+            // A chat command must never navigate away to the legacy manual studio.
+            // Until the complete prompt-to-scenes-to-video pipeline is available,
+            // fail honestly in this conversation instead of claiming an export.
             busy = true
             prompt = ""
-            val message = "برای تولید واقعی فیلم، اتصال امن به سرور مستقل سازه‌بان باید از بخش اتصال سازمانی فعال باشد. در حالت آفلاین، برنامه وانمود نمی‌کند که ویدئویی ساخته شده است."
+            generatedVideoUri = null
+            val message = "موتور تولید فیلم از متن هنوز روی این دستگاه آماده نیست؛ هیچ فیلمی ساخته نشده است."
             answer = message
-            status = message
+            status = "تولید ویدئو در همین گفتگو در دسترس نیست."
             scope.launch {
                 try {
                     val sessionId = ensureChatSession(normalizedText)
                     persistChatMessage(sessionId, "USER", normalizedText)
                     persistChatMessage(sessionId, "ASSISTANT", message)
+                } catch (error: Exception) {
+                    status = error.message ?: "ثبت درخواست ناموفق بود."
                 } finally {
                     busy = false
                 }
             }
             return
         }
-        if (asksForVideo && BackendSecureStore.isRemoteEnabled(context)) {
+        if (asksForVideo && SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(false)) {
             busy = true
             prompt = ""
             answer = ""
@@ -316,7 +325,7 @@ private fun AiAssistantScreen(projectName: String) {
 
         // Remote mode is opt-in. The Android app sends only the current request
         // and optional project context explicitly enabled by the user.
-        if (BackendSecureStore.isRemoteEnabled(context)) {
+        if (SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(false)) {
             busy = true
             prompt = ""
             answer = ""
@@ -384,7 +393,7 @@ private fun AiAssistantScreen(projectName: String) {
         // Handle ordinary conversational turns directly. The installed build has
         // no generative model by default; do not route "سلام" through a project
         // workflow and present a domain-analysis report as a chat reply.
-        if (previousQuestion == null) {
+        if (previousQuestion == null && installedModel == null) {
             val conversationContext = chatMessages.takeLast(12).map { it.role to it.content }
             val conversationalReply = LocalConversationResponder.reply(normalizedText, conversationContext)
             if (conversationalReply != null) {
@@ -417,6 +426,29 @@ private fun AiAssistantScreen(projectName: String) {
                 }
                 return
             }
+        }
+
+        // Do not route an unsupported free-form chat turn into a project-analysis
+        // workflow when no generative model is installed. That path produced
+        // specialist reports instead of answering the user's actual question.
+        if (previousQuestion == null && installedModel == null) {
+            val message = "برای پاسخ به این درخواست هنوز مدل زبانی مولد روی دستگاه نصب نشده است. از بخش «واردکردن فایل مدل» یک مدل سازگار وارد کن؛ تا آن زمان فقط فرمان‌های مشخص و مکالمه‌های پایه پشتیبانی می‌شوند. هیچ تحلیل نامرتبطی به‌جای پاسخ اجرا نشد."
+            busy = true
+            prompt = ""
+            answer = message
+            status = "مدل زبانی مولد نصب نیست؛ درخواست آزاد اجرا نشد."
+            scope.launch {
+                try {
+                    val sessionId = ensureChatSession(normalizedText)
+                    persistChatMessage(sessionId, "USER", normalizedText)
+                    persistChatMessage(sessionId, "ASSISTANT", message)
+                } catch (error: Exception) {
+                    status = error.message ?: "ذخیره پیام ناموفق بود."
+                } finally {
+                    busy = false
+                }
+            }
+            return
         }
 
         val parsedRequest = PersianVoiceCommandParser.parse(normalizedText)
@@ -637,20 +669,101 @@ private fun AiAssistantScreen(projectName: String) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        context.startActivity(Intent(context, BackendConnectionActivity::class.java))
-                    }) {
-                        Text(if (BackendSecureStore.isRemoteEnabled(context)) "AI متصل" else "اتصال AI")
-                    }
-                    TextButton(onClick = {
-                        context.startActivity(Intent(context, MediaStudioActivity::class.java))
-                    }) {
-                        Text("استودیو")
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { showHistory = !showHistory }) {
-                        Text(if (showHistory) "بازگشت" else "تاریخچه")
+                        Text(if (showHistory) "گفتگو" else "تاریخچه")
                     }
+                    Box {
+                        IconButton(onClick = { showQuickMenu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
+                        DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("تنظیم مدل هوش مصنوعی") },
+                                onClick = { showAdvancedTools = !showAdvancedTools; showQuickMenu = false }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showAdvancedTools) Card(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("موتور هوش مصنوعی روی دستگاه", style = MaterialTheme.typography.titleMedium)
+                        Text("LOCAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Text(modelStatus, style = MaterialTheme.typography.bodySmall)
+                    SazehbanLocalModelCatalog.models.forEach { descriptor ->
+                        Text(
+                            "${descriptor.displayName} · ${descriptor.estimatedSizeLabel} · RAM پیشنهادی ${descriptor.minRecommendedRamBytes / (1024L * 1024L * 1024L)}GB",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { modelFilePicker.launch(arrayOf("*/*")) },
+                            modifier = Modifier.weight(1f),
+                            enabled = !busy && !testingLocalModel
+                        ) { Text("واردکردن فایل مدل") }
+                        Button(
+                            onClick = {
+                                val model = installedModel
+                                if (model == null || testingLocalModel) return@Button
+                                testingLocalModel = true
+                                modelTestStatus = "در حال بارگذاری مدل و اجرای آزمون زنده محلی…"
+                                scope.launch {
+                                    val startedAt = android.os.SystemClock.elapsedRealtime()
+                                    try {
+                                        val output = withContext(Dispatchers.IO) {
+                                            localLanguageModel.generate(
+                                                model = model,
+                                                systemInstruction = "تو یک مدل زبانی محلی هستی. فقط به فارسی پاسخ بده و پاسخ را کوتاه و دقیق بنویس.",
+                                                prompt = "آزمون عملکرد: حاصل جمع ۲ و ۲ چند است؟ پاسخ را با رقم یا واژه فارسی بنویس.",
+                                                history = emptyList(),
+                                                projectEvidence = "",
+                                                specialistReports = ""
+                                            )
+                                        }
+                                        val normalized = output
+                                            .replace('۴', '4')
+                                            .replace('٤', '4')
+                                            .replace("چهار", "4")
+                                        require(Regex("(^|\\D)4(\\D|$)").containsMatchIn(normalized)) {
+                                            "مدل پاسخ مورد انتظار آزمون محاسبات پایه را تولید نکرد؛ خروجی: ${output.take(240)}"
+                                        }
+                                        val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+                                        modelTestStatus = "آزمون زنده موفق شد؛ مدل واقعاً روی همین دستگاه پاسخ تولید کرد. زمان: ${elapsed}ms. نمونه پاسخ: ${output.take(240)}"
+                                    } catch (error: Exception) {
+                                        modelTestStatus = "آزمون زنده ناموفق بود: ${error.message ?: "خطای نامشخص"}. مدل آماده تأیید نیست."
+                                    } finally {
+                                        testingLocalModel = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = installedModel != null && !busy && !testingLocalModel
+                        ) { Text(if (testingLocalModel) "در حال آزمون…" else "آزمون واقعی مدل") }
+                    }
+                    Text(
+                        modelTestStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (modelTestStatus.startsWith("آزمون زنده موفق")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "مدل باید از منبع معتبر دریافت و فایل آن با نام دقیق فهرست بالا وارد شود. این آزمون، تولید واقعی متن را روی دستگاه بررسی می‌کند؛ تأیید نهایی کیفیت فارسی و عملکرد همچنان به آزمون‌های گسترده و حالت پرواز نیاز دارد.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -693,42 +806,6 @@ private fun AiAssistantScreen(projectName: String) {
                             }
                         }
                     }
-                }
-            } else if (chatMessages.isEmpty()) {
-                Spacer(Modifier.height(72.dp))
-                Text(
-                    "سلام! چه کاری برایتان انجام بدهم؟",
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    "درخواستتان را همین‌جا بنویسید؛ مثلاً «یک فیلم سینمایی درباره تخت‌جمشید با گویندگی فارسی بساز».",
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            prompt = "یک فیلم سینمایی ۱۲ ثانیه‌ای درباره تخت‌جمشید بساز؛ با روایت فارسی، موسیقی اصیل و سه صحنه پیوسته."
-                            status = if (BackendSecureStore.isRemoteEnabled(context)) {
-                                "شرح آماده است؛ برای تولید واقعی، ارسال را بزنید."
-                            } else {
-                                "برای تولید مولد فیلم، ابتدا اتصال امن سرور و آماده‌بودن GPU را فعال کنید."
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("ساخت فیلم با متن") }
-                    OutlinedButton(
-                        onClick = {
-                            context.startActivity(Intent(context, MediaStudioActivity::class.java))
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("تدوین از تصاویر") }
                 }
             }
 

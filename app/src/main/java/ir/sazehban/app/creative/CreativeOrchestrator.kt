@@ -134,6 +134,7 @@ class CreativeOrchestrator(
     private val healthMonitor: CreativeEngineHealthMonitor = CreativeEngineHealthMonitor()
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
+    private val circuitStateLock = Any()
     private val openCircuitsUntil = mutableMapOf<String, Long>()
     private val consecutiveFailures = mutableMapOf<String, Int>()
     private val halfOpenProbes = mutableSetOf<String>()
@@ -170,7 +171,9 @@ class CreativeOrchestrator(
         cancelled: AtomicBoolean = AtomicBoolean(false)
     ): CreativeOrchestrationResult {
         check(!closed.get()) { "هماهنگ‌کننده بسته شده است." }
-        require(projectId.isNotBlank())
+        require(projectId.isNotBlank() && projectId.length <= 256)
+        require(tasks.size <= 10_000) { "تعداد وظایف از سقف ۱۰٬۰۰۰ بیشتر است." }
+        require(tasks.sumOf { it.dependencies.size.toLong() } <= 100_000L) { "تعداد وابستگی‌ها از سقف ۱۰۰٬۰۰۰ بیشتر است." }
         val byId = tasks.associateBy { it.taskId }
         require(byId.size == tasks.size) { "شناسه وظیفه تکراری است." }
         // Pin one immutable engine adapter per id for this execution. Registry
@@ -185,7 +188,7 @@ class CreativeOrchestrator(
                 "وابستگی ناشناخته در وظیفه ${task.taskId}"
             }
         }
-        validateAcyclic(byId)
+        val criticalPathPriority = calculateCriticalPathPriorities(byId)
 
         val outputs = linkedMapOf<String, CreativeTaskOutput>()
         val failures = mutableListOf<CreativeTaskFailure>()
@@ -250,15 +253,20 @@ class CreativeOrchestrator(
 
                 val ready = pending.map { byId.getValue(it) }
                     .filter { task -> task.dependencies.all { outputs.containsKey(it) } }
-                    .sortedBy { it.taskId }
+                    .sortedWith(compareByDescending<CreativeTaskSpec> { criticalPathPriority.getValue(it.taskId) }.thenBy { it.taskId })
 
                 var launched = false
                 for (task in ready) {
                     if (running.size >= budget.maxParallelTasks || !canReserve(task)) continue
-                    val openUntil = openCircuitsUntil[task.engineId]
-                    if (openUntil != null) {
-                        if (System.currentTimeMillis() < openUntil || !halfOpenProbes.add(task.engineId)) continue
+                    val circuitAllowsTask = synchronized(circuitStateLock) {
+                        val openUntil = openCircuitsUntil[task.engineId]
+                        when {
+                            openUntil == null -> true
+                            System.currentTimeMillis() < openUntil -> false
+                            else -> halfOpenProbes.add(task.engineId)
+                        }
                     }
+                    if (!circuitAllowsTask) continue
                     val engine = enginesForRun.getValue(task.engineId)
                     val dependencyOutputs = task.dependencies.associateWith { outputs.getValue(it).outputReference }
                     reserve(task, true)
@@ -274,12 +282,14 @@ class CreativeOrchestrator(
                 if (running.isEmpty()) {
                     if (pending.isNotEmpty() && !launched) {
                         val now = System.currentTimeMillis()
-                        val readyBlockedByCircuit = pending.asSequence()
-                            .map { byId.getValue(it) }
-                            .filter { task -> task.dependencies.all { outputs.containsKey(it) } }
-                            .mapNotNull { task -> openCircuitsUntil[task.engineId] }
-                            .filter { it > now }
-                            .minOrNull()
+                        val readyBlockedByCircuit = synchronized(circuitStateLock) {
+                            pending.asSequence()
+                                .map { byId.getValue(it) }
+                                .filter { task -> task.dependencies.all { outputs.containsKey(it) } }
+                                .mapNotNull { task -> openCircuitsUntil[task.engineId] }
+                                .filter { it > now }
+                                .minOrNull()
+                        }
                         if (readyBlockedByCircuit != null) {
                             // Wait in short, interruptible intervals; do not spin or
                             // misclassify a temporarily open circuit as resource starvation.
@@ -308,9 +318,11 @@ class CreativeOrchestrator(
                 try {
                     val completed = future.get()
                     outputs[task.taskId] = completed.output
-                    consecutiveFailures[task.engineId] = 0
-                    openCircuitsUntil.remove(task.engineId)
-                    halfOpenProbes.remove(task.engineId)
+                    synchronized(circuitStateLock) {
+                        consecutiveFailures[task.engineId] = 0
+                        openCircuitsUntil.remove(task.engineId)
+                        halfOpenProbes.remove(task.engineId)
+                    }
                 } catch (error: ExecutionException) {
                     val cause = error.cause ?: error
                     if (cause is Error) throw cause
@@ -323,18 +335,22 @@ class CreativeOrchestrator(
                         // Generation succeeded. Only durable persistence failed:
                         // do not penalize the engine, open its circuit, or call markFailed
                         // against the same persistence backend that just failed.
-                        consecutiveFailures[task.engineId] = 0
-                        openCircuitsUntil.remove(task.engineId)
-                        halfOpenProbes.remove(task.engineId)
+                        synchronized(circuitStateLock) {
+                            consecutiveFailures[task.engineId] = 0
+                            openCircuitsUntil.remove(task.engineId)
+                            halfOpenProbes.remove(task.engineId)
+                        }
                         val message = cause.message?.take(500) ?: "ذخیره checkpoint ناموفق بود."
                         failures += CreativeTaskFailure(task.taskId, message, 1)
                         continue
                     }
-                    halfOpenProbes.remove(task.engineId)
-                    val count = consecutiveFailures.getOrDefault(task.engineId, 0) + 1
-                    consecutiveFailures[task.engineId] = count
-                    if (count >= maxConsecutiveEngineFailures) {
-                        openCircuitsUntil[task.engineId] = System.currentTimeMillis() + circuitCooldownMs
+                    synchronized(circuitStateLock) {
+                        halfOpenProbes.remove(task.engineId)
+                        val count = consecutiveFailures.getOrDefault(task.engineId, 0) + 1
+                        consecutiveFailures[task.engineId] = count
+                        if (count >= maxConsecutiveEngineFailures) {
+                            openCircuitsUntil[task.engineId] = System.currentTimeMillis() + circuitCooldownMs
+                        }
                     }
                     val message = cause.message?.take(500) ?: cause.javaClass.simpleName
                     failures += CreativeTaskFailure(task.taskId, message, task.maxAttempts)
@@ -345,7 +361,9 @@ class CreativeOrchestrator(
             if (cancelled.get() || closed.get()) executionCancellation.set(true)
             if (executionCancellation.get()) skipped.addAll(running.values.map { it.taskId })
             // A cancelled half-open probe must not permanently reserve the engine.
-            running.values.forEach { halfOpenProbes.remove(it.engineId) }
+            synchronized(circuitStateLock) {
+                running.values.forEach { halfOpenProbes.remove(it.engineId) }
+            }
             running.keys.forEach { it.cancel(true) }
             executor.shutdownNow()
             activeExecutors.remove(executor)
@@ -431,17 +449,38 @@ class CreativeOrchestrator(
         throw IllegalStateException(last?.message ?: "اجرای موتور ناموفق بود.", last)
     }
 
-    private fun validateAcyclic(tasks: Map<String, CreativeTaskSpec>) {
-        val visiting = mutableSetOf<String>()
-        val visited = mutableSetOf<String>()
-        fun visit(id: String) {
-            if (id in visited) return
-            require(visiting.add(id)) { "چرخه در گراف وظایف شناسایی شد: $id" }
-            tasks.getValue(id).dependencies.forEach(::visit)
-            visiting.remove(id)
-            visited.add(id)
+    /**
+     * Kahn topological traversal plus a reverse longest-path pass.
+     * O(V + E), bounded, deterministic and non-recursive. The priority is a
+     * critical-path list-scheduling heuristic, not an exact RCPSP optimizer.
+     */
+    private fun calculateCriticalPathPriorities(tasks: Map<String, CreativeTaskSpec>): Map<String, Int> {
+        val indegree = tasks.mapValues { (_, task) -> task.dependencies.size }.toMutableMap()
+        val dependents = HashMap<String, MutableList<String>>(tasks.size)
+        tasks.forEach { (taskId, task) ->
+            task.dependencies.forEach { dependency ->
+                dependents.getOrPut(dependency) { mutableListOf() }.add(taskId)
+            }
         }
-        tasks.keys.forEach(::visit)
+        val ready = java.util.ArrayDeque<String>()
+        tasks.keys.forEach { id -> if (indegree.getValue(id) == 0) ready.addLast(id) }
+        val topologicalOrder = ArrayList<String>(tasks.size)
+        while (ready.isNotEmpty()) {
+            val completed = ready.removeFirst()
+            topologicalOrder += completed
+            dependents[completed].orEmpty().forEach { dependent ->
+                val remaining = indegree.getValue(dependent) - 1
+                indegree[dependent] = remaining
+                if (remaining == 0) ready.addLast(dependent)
+            }
+        }
+        require(topologicalOrder.size == tasks.size) { "چرخه در گراف وظایف شناسایی شد." }
+        val priority = HashMap<String, Int>(tasks.size)
+        topologicalOrder.asReversed().forEach { taskId ->
+            val longestDescendant = dependents[taskId].orEmpty().maxOfOrNull { priority.getValue(it) } ?: 0
+            priority[taskId] = longestDescendant + 1
+        }
+        return priority
     }
 
     override fun close() {

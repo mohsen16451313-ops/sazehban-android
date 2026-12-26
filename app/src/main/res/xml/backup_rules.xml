@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Never copy the bearer-token ciphertext or connection session preferences. -->
+    <!-- Never copy authentication/session material. -->
     <exclude domain="sharedpref" path="sazehban_backend_connection.xml" />
+    <exclude domain="sharedpref" path="sazehban_ai_secure.xml" />
+
+    <!-- Re-importable model weights and local backup archives are not user documents. -->
+    <exclude domain="file" path="automatic-backups/" />
+    <exclude domain="file" path="local-ai-models/" />
+    <exclude domain="file" path="local-diffusion-models/" />
+    <exclude domain="file" path="sazehban-asr/" />
+    <exclude domain="file" path="sazehban-speech/" />
+    <exclude domain="file" path="sazehban-ocr/" />
 </full-backup-content>
