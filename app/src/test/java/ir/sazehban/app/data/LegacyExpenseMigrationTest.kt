@@ -90,6 +90,22 @@ class LegacyExpenseMigrationTest {
     }
 
     @Test
+    fun rejectsNegativeLegacyAmountsAndBlankAmountStrings() {
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.parse(
+                """[{"title":"مبلغ منفی","amount":-100}]""",
+                "پروژه الف"
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.parse(
+                """[{"title":"مبلغ خالی","amount":"   "}]""",
+                "پروژه الف"
+            )
+        }
+    }
+
+    @Test
     fun rejectsMissingAndNullLegacyAmountsWithoutInventingZero() {
         assertThrows(IllegalArgumentException::class.java) {
             LegacyExpenseMigration.parse(
