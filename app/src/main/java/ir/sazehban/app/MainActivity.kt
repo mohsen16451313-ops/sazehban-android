@@ -615,7 +615,7 @@ private fun SazehbanApp() {
             Scaffold(
                 containerColor = Canvas,
                 bottomBar = {
-                    NavigationBar(containerColor = Color.White, tonalElevation = 8.dp) {
+                    NavigationBar(containerColor = Color.White, tonalElevation = 4.dp) {
                         NavigationBarItem(
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
@@ -629,15 +629,27 @@ private fun SazehbanApp() {
                             label = { Text(language.text("پروژه‌ها", "المشاريع", "Projects")) }
                         )
                         NavigationBarItem(
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
+                            icon = { Text("⇄", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("هزینه‌ها", "المصروفات", "Expenses")) }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 3,
+                            onClick = { selectedTab = 3 },
+                            icon = { Text("▤", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("قراردادها", "العقود", "Contracts")) }
+                        )
+                        NavigationBarItem(
                             selected = false,
                             onClick = {
                                 context.startActivity(
                                     Intent(context, AiAssistantActivity::class.java)
-                                            .putExtra("project_name", project)
+                                        .putExtra("project_name", project)
                                 )
                             },
                             icon = { Text("✦", style = MaterialTheme.typography.titleLarge, color = Teal) },
-                            label = { Text(language.text("دستیار هوشمند", "المساعد الذكي", "Assistant")) }
+                            label = { Text(language.text("دستیار", "المساعد", "Assistant")) }
                         )
                     }
                 }
