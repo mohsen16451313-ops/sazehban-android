@@ -40,5 +40,17 @@ class AutomaticBackupPolicyTest {
             "sazehban_ai_secure.xml" in AutomaticBackupWorker.EXCLUDED_PREFERENCE_FILES)
         assertTrue("Backend connection preference must be excluded",
             "sazehban_backend_connection.xml" in AutomaticBackupWorker.EXCLUDED_PREFERENCE_FILES)
+        listOf(
+            "sazehban_ai_secure.xml",
+            "sazehban_ai_secure.xml.bak",
+            "sazehban_backend_connection.xml",
+            "sazehban_backend_connection.xml.bak",
+            "sazehban_backend_connection.xml.new"
+        ).forEach { name ->
+            assertFalse("$name must never enter a local backup archive",
+                AutomaticBackupWorker.shouldIncludePreferenceFile(name))
+        }
+        assertTrue("Ordinary workspace preferences remain eligible for backup",
+            AutomaticBackupWorker.shouldIncludePreferenceFile("sazehban_data.xml"))
     }
 }
