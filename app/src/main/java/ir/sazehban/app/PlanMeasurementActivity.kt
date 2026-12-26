@@ -83,6 +83,7 @@ private fun PlanMeasurementScreen(project: String) {
     var dxfBusy by remember { mutableStateOf(false) }
     var dxfStatus by remember { mutableStateOf("برای برداشت اولیه، فایل DXF با واحد مشخص انتخاب کنید.") }
     var dxfReport by remember { mutableStateOf("") }
+    var dxfPreview by remember { mutableStateOf<Bitmap?>(null) }
     var ifcUri by remember { mutableStateOf<Uri?>(null) }
     var ifcBusy by remember { mutableStateOf(false) }
     var ifcStatus by remember { mutableStateOf("برای بررسی ساختار، فایل IFC با فرمت STEP انتخاب کنید.") }
@@ -96,6 +97,7 @@ private fun PlanMeasurementScreen(project: String) {
     val dxfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         dxfUri = uri
         dxfReport = ""
+        dxfPreview = null
         if (uri != null) dxfStatus = "فایل DXF انتخاب شد؛ واحد فایل هنگام تحلیل اعتبارسنجی می‌شود."
     }
 
@@ -291,11 +293,17 @@ private fun PlanMeasurementScreen(project: String) {
                                         val result = orchestrator.execute(identity.projectId, listOf(task))
                                         val output = result.outputs[task.taskId]
                                             ?: error(result.failures.joinToString { it.reason }.ifBlank { "خروجی موتور DXF دریافت نشد." })
-                                        File(output.outputReference).readText(Charsets.UTF_8)
+                                        val previewFile = File(output.outputReference)
+                                        val reportFile = File(output.metadata["reportPath"] ?: error("فایل برداشت DXF ثبت نشده است."))
+                                        val previewBitmap = BitmapFactory.decodeFile(previewFile.absolutePath)
+                                            ?: error("تصویر واقعی نقشه DXF قابل بازخوانی نیست.")
+                                        Triple(previewBitmap, reportFile.readText(Charsets.UTF_8), output.metadata["sha256"].orEmpty())
                                     } finally { orchestrator.close() }
                                 }
-                                dxfReport = report
-                                dxfStatus = "برداشت اولیه انجام شد. مقادیر برای استفاده قطعی نیازمند تأیید مهندس هستند."
+                                dxfPreview?.recycle()
+                                dxfPreview = report.first
+                                dxfReport = report.second
+                                dxfStatus = "نقشه واقعی رندر شد؛ برداشت اولیه آماده بررسی است. شناسه صحت تصویر: \${report.third.take(12)}"
                             } catch (error: Exception) {
                                 dxfStatus = "تحلیل DXF ناموفق بود: ${error.message ?: "خطای نامشخص"}"
                             } finally { dxfBusy = false }
@@ -304,6 +312,19 @@ private fun PlanMeasurementScreen(project: String) {
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(if (dxfBusy) "در حال تحلیل..." else "تحلیل و محاسبه برداشت") }
                 Text(dxfStatus, color = if (dxfStatus.startsWith("تحلیل DXF ناموفق")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                dxfPreview?.let { preview ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("پیش‌نمایش واقعی نقشه CAD", fontWeight = FontWeight.SemiBold)
+                            androidx.compose.foundation.Image(
+                                bitmap = preview.asImageBitmap(),
+                                contentDescription = "رندر واقعی نقشه DXF",
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                            )
+                        }
+                    }
+                }
                 if (dxfReport.isNotBlank()) Text(dxfReport, style = MaterialTheme.typography.bodySmall)
             }
         }
