@@ -93,6 +93,12 @@ EOF
         assertEquals(12.0, result.measurement.closedPolylineAreaM2, 1e-6)
     }
 
+    @Test fun rejectsCoordinatesOutsideSafeNumericRange() {
+        val dxf = "0\nSECTION\n2\nHEADER\n9\n\$INSUNITS\n70\n6\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n1e100\n20\n0\n11\n1\n21\n1\n0\nENDSEC\n"
+        try { DxfDrawingParser.parse(dxf); fail("out-of-range coordinates must fail closed") }
+        catch (expected: IllegalArgumentException) { assertTrue(expected.message.orEmpty().contains("محدوده")) }
+    }
+
     @Test fun rejectsUnknownUnitsInsteadOfGuessing() {
         val dxf = """0
 SECTION
