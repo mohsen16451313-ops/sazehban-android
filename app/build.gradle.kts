@@ -7,6 +7,8 @@ plugins {
 
 // GitHub Actions assigns a monotonically increasing run number for every build.
 val ciVersionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.takeIf { it > 129 } ?: 130
+// Optional ABI restriction is used only for the owner device-test APK; emulator instrumentation stays universal.
+val ownerDeviceAbi = providers.gradleProperty("sazehbanOwnerDeviceAbi").orNull?.trim()?.takeIf { it.isNotEmpty() }
 
 android {
     namespace = "ir.sazehban.app"
@@ -21,6 +23,7 @@ android {
         targetSdk = 34
         versionCode = ciVersionCode
         versionName = "1.34.0"
+        ownerDeviceAbi?.let { abi -> ndk { abiFilters.add(abi) } }
     }
 
     // Stable release signing is loaded from CI environment variables.
