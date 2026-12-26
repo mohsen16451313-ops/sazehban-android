@@ -31,7 +31,7 @@ internal object LocalConversationResponder {
         return when {
             normalized.matches(Regex("^(سلام|سلام علیکم|درود|صبح بخیر|عصر بخیر|شب بخیر)(\\s+.*)?$")) ||
                 normalized.startsWith("سلام خوبی") || normalized.startsWith("سلام حال") -> greetingReply()
-            normalized.matches(Regex("^(خوبی|خوب هستی|حالت چطوره|حال شما چطوره|چه خبر)(\\s+.*)?$")) ->
+            normalized.matches(Regex("^(خوبی|خوب هستی|حالت چطوره|حال شما چطوره|چه خبر|چه خبرا|چه خبرها)(\\s+.*)?$")) ->
                 "ممنون از احوال‌پرسی. آماده‌ام درخواستت را بررسی کنم. 😊"
             normalized.matches(Regex("^(ممنون|متشکرم|مرسی|سپاس|دستت درد نکنه)(\\s+.*)?$")) ->
                 "خواهش می‌کنم. اگر درخواست مشخصی داری، بنویس تا بررسی کنم."
