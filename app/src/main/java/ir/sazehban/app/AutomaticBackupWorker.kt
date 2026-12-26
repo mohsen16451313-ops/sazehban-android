@@ -94,7 +94,7 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                     val preferenceFiles = preferencesDir.listFiles()
                         ?: error("خواندن تنظیمات پشتیبان ناموفق بود.")
                     preferenceFiles.filter {
-                        it.isFile && it.name !in EXCLUDED_PREFERENCE_FILES
+                        it.isFile && shouldIncludePreferenceFile(it.name)
                     }
                         .sortedBy { it.name }
                         .forEach { addFile(zip, it, "shared_prefs/${it.name}", checksums) }
@@ -242,5 +242,12 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
         )
         internal fun shouldIncludeFilesRootDirectory(name: String): Boolean =
             name !in BACKUP_EXCLUDED_ROOT_DIRECTORIES
+
+        // Android AtomicFile may leave a sibling ".bak" while preferences are being
+        // committed. Exclude those transient copies as well as the primary secret XML.
+        internal fun shouldIncludePreferenceFile(name: String): Boolean =
+            EXCLUDED_PREFERENCE_FILES.none { secret ->
+                name == secret || name.startsWith("$secret.")
+            }
     }
 }
