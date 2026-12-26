@@ -182,7 +182,7 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
     ) {
         current.listFiles()?.sortedBy { it.name }?.forEach { child ->
             if (child.isDirectory) {
-                val excluded = if (current == root) child.name in excludedDirectoryNames else false
+                val excluded = current == root && !shouldIncludeFilesRootDirectory(child.name)
                 if (!excluded) {
                     addDirectory(zip, root, child, archivePrefix, checksums, excludedDirectoryNames)
                 }
