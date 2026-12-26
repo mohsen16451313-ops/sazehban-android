@@ -62,13 +62,26 @@ class LocalDxfTaskEngine(context: Context) : CreativeTaskEngine {
             val buffer = ByteArray(8192)
             while (true) { val n = stream.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
         }
-        val hash = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
+        val reportHash = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
+        // Produce a usable visual drawing artifact, not only a textual takeoff report.
+        val preview = DxfDrawingPngRenderer.render(drawing, File(app.filesDir, "dxf_renders"))
         return CreativeTaskOutput(
-            outputReference = target.absolutePath,
-            qualityScore = 65,
-            metadata = mapOf("engine" to engineId, "format" to "text/plain", "entityCount" to m.entityCount.toString(),
-                "unit" to m.unitName, "lineLengthM" to m.lineLengthM.toString(),
-                "polylineAreaM2" to m.closedPolylineAreaM2.toString(), "sha256" to hash)
+            outputReference = preview.file.absolutePath,
+            qualityScore = 82,
+            metadata = mapOf(
+                "engine" to engineId,
+                "format" to "image/png",
+                "reportPath" to target.absolutePath,
+                "entityCount" to m.entityCount.toString(),
+                "unit" to m.unitName,
+                "lineLengthM" to m.lineLengthM.toString(),
+                "polylineAreaM2" to m.closedPolylineAreaM2.toString(),
+                "width" to preview.width.toString(),
+                "height" to preview.height.toString(),
+                "sha256" to preview.sha256,
+                "reportSha256" to reportHash,
+                "offline" to "true"
+            )
         ).also(CreativeTaskOutput::validate)
     }
 
