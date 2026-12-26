@@ -1268,7 +1268,7 @@ private fun SazehbanApp() {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                 Text(tr("گزارش‌گیری و پشتیبان‌گیری"), fontWeight = FontWeight.Bold, color = Ink)
                                 Text(
-                                    tr("هشدار حریم خصوصی: فایل پشتیبان JSON رمزگذاری نشده و شامل اطلاعات مالی، قراردادها، کارکنان، حضور و چک‌هاست. آن را فقط در محل امن ذخیره کنید و بدون مجوز در اختیار دیگران نگذارید."),
+                                    tr("هشدار حریم خصوصی: فایل JSON رمزگذاری نشده و فقط شامل هزینه‌های پروژه انتخاب‌شده و اطلاعات قراردادها، پروژه‌های عملیاتی، کارکنان، حضور و چک‌هاست؛ اسناد پیوست، مکالمات، مدل‌های هوش مصنوعی و کل پایگاه‌داده را شامل نمی‌شود. آن را فقط در محل امن ذخیره کنید و بدون مجوز در اختیار دیگران نگذارید."),
                                     color = MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.bodySmall
                                 )
