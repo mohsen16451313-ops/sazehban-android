@@ -102,11 +102,12 @@ object DxfDrawingParser {
                             vertexFields.getOrPut(vertexCode) { mutableListOf() }.add(vertexValue.trim())
                             cursor++
                         }
-                        fun coordinate(code: Int): Double =
+                        fun coordinate(code: Int): Double {
                             val value = vertexFields[code]?.firstOrNull()?.toDoubleOrNull()
                                 ?: throw IllegalArgumentException("مختصات چندخطی قدیمی در کد $code نامعتبر است.")
                             require(value.isFinite() && abs(value) <= MAX_ABS_COORDINATE) { "مختصات چندخطی قدیمی خارج از محدوده عددی امن است." }
-                            value
+                            return value
+                        }
                         points += coordinate(10) to coordinate(20)
                         require(points.size <= MAX_POLYLINE_VERTICES) { "تعداد رأس‌های چندخطی از حد مجاز بیشتر است." }
                     }
