@@ -57,12 +57,12 @@ jobs:
       # Release remains locked until physical-device AI and real-render acceptance is signed off.
       SAZEHBAN_RELEASE_GATE_PASSED: 'false'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.14.4'
       - name: Verify project files
@@ -90,7 +90,7 @@ jobs:
           assert "name: sazehban-owner-device-test-build-" in workflow, "Owner-only debug APK test artifact must be uploaded"
           assert "path: app/build/outputs/apk/debug/app-debug.apk" in workflow, "Only the debug APK may be uploaded for device testing"
           assert "name: sazehban-release-signed-v1.34.0-build-" in workflow, "Signed release artifact definition must remain present but hard-locked"
-          assert "actions/upload-artifact@v4" in workflow, "Expected schema and test APK artifact upload to remain available"
+          assert "actions/upload-artifact@v7" in workflow, "Expected schema and test APK artifact upload to remain available"
           print("Owner-only debug APK test artifact is enabled; signed release signing/build/verification/upload remain hard-locked.")
           PY
       - name: Enable KVM access for Android Emulator
@@ -122,7 +122,7 @@ jobs:
           test -s "$SCHEMA_DIR/20.json"
           python3 -m json.tool "$SCHEMA_DIR/20.json" > /dev/null
       - name: Upload Room schema snapshots
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sazehban-room-schema-v20-build-${{ github.run_number }}
           path: app/schemas/**/*.json
@@ -160,7 +160,7 @@ jobs:
           print(f"Verified ARM64-only owner test APK: {size} bytes; native ABI={abis[0]}")
           PY
       - name: Upload owner device-test debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sazehban-owner-device-test-build-${{ github.run_number }}
           path: app/build/outputs/apk/debug/app-debug.apk
@@ -259,7 +259,7 @@ jobs:
           echo "APK signature matches the stable update certificate."
       - name: Upload signed release APK
         if: ${{ false }} # Hard lock: re-enable only after signed physical-device acceptance.
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sazehban-release-signed-v1.34.0-build-${{ github.run_number }}
           path: app/build/outputs/apk/release/app-release.apk
