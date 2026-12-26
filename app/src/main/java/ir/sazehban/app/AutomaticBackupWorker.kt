@@ -85,7 +85,7 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                 addFile(zip, snapshot, "database/sazehban-local.sqlite", checksums)
 
                 val filesRoot = context.filesDir
-                addDirectory(zip, filesRoot, filesRoot, "files", checksums, BACKUP_EXCLUDED_ROOT_DIRECTORIES)
+                addDirectory(zip, filesRoot, filesRoot, "files", checksums)
 
                 // Preserve app preferences needed to reconstruct the local workspace, but never
                 // export the encrypted API-key blob or its Keystore-bound metadata.
@@ -177,14 +177,13 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
         root: File,
         current: File,
         archivePrefix: String,
-        checksums: JSONArray,
-        excludedDirectoryNames: Set<String>
+        checksums: JSONArray
     ) {
         current.listFiles()?.sortedBy { it.name }?.forEach { child ->
             if (child.isDirectory) {
                 val excluded = current == root && !shouldIncludeFilesRootDirectory(child.name)
                 if (!excluded) {
-                    addDirectory(zip, root, child, archivePrefix, checksums, excludedDirectoryNames)
+                    addDirectory(zip, root, child, archivePrefix, checksums)
                 }
             } else if (child.isFile) {
                 val relative = child.relativeTo(root).invariantSeparatorsPath
