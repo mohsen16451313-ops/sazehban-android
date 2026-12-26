@@ -88,4 +88,20 @@ class LegacyExpenseMigrationTest {
         assertEquals(32, first.length)
         assertTrue(first.all { it in "0123456789abcdef" })
     }
+
+    @Test
+    fun rejectsMissingAndNullLegacyAmountsWithoutInventingZero() {
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.parse(
+                """[{"title":"بدون مبلغ"}]""",
+                "پروژه الف"
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.parse(
+                """[{"title":"مبلغ تهی","amount":null}]""",
+                "پروژه الف"
+            )
+        }
+    }
 }
