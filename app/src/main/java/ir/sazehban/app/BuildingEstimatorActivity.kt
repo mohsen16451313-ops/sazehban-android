@@ -203,7 +203,7 @@ private fun BuildingEstimatorScreen(projectName:String){
             Text(tr("ارتفاع تقریبی روی زمین: ")+String.format(Locale.US,"%.2f",n(height)*floorN)+" متر")
         }}
         Button(onClick={if(save())notice="مشخصات پروژه «$project» ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره مشخصات"))}
-        Divider()
+        HorizontalDivider()
         Text(tr("متره مصالح و قیمت"),fontWeight=FontWeight.Bold)
         OutlinedTextField(estimateSearch,{estimateSearch=it},label={Text(tr("جست‌وجوی مصالح، واحد، شرح یا کد قلم"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()){
@@ -250,7 +250,7 @@ private fun BuildingEstimatorScreen(projectName:String){
         }}}
         Card{Column(Modifier.padding(12.dp)){Text(tr("جمع اقلام قیمت‌گذاری‌شده"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%,d",sum)+" ریال",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary);Text(tr("اقلام با قیمت صفر در جمع وارد نمی‌شوند."),style=MaterialTheme.typography.bodySmall)}}
         Button(onClick={if(save())notice="ضرایب و قیمت‌های پروژه «$project» ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره ضرایب و قیمت‌ها"))}
-        Divider()
+        HorizontalDivider()
         Text(tr("گزارش پیشرفت فیزیکی"),fontWeight=FontWeight.Bold)
         Text(tr("درصد هر مرحله را مطابق کار واقعی کارگاه تعیین کن؛ وزن مراحل مجموعاً ۱۰۰ درصد است."),style=MaterialTheme.typography.bodySmall)
         stages.forEachIndexed{i,s->Column{
@@ -258,7 +258,7 @@ private fun BuildingEstimatorScreen(projectName:String){
             Slider(value=progress[s]?:0f,onValueChange={progress[s]=it},valueRange=0f..100f)
             Text(tr("وزن در پیشرفت کل: ")+weights[i]+"٪",style=MaterialTheme.typography.labelSmall)
         }}
-        Card{Column(Modifier.padding(12.dp)){Text(tr("پیشرفت کل پروژه"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%.1f",overall)+"٪",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary);LinearProgressIndicator(progress=(overall.coerceIn(0f,100f)/100f),modifier=Modifier.fillMaxWidth())}}
+        Card{Column(Modifier.padding(12.dp)){Text(tr("پیشرفت کل پروژه"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%.1f",overall)+"٪",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary);LinearProgressIndicator(progress = { overall.coerceIn(0f, 100f) / 100f }, modifier = Modifier.fillMaxWidth())}}
         Button(onClick={if(save())notice="گزارش پیشرفت پروژه «$project» ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره گزارش پیشرفت"))}
         if(notice.isNotBlank())Text(notice,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold)
         Text(tr("این نسخه هنوز متره دقیق تیرچه و فوم، لیستوفر میلگرد، آجر بر اساس سطح واقعی دیوار، سنگ نما و پنجره بر اساس ابعاد نقشه، و ریزمتره برق و مکانیک را انجام نمی‌دهد. برای آن‌ها نقشه معماری، سازه و تأسیسات لازم است. قیمت زنده نیز به شهر و منبع معتبر قیمت نیاز دارد."),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
