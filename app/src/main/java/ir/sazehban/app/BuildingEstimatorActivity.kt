@@ -258,8 +258,9 @@ private fun BuildingEstimatorScreen(projectName:String){
                     val root=JSONObject(payload)
                     val currency=root.optString("currency","").uppercase(Locale.ROOT)
                     if(currency!="IRR") throw IllegalStateException("واحد منبع قیمت باید IRR (ریال) باشد.")
-                    val feedCity=root.optString("city","")
-                    if(feedCity.isNotBlank() && feedCity!=selectedCity) throw IllegalStateException("قیمت‌های دریافتی مربوط به شهر $feedCity است، نه $selectedCity.")
+                    val feedCity=root.optString("city","").trim()
+                    if(feedCity.isBlank()) throw IllegalStateException("منبع قیمت باید شهر قیمت‌گذاری را صریحاً اعلام کند.")
+                    if(feedCity!=selectedCity) throw IllegalStateException("قیمت‌های دریافتی مربوط به شهر $feedCity است، نه $selectedCity.")
                     val data=root.optJSONObject("prices") ?: throw IllegalStateException("ساختار منبع فاقد بخش prices است.")
                     val stagedPrices=linkedMapOf<String,String>()
                     estItems.forEach { item ->
@@ -275,6 +276,8 @@ private fun BuildingEstimatorScreen(projectName:String){
                     }
                     if(stagedPrices.isEmpty()) throw IllegalStateException("قیمت تازه‌ای برای اقلام قابل به‌روزرسانی پیدا نشد.")
                     val previousPrices=stagedPrices.keys.associateWith { prices[it] }
+                    val previousUpdatedAt=priceUpdatedAt
+                    val previousSource=priceSource
                     stagedPrices.forEach { (key,value) -> prices[key]=value }
                     val newUpdatedAt=root.optString("updatedAt",java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(java.util.Date())).take(64)
                     val newSource=root.optString("source","منبع JSON متصل").take(128)
@@ -282,6 +285,8 @@ private fun BuildingEstimatorScreen(projectName:String){
                     priceSource=newSource
                     if(!save()) {
                         previousPrices.forEach { (key,value) -> if(value!=null) prices[key]=value }
+                        priceUpdatedAt=previousUpdatedAt
+                        priceSource=previousSource
                         throw IllegalStateException("ذخیره اتمی قیمت‌های جدید ناموفق بود؛ مقادیر قبلی حفظ شدند.")
                     }
                     notice="${stagedPrices.size} قلم قیمت با موفقیت به‌روزرسانی شد. قیمت‌های دستی بدون تغییر ماندند."
