@@ -162,3 +162,87 @@ Dangerous actions require re-authentication/confirmation as appropriate. Backup 
 
 ## Non-goals / honesty constraints
 This document is a design and implementation baseline, not proof that these screens or capabilities already exist. Do not fabricate data, claim unsupported CAD/BIM or generative media, or release a build before physical-device acceptance and release-signing checks.
+
+
+## Visual layout specification — mobile baseline (360 × 800 dp)
+
+This section turns the design direction into measurable layout rules. Values are dp unless stated otherwise.
+
+### Global frame
+- Safe content area: respect status/navigation bars and IME; never draw form actions beneath system bars.
+- Horizontal page inset: 16; vertical section gap: 16; card internal padding: 16.
+- App bar: 56 high; title aligned to reading direction; one leading navigation action and at most two contextual actions.
+- Bottom navigation: 72 high plus system inset; labels remain visible; selected destination uses brand.primary and brand.soft.
+- Minimum interactive target: 48 × 48; icon visual size 20–24.
+- Standard card radius: 16; input radius: 12; modal radius: 20.
+- Primary button: 48 high, full width for primary form submission; secondary action uses outlined/text treatment.
+- Forms: label above field, helper/error below; never rely on placeholder as the only label.
+- Lists: 12 vertical gap between records; separators only inside dense data tables.
+- Sticky form action area must resize with keyboard and preserve scroll-to-focused-field.
+
+### Home screen wireframe
+1. App bar (56): organization/project selector at start; notifications and profile at end.
+2. Brand/project header (compact card, 120–148 high): product title, active project name and language selector. No religious quotation or marketing copy in the operational header.
+3. KPI strip: two columns on 360dp width; each tile 88–104 high; only verified counts/totals.
+4. Attention section: heading + count; list rows 72–88 high with severity, short reason, due date and one action.
+5. Recent activity: compact chronological rows with actor, action, timestamp and record link.
+6. Bottom navigation: Home, Projects, Assistant, Tasks, More. During migration, preserve existing destinations and deep links; do not silently repurpose Expenses or Contracts routes.
+
+### Projects list wireframe
+1. App bar: title + create.
+2. Search field: 48 high, full width.
+3. Horizontal status filter chips; selected chip uses filled soft brand surface.
+4. Sort/filter control on a separate compact row when width is constrained.
+5. Project rows/cards: name (single/two lines), location, status, last updated; progress shown only when backed by milestone data.
+6. Empty state: short explanation + create project action; no sample projects.
+
+### Project details wireframe
+1. Header: project name, status and overflow.
+2. Compact context summary: location and project manager.
+3. Horizontal scrollable tab row with clear active underline; preserve selected tab on rotation.
+4. Overview: milestone progress, key facts, pending approvals and latest activity.
+5. Each tab loads its own records with scoped filters and empty/error states.
+6. Any action that changes active project must update all child routes and prevent stale project context.
+
+### Finance wireframe
+1. App bar: Finance + active project selector.
+2. Summary row: account balances by currency; never combine unlike currencies.
+3. Date-range selector and transaction type filters.
+4. Transactions list: amount, currency, counterparty, category, date and posted/pending state.
+5. Floating/primary add action opens a typed transaction flow.
+6. Transaction form: amount + currency, date, account, counterparty, category, description and attachment; show calculated totals only when calculation basis is explicit.
+7. Confirmation sheet summarizes exact amount, account and effect before posting.
+
+### Assistant wireframe
+1. App bar: assistant identity, model/runtime availability and conversation menu.
+2. Conversation history fills the available area; distinguish user, assistant and tool execution messages.
+3. Tool progress appears as a compact inline activity item, not a fake natural-language completion.
+4. Composer anchored above IME: attachment, multiline input and send; voice action only if ASR runtime is available.
+5. Approval card for consequential actions: operation, target record, exact changes, confirm/cancel.
+6. Failure state includes retry or safe alternative and preserves the user's draft.
+
+### Shared interaction states
+- Loading: stable skeleton matching final geometry; no jumping layout.
+- Empty: explain why no records appear and provide one permitted next action.
+- Error: concise cause when safe, retry action, preserve form values.
+- Offline: banner with last successful sync time; distinguish cached read-only from queued write.
+- Permission denied: explain missing permission; never expose hidden values.
+- Success: confirmation tied to persisted record ID or returned result.
+- Pending sync: persistent pending marker until server acknowledgement; do not claim synchronization early.
+
+### Navigation and legacy-route migration
+- Keep current Home, Projects, Expenses and Contracts routes reachable while the destination structure evolves.
+- The assistant route remains directly accessible.
+- New Tasks and More destinations must not replace existing routes until their screens and deep links are implemented and tested.
+- Route aliases must preserve incoming intents and project_name extras.
+- Back behavior: close modal/sheet first, then child route, then parent destination; avoid unexpected app exit.
+
+### Acceptance screenshots and review package
+For each screen capture at 360 × 800dp and one larger device width:
+- default populated state using non-production fixture data clearly labelled as test;
+- empty state;
+- loading state;
+- error/offline state;
+- keyboard-open form state;
+- RTL Persian and LTR English layouts.
+Screenshots are review artifacts only; passing screenshot review does not replace functional tests.
