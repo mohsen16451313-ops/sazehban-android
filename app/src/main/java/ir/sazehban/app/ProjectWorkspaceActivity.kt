@@ -71,9 +71,10 @@ private fun ProjectWorkspaceScreen(projectName: String) {
     val context = LocalContext.current
     var data by remember(projectName) { mutableStateOf<WorkspaceData?>(null) }
     var loadError by remember(projectName) { mutableStateOf("") }
+    var reloadToken by remember(projectName) { mutableStateOf(0) }
     val money = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("fa-IR")) }
 
-    LaunchedEffect(projectName) {
+    LaunchedEffect(projectName, reloadToken) {
         if (projectName.isBlank()) {
             loadError = "نام پروژه برای بازکردن پرونده مشخص نیست."
             return@LaunchedEffect
@@ -141,8 +142,13 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                     Text("پرونده پروژه", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(projectName.ifBlank { "پروژه نامشخص" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
-                OutlinedButton(onClick = { (context as? ComponentActivity)?.finish() }) {
-                    Text("بازگشت")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { reloadToken += 1 }) {
+                        Text("تازه‌سازی")
+                    }
+                    OutlinedButton(onClick = { (context as? ComponentActivity)?.finish() }) {
+                        Text("بازگشت")
+                    }
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -216,7 +222,17 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                     item { CircularProgressIndicator() }
                 }
                 if (loadError.isNotBlank()) {
-                    item { Text(loadError, color = MaterialTheme.colorScheme.error) }
+                    item {
+                        SectionCard("بارگذاری پرونده ناموفق بود") {
+                            Text(loadError, color = MaterialTheme.colorScheme.error)
+                            OutlinedButton(
+                                onClick = { reloadToken += 1 },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("تلاش دوباره")
+                            }
+                        }
+                    }
                 }
                 data?.let { d ->
                     item {
