@@ -28,6 +28,18 @@ internal object LegacyExpenseMigration {
             .take(16)
             .joinToString("") { "%02x".format(it) }
 
+    private fun parseIntegerRial(value: Any): Long {
+        // Normalize Persian/Arabic-Indic decimal digits before strict integer parsing.
+        // Punctuation is deliberately preserved so fractional/grouping ambiguity is rejected.
+        val normalized = buildString {
+            value.toString().trim().forEach { char ->
+                val digit = Character.digit(char, 10)
+                append(if (digit in 0..9) ('0'.code + digit).toChar() else char)
+            }
+        }
+        return java.math.BigDecimal(normalized).longValueExact()
+    }
+
     fun parse(raw: String?, fallbackProjectName: String): List<LegacyExpenseRecord> {
         require(fallbackProjectName.isNotBlank()) { "پروژه فعال مشخص نیست." }
         if (raw.isNullOrBlank()) return emptyList()
@@ -44,7 +56,7 @@ internal object LegacyExpenseMigration {
             // Financial amounts are integer rial. Do not let JSONObject.optLong silently
             // truncate fractional values or overflow while importing legacy records.
             val amount = try {
-                java.math.BigDecimal(item.get("amount").toString().trim()).longValueExact()
+                parseIntegerRial(item.get("amount"))
             } catch (e: Exception) {
                 throw IllegalArgumentException("مبلغ هزینه شماره ${index + 1} عدد صحیح و قابل ذخیره نیست.", e)
             }
