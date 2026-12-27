@@ -131,6 +131,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     var currentSessionId by remember { mutableStateOf<String?>(null) }
     var chatMessages by remember { mutableStateOf<List<AiChatMessage>>(emptyList()) }
     var recentSessions by remember { mutableStateOf<List<AiChatSession>>(emptyList()) }
+    var chatHistoryReady by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showQuickMenu by remember { mutableStateOf(false) }
     var showComposerMenu by remember { mutableStateOf(false) }
@@ -157,6 +158,8 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             }
         } catch (error: Exception) {
             status = error.message ?: "بارگذاری تاریخچه گفتگو ناموفق بود."
+        } finally {
+            chatHistoryReady = true
         }
     }
 
@@ -275,15 +278,21 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             .containsMatchIn(normalizedText)
         if (asksForImage) {
             if (!SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
+                busy = true
+                prompt = ""
                 val message = "موتور تولید تصویر در این محیط هنوز به‌صورت خودکار در دسترس نیست؛ درخواست ثبت شد اما تصویری ساخته نشده است."
                 answer = message
                 status = "تولید تصویر هنوز به موتور اجرایی متصل نیست."
                 scope.launch {
-                    runCatching {
+                    try {
                         val sessionId = ensureChatSession(normalizedText)
                         persistChatMessage(sessionId, "USER", normalizedText)
                         persistChatMessage(sessionId, "ASSISTANT", message)
-                    }.onFailure { status = it.message ?: "ثبت درخواست ناموفق بود." }
+                    } catch (error: Exception) {
+                        status = error.message ?: "ثبت درخواست ناموفق بود."
+                    } finally {
+                        busy = false
+                    }
                 }
                 return
             }
@@ -703,8 +712,8 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         }
     }
 
-    LaunchedEffect(initialPrompt) {
-        if (initialPrompt.isNotBlank()) runRequest(initialPrompt)
+    LaunchedEffect(initialPrompt, chatHistoryReady) {
+        if (chatHistoryReady && initialPrompt.isNotBlank()) runRequest(initialPrompt)
     }
 
     val chatScrollState = rememberScrollState()
