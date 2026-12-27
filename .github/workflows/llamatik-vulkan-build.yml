@@ -126,10 +126,10 @@ jobs:
             if grep -Eq '^GGML_VULKAN:BOOL=ON$' "$cache"; then
               CACHE_COUNT=$((CACHE_COUNT + 1))
             fi
-          done < <(find library/build -name CMakeCache.txt -type f)
+          done < <(find library -name CMakeCache.txt -type f)
           if [[ "$CACHE_COUNT" -eq 0 ]]; then
             echo "::error::No native CMake cache confirms GGML_VULKAN=ON."
-            find library/build -name CMakeCache.txt -type f -print
+            find library -name CMakeCache.txt -type f -print
             exit 1
           fi
           echo "Confirmed GGML_VULKAN=ON in $CACHE_COUNT native CMake cache(s)."
