@@ -369,6 +369,7 @@ private fun SazehbanApp() {
     var expenseSearch by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var contractDraft by remember { mutableStateOf(ContractorContract()) }
     var contractMessage by remember { mutableStateOf("") }
     val contracts = remember {
@@ -612,6 +613,61 @@ private fun SazehbanApp() {
                     }
                 )
             }
+            if (showMoreMenu) {
+                AlertDialog(
+                    onDismissRequest = { showMoreMenu = false },
+                    title = { Text("بخش‌های بیشتر سازه‌بان", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            @Composable
+                            fun MoreItem(label: String, action: () -> Unit) {
+                                TextButton(
+                                    onClick = { showMoreMenu = false; action() },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text(label, modifier = Modifier.fillMaxWidth()) }
+                            }
+                            MoreItem("دفتر مالی و پرداخت‌ها") {
+                                context.startActivity(Intent(context, FinanceActivity::class.java).putExtra("project_name", project))
+                            }
+                            MoreItem("هزینه‌ها") { selectedTab = 2 }
+                            MoreItem("قراردادهای پیمانکاران") { selectedTab = 3 }
+                            MoreItem("مدیریت پیمانکاران") {
+                                context.startActivity(Intent(context, ContractorDirectoryActivity::class.java).putExtra("project_name", project))
+                            }
+                            MoreItem("خریدهای پروژه") {
+                                context.startActivity(Intent(context, ProjectPurchasesActivity::class.java).putExtra("project_name", project))
+                            }
+                            MoreItem("فروش‌های پروژه") {
+                                context.startActivity(Intent(context, ProjectSalesActivity::class.java).putExtra("project_name", project))
+                            }
+                            MoreItem("اسناد و مدارک") {
+                                context.startActivity(Intent(context, DocumentsActivity::class.java).putExtra("project_name", project))
+                            }
+                            MoreItem("تیم و عوامل پروژه") {
+                                context.startActivity(Intent(context, ProjectTeamActivity::class.java).putExtra("project_name", project))
+                            }
+                            MoreItem("برآورد هزینه ساخت") {
+                                context.startActivity(Intent(context, BuildingEstimatorActivity::class.java).putExtra("project_name", project))
+                            }
+                            MoreItem("اندازه‌گیری نقشه") {
+                                context.startActivity(Intent(context, PlanMeasurementActivity::class.java).putExtra("project_name", project))
+                            }
+                            MoreItem("استودیوی رسانه") {
+                                context.startActivity(Intent(context, MediaStudioActivity::class.java).putExtra("project_name", project))
+                            }
+                            MoreItem("دانش و منابع هوشمند") {
+                                context.startActivity(Intent(context, AiKnowledgeActivity::class.java).putExtra("project_name", project))
+                            }
+                            MoreItem("تنظیم اتصال هوش مصنوعی") {
+                                context.startActivity(Intent(context, BackendConnectionActivity::class.java))
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showMoreMenu = false }) { Text("بستن") }
+                    }
+                )
+            }
             Scaffold(
                 containerColor = Canvas,
                 bottomBar = {
@@ -629,18 +685,6 @@ private fun SazehbanApp() {
                             label = { Text(language.text("پروژه‌ها", "المشاريع", "Projects")) }
                         )
                         NavigationBarItem(
-                            selected = selectedTab == 2,
-                            onClick = { selectedTab = 2 },
-                            icon = { Text("⇄", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("هزینه‌ها", "المصروفات", "Expenses")) }
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 3,
-                            onClick = { selectedTab = 3 },
-                            icon = { Text("▤", style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(language.text("قراردادها", "العقود", "Contracts")) }
-                        )
-                        NavigationBarItem(
                             selected = false,
                             onClick = {
                                 context.startActivity(
@@ -650,6 +694,23 @@ private fun SazehbanApp() {
                             },
                             icon = { Text("✦", style = MaterialTheme.typography.titleLarge, color = Teal) },
                             label = { Text(language.text("دستیار", "المساعد", "Assistant")) }
+                        )
+                        NavigationBarItem(
+                            selected = false,
+                            onClick = {
+                                context.startActivity(
+                                    Intent(context, OperationsActivity::class.java)
+                                        .putExtra("project_name", project)
+                                )
+                            },
+                            icon = { Text("✓", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("کارها", "المهام", "Tasks")) }
+                        )
+                        NavigationBarItem(
+                            selected = showMoreMenu,
+                            onClick = { showMoreMenu = true },
+                            icon = { Text("•••", style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(language.text("بیشتر", "المزيد", "More")) }
                         )
                     }
                 }
