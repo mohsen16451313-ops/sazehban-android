@@ -652,8 +652,8 @@ private fun SazehbanApp() {
                             MoreItem("اندازه‌گیری نقشه") {
                                 context.startActivity(Intent(context, PlanMeasurementActivity::class.java).putExtra("project_name", project))
                             }
-                            MoreItem("استودیوی رسانه") {
-                                context.startActivity(Intent(context, MediaStudioActivity::class.java).putExtra("project_name", project))
+                            MoreItem("استودیوی هوش مصنوعی") {
+                                context.startActivity(Intent(context, UnifiedAiStudioActivity::class.java).putExtra("project_name", project))
                             }
                             MoreItem("دانش و منابع هوشمند") {
                                 context.startActivity(Intent(context, AiKnowledgeActivity::class.java).putExtra("project_name", project))
