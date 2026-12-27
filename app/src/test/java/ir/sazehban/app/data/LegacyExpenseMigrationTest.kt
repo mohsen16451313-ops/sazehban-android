@@ -106,6 +106,22 @@ class LegacyExpenseMigrationTest {
     }
 
     @Test
+    fun acceptsPersianArabicAndLatinIntegerAmountDigits() {
+        val cases = listOf(
+            "۱۲۳۴۵" to 12_345L,
+            "١٢٣٤٥" to 12_345L,
+            "12345" to 12_345L
+        )
+        cases.forEach { (amount, expected) ->
+            val row = LegacyExpenseMigration.parse(
+                """[{"title":"هزینه","amount":"$amount"}]""",
+                "پروژه الف"
+            ).single()
+            assertEquals(expected, row.amountRial)
+        }
+    }
+
+    @Test
     fun rejectsMissingAndNullLegacyAmountsWithoutInventingZero() {
         assertThrows(IllegalArgumentException::class.java) {
             LegacyExpenseMigration.parse(
