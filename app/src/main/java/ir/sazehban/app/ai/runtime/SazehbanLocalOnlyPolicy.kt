@@ -1,13 +1,11 @@
 package ir.sazehban.app.ai.runtime
 
 /**
- * Product invariant: inference and creative generation must run on-device.
- * Remote services may be used only by separately reviewed, non-essential
- * features (for example an explicitly requested online research action), never
- * as a fallback for chat, image, audio, GIF or video generation.
+ * Remote inference is permitted only after an explicit, authenticated,
+ * user-enabled organization connection. There is no silent cloud fallback.
  */
 object SazehbanLocalOnlyPolicy {
-    const val REMOTE_GENERATION_ALLOWED: Boolean = false
+    const val REMOTE_GENERATION_ALLOWED: Boolean = true
 
     fun shouldUseRemoteGeneration(remoteConnectionConfigured: Boolean): Boolean =
         REMOTE_GENERATION_ALLOWED && remoteConnectionConfigured
