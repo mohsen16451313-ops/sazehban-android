@@ -64,12 +64,13 @@ class AiAssistantActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val project = intent.getStringExtra("project_name").orEmpty()
-        setContent { SazehbanTheme { AiAssistantScreen(project) } }
+        val initialPrompt = intent.getStringExtra("initial_prompt").orEmpty()
+        setContent { SazehbanTheme { AiAssistantScreen(project, initialPrompt) } }
     }
 }
 
 @Composable
-private fun AiAssistantScreen(projectName: String) {
+private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     val context = androidx.compose.ui.platform.LocalContext.current
     val historyRepository = remember(context) { AiChatHistoryRepository(context.applicationContext) }
     val modelInstaller = remember(context) { SazehbanLocalModelInstaller(context.applicationContext) }
@@ -642,6 +643,10 @@ private fun AiAssistantScreen(projectName: String) {
                 busy = false
             }
         }
+    }
+
+    LaunchedEffect(initialPrompt) {
+        if (initialPrompt.isNotBlank()) runRequest(initialPrompt)
     }
 
     val chatScrollState = rememberScrollState()
