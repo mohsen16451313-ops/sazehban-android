@@ -207,7 +207,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     installedModel = modelInstaller.importModel(uri)
                     localLanguageModel.close()
                     modelStatus = modelInstaller.statusText()
-                    status = "مدل محلی با موفقیت نصب شد؛ اجرای نخست ممکن است چند ثانیه طول بکشد."
+                    status = "مدل محلی نصب شد؛ آزمون بعدی، راه‌اندازی و پاسخ‌دهی GPU را بررسی می‌کند."
                 } catch (error: Exception) {
                     modelStatus = error.message ?: "نصب مدل ناموفق بود."
                     status = modelStatus
@@ -718,7 +718,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 persistChatMessage(sessionId, "ASSISTANT", finalAnswer)
                 if (!modelExecutionFailed) {
                     status = if (model != null) {
-                        "مدل زبانی محلی و موتور تحلیل سازه‌بان اجرا شدند؛ داده پروژه از دستگاه خارج نشد."
+                        "مدل زبانی GPU محلی و موتور تحلیل سازه‌بان اجرا شدند؛ داده پروژه از دستگاه خارج نشد."
                     } else if (result.usedProjectData) {
                         "تحلیل محلی انجام شد؛ مدل مولد نصب نیست و داده پروژه فقط روی همین دستگاه خوانده شد."
                     } else {
@@ -821,7 +821,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                                 val model = installedModel
                                 if (model == null || testingLocalModel) return@Button
                                 testingLocalModel = true
-                                modelTestStatus = "در حال بارگذاری مدل و اجرای آزمون زنده محلی…"
+                                modelTestStatus = "در حال بارگذاری مدل و اجرای آزمون زنده روی GPU محلی…"
                                 scope.launch {
                                     val startedAt = android.os.SystemClock.elapsedRealtime()
                                     try {
@@ -843,7 +843,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                                             "مدل پاسخ مورد انتظار آزمون محاسبات پایه را تولید نکرد؛ خروجی: ${output.take(240)}"
                                         }
                                         val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
-                                        modelTestStatus = "آزمون زنده موفق شد؛ مدل واقعاً روی همین دستگاه پاسخ تولید کرد. زمان: ${elapsed}ms. نمونه پاسخ: ${output.take(240)}"
+                                        modelTestStatus = "آزمون زنده GPU موفق شد؛ مدل روی شتاب‌دهنده گرافیکی همین دستگاه پاسخ تولید کرد. زمان: ${elapsed}ms. نمونه پاسخ: ${output.take(240)}"
                                     } catch (error: Exception) {
                                         modelTestStatus = "آزمون زنده ناموفق بود: ${error.message ?: "خطای نامشخص"}. مدل آماده تأیید نیست."
                                     } finally {
@@ -861,7 +861,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                         color = if (modelTestStatus.startsWith("آزمون زنده موفق")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        "مدل باید از منبع معتبر دریافت و فایل آن با نام دقیق فهرست بالا وارد شود. این آزمون، تولید واقعی متن را روی دستگاه بررسی می‌کند؛ تأیید نهایی کیفیت فارسی و عملکرد همچنان به آزمون‌های گسترده و حالت پرواز نیاز دارد.",
+                        "مدل باید از منبع معتبر دریافت و فایل آن با نام دقیق فهرست بالا وارد شود. این آزمون، راه‌اندازی و تولید واقعی متن با backend گرافیکی را بررسی می‌کند؛ تأیید نهایی کیفیت فارسی، پایداری و مصرف حافظه همچنان به آزمون‌های گسترده و حالت پرواز نیاز دارد.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
