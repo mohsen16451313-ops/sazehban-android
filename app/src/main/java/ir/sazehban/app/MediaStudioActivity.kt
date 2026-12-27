@@ -71,13 +71,19 @@ class MediaStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val projectIdentity = ProjectIdentity.fromIntent(intent)
-        setContent { SazehbanTheme { MediaStudioScreen(projectIdentity) } }
+        val initialImagePrompt = intent.getStringExtra("initial_image_prompt").orEmpty()
+        val initialMediaMode = intent.getStringExtra("initial_media_mode").orEmpty()
+        setContent { SazehbanTheme { MediaStudioScreen(projectIdentity, initialImagePrompt, initialMediaMode) } }
     }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
+private fun MediaStudioScreen(
+    projectIdentity: ProjectIdentity,
+    initialImagePrompt: String = "",
+    initialMediaMode: String = ""
+) {
     val projectName = projectIdentity.projectName
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -89,7 +95,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     }
     val exportHistory by historyFlow.collectAsState(initial = emptyList())
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var imagePrompt by remember { mutableStateOf("") }
+    var imagePrompt by remember { mutableStateOf(initialImagePrompt) }
     val diffusionInstaller = remember(context) { SazehbanLocalDiffusionModelInstaller(context.applicationContext) }
     var installedDiffusionModel by remember { mutableStateOf(diffusionInstaller.installedModel()) }
     var diffusionModelStatus by remember { mutableStateOf(diffusionInstaller.statusText()) }
@@ -105,7 +111,13 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
     var motionPreset by remember { mutableStateOf(CreativeMotionPreset.KEN_BURNS) }
     var motionMenuExpanded by remember { mutableStateOf(false) }
     var loopAudio by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("استودیو آماده است. تصاویر و در صورت نیاز فایل صوتی را انتخاب کنید.") }
+    var status by remember { mutableStateOf(
+        when {
+            initialImagePrompt.isNotBlank() -> "درخواست تصویر از دستیار دریافت شد؛ مدل محلی و سازگاری دستگاه را بررسی کنید و سپس رندر واقعی را اجرا کنید."
+            initialMediaMode == "GIF" -> "برای GIF، بین ۲ تا ۲۴ فریم تصویری انتخاب کنید؛ تولید مستقیم GIF از متن هنوز فعال نیست."
+            else -> "استودیو آماده است. تصاویر و در صورت نیاز فایل صوتی را انتخاب کنید."
+        }
+    ) }
     var exporting by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var outputFile by remember { mutableStateOf<File?>(null) }
