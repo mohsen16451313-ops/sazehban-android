@@ -79,7 +79,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 val candidate = Engine(
                     EngineConfig(
                         modelPath = path,
-                        backend = Backend.CPU(),
+                        backend = Backend.GPU(),
                         cacheDir = appContext.cacheDir.absolutePath
                     )
                 )
@@ -90,7 +90,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 } catch (error: Exception) {
                     candidate.close()
                     throw IllegalStateException(
-                        "بارگذاری مدل محلی ناموفق بود؛ فضای حافظه یا سازگاری مدل را بررسی کنید.",
+                        "راه‌اندازی مدل روی GPU محلی ناموفق بود؛ پشتیبانی GPU/OpenCL و حافظه آزاد را بررسی کنید. سازه‌بان به CPU سوییچ نمی‌کند.",
                         error
                     )
                 }
