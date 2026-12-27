@@ -4,13 +4,13 @@ import android.content.Context
 import android.os.Build
 
 /**
- * Reports GPU-related hardware capabilities exposed by Android.
+ * Reports Vulkan hardware capabilities exposed by Android.
  *
- * This is a hardware probe only. It deliberately does not claim that a model
- * is executing on the GPU. The currently integrated StableDiffusionBridge API
- * exposes CPU thread count but no backend/device selector, so GPU inference
- * remains unverified until a Vulkan-enabled native build is integrated and
- * a real inference run reports the selected backend.
+ * This probe does not prove model execution. The language-model runtime now
+ * explicitly requests LiteRT-LM's GPU/OpenCL backend with no CPU fallback;
+ * actual inference still requires a successful live model test. Image
+ * generation separately requires the Vulkan-enabled native build and a
+ * physical-device render test.
  */
 data class SazehbanGpuCapabilityReport(
     val manufacturer: String,
@@ -26,9 +26,9 @@ data class SazehbanGpuCapabilityReport(
 
     val summary: String
         get() = if (vulkanAvailable) {
-            "پشتیبانی Vulkan در مشخصات اندروید دستگاه گزارش شده؛ اجرای مدل روی GPU هنوز تأیید نشده است."
+            "Vulkan در مشخصات اندروید شناسایی شده؛ پشتیبانی OpenCL و اجرای واقعی مدل روی GPU باید جداگانه آزموده شود."
         } else {
-            "اندروید پشتیبانی Vulkan سخت‌افزاری را گزارش نکرده است؛ اجرای GPU برای این دستگاه تأیید نشده است."
+            "اندروید Vulkan را گزارش نکرده است؛ این موضوع به‌تنهایی پشتیبانی GPU/OpenCL موتور مکالمه را رد نمی‌کند؛ آزمون زنده لازم است."
         }
 
     val detail: String
@@ -40,7 +40,7 @@ data class SazehbanGpuCapabilityReport(
             appendLine("سطح Vulkan: ${vulkanHardwareLevel?.toString() ?: "نامشخص"}")
             appendLine("نسخه Vulkan: ${vulkanHardwareVersion?.toString() ?: "نامشخص"}")
             appendLine()
-            append("شتاب‌دهی GPU در موتور فعلی تصویر هنوز فعال یا اثبات نشده است؛ API فعلی پل بومی فقط تعداد رشته‌های CPU را می‌پذیرد. این گزارش صرفاً سخت‌افزار را شناسایی می‌کند و ادعای اجرای GPU ندارد.")
+            append("این گزارش فقط قابلیت Vulkan را شناسایی می‌کند. موتور مکالمه صریحاً GPU/OpenCL را درخواست می‌کند و در صورت نبود آن به CPU سوییچ نمی‌کند؛ موفقیت اجرای مدل باید با آزمون زنده تأیید شود. موتور تصویر نیز تا ساخت و آزمون کتابخانه بومی Vulkan آماده تأیید نیست.")
         }
 }
 
