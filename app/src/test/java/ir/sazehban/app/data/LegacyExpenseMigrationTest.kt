@@ -122,6 +122,15 @@ class LegacyExpenseMigrationTest {
     }
 
     @Test
+    fun trimsWhitespaceAroundLegacyNumericStringAmounts() {
+        val row = LegacyExpenseMigration.parse(
+            """[{"title":"هزینه با فاصله","amount":"  125000  "}]""",
+            "پروژه الف"
+        ).single()
+        assertEquals(125_000L, row.amountRial)
+    }
+
+    @Test
     fun rejectsMissingAndNullLegacyAmountsWithoutInventingZero() {
         assertThrows(IllegalArgumentException::class.java) {
             LegacyExpenseMigration.parse(
