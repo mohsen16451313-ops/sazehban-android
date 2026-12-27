@@ -800,7 +800,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 )
                 Button(
                     onClick = { generateImageFromPrompt() },
-                    enabled = installedDiffusionModel != null && !generatingImage && imagePrompt.isNotBlank(),
+                    enabled = !generatingImage && imagePrompt.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (generatingImage) "در حال رندر محلی…" else "تولید تصویر با مدل مولد")
@@ -930,7 +930,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     Text(if (speechModelReady) "تغییر مدل صدای فارسی" else "واردکردن پوشه مدل صدای فارسی")
                 }
                 Text(speechModelStatus, style = MaterialTheme.typography.bodySmall)
-                Button(onClick = { createNarrationFile() }, enabled = !exporting && speechModelReady && narration.isNotBlank()) {
+                Button(onClick = { createNarrationFile() }, enabled = !exporting && narration.isNotBlank()) {
                     Text("تولید گویندگی آفلاین")
                 }
                 OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) }, enabled = !exporting && !audioMixBusy) {
