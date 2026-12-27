@@ -1,6 +1,8 @@
 package ir.sazehban.app
 
 import android.os.Bundle
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -11,6 +13,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -102,6 +107,10 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     }
     var prompt by remember { mutableStateOf("") }
     var generatedVideoUri by remember { mutableStateOf<Uri?>(null) }
+    var generatedImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    DisposableEffect(generatedImageBitmap) {
+        onDispose { generatedImageBitmap?.recycle() }
+    }
     var pendingClarificationRequest by remember { mutableStateOf("") }
     var pendingClarificationQuestion by remember { mutableStateOf<AssistantClarificationPlanner.Question?>(null) }
     val parsedVoiceCommand = remember(prompt) { PersianVoiceCommandParser.parse(prompt) }
@@ -261,6 +270,55 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         } else incomingText
         pendingClarificationQuestion = null
         pendingClarificationRequest = ""
+
+        val asksForImage = Regex("(تصویر|عکس|پوستر|طرح گرافیکی|رندر تصویری).{0,80}(بساز|تولید کن|درست کن|طراحی کن)|(بساز|تولید کن|درست کن).{0,80}(تصویر|عکس|پوستر|طرح گرافیکی)")
+            .containsMatchIn(normalizedText)
+        if (asksForImage) {
+            if (!SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
+                val message = "موتور تولید تصویر در این محیط هنوز به‌صورت خودکار در دسترس نیست؛ درخواست ثبت شد اما تصویری ساخته نشده است."
+                answer = message
+                status = "تولید تصویر هنوز به موتور اجرایی متصل نیست."
+                scope.launch {
+                    runCatching {
+                        val sessionId = ensureChatSession(normalizedText)
+                        persistChatMessage(sessionId, "USER", normalizedText)
+                        persistChatMessage(sessionId, "ASSISTANT", message)
+                    }.onFailure { status = it.message ?: "ثبت درخواست ناموفق بود." }
+                }
+                return
+            }
+            busy = true
+            prompt = ""
+            answer = ""
+            generatedImageBitmap = null
+            status = "در حال ساخت تصویر و دریافت فایل نهایی…"
+            scope.launch {
+                try {
+                    val sessionId = ensureChatSession(normalizedText)
+                    persistChatMessage(sessionId, "USER", normalizedText)
+                    val imageUri = BackendApiClient.generateImage(context, normalizedText, 1024, 1024) { percent ->
+                        status = "در حال تولید تصویر: $percent٪"
+                    }
+                    val bitmap = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it) }
+                            ?: throw IllegalStateException("فایل تصویر دریافت شد اما پیش‌نمایش آن باز نشد.")
+                    }
+                    generatedImageBitmap = bitmap
+                    val message = "تصویر با موفقیت تولید شد و در پوشه تصاویر / Sazehban ذخیره شد."
+                    answer = message
+                    persistChatMessage(sessionId, "ASSISTANT", message)
+                    status = "تصویر آماده است؛ پیش‌نمایش همین‌جا نمایش داده می‌شود."
+                } catch (error: Exception) {
+                    val message = error.message ?: "تولید تصویر ناموفق بود."
+                    answer = message
+                    status = message
+                    currentSessionId?.let { persistChatMessage(it, "ASSISTANT", message) }
+                } finally {
+                    busy = false
+                }
+            }
+            return
+        }
 
         // Video requests are routed to the local-diffusion endpoint only when
         // the authenticated self-hosted backend is explicitly enabled.
@@ -828,6 +886,20 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                         "در حال انجام درخواست شما…",
                         isUser = false
                     )
+                }
+                generatedImageBitmap?.let { bitmap ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("خروجی تصویر", style = MaterialTheme.typography.titleMedium)
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = "تصویر تولیدشده توسط سازه‌بان",
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            Text("فایل اصلی در پوشه تصاویر / Sazehban ذخیره شده است.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
                 generatedVideoUri?.let { videoUri ->
                     Button(
