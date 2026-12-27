@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelCatalog
+import ir.sazehban.app.ai.runtime.SazehbanGpuCapabilityProbe
 
 class UnifiedAiStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,6 +78,7 @@ private fun UnifiedAiStudioScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val modelInstaller = remember(context) { SazehbanLocalModelInstaller(context.applicationContext) }
+    val gpuReport = remember(context) { SazehbanGpuCapabilityProbe.inspect(context.applicationContext) }
     var liveModelStatus by remember { mutableStateOf(modelInstaller.statusText()) }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -187,6 +189,13 @@ private fun UnifiedAiStudioScreen(
                     status = if (liveModelStatus.contains("نصب است")) "مدل ثبت شده" else "مدل مولد نصب نیست",
                     detail = liveModelStatus + "؛ برای مدیریت، پنل همین ردیف را باز کنید.",
                     onSettings = { selectedPanel = "model" }
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                EngineStatusRow(
+                    title = "شتاب‌دهنده GPU دستگاه",
+                    status = if (gpuReport.vulkanAvailable) "Vulkan در سخت‌افزار موجود" else "Vulkan شناسایی نشد",
+                    detail = gpuReport.summary,
+                    onSettings = { selectedPanel = "gpu" }
                 )
                 HorizontalDivider(color = colors.outlineVariant)
                 EngineStatusRow(
@@ -332,6 +341,7 @@ private fun UnifiedAiStudioScreen(
             "local" -> "موتور تحلیل محلی"
             "memory" -> "حافظه تجربه اصلاحی"
             "media" -> "موتور تدوین رسانه"
+            "gpu" -> "گزارش GPU دستگاه"
             "external" -> "مدل‌های مولد بیرونی"
             else -> "تخصص‌های اجرایی"
         }
@@ -345,6 +355,7 @@ private fun UnifiedAiStudioScreen(
                         "local" -> "موتور قواعد فارسی و بازیابی شواهد است؛ مدل مولد عمومی نیست."
                         "memory" -> "اصلاحات پروژه‌ای بازیابی می‌شوند؛ مدیریت کامل تأیید و رد درس‌ها هنوز ارائه نشده است."
                         "media" -> "تدوین تصویر و صدا به MP4 فعال است؛ تولید مولد ویدئو فعال نیست."
+                        "gpu" -> gpuReport.detail
                         "external" -> "اتصال مدل مولد بیرونی در این نسخه تأیید نشده است."
                         else -> "نقش‌ها تعریف شده‌اند؛ اتصال adapter و آزمون اجرایی هر تخصص هنوز لازم است."
                     })
