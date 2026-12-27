@@ -274,8 +274,8 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         pendingClarificationQuestion = null
         pendingClarificationRequest = ""
 
-        val asksForImage = Regex("(تصویر|عکس|پوستر|طرح گرافیکی|رندر تصویری).{0,80}(بساز|تولید کن|درست کن|طراحی کن)|(بساز|تولید کن|درست کن).{0,80}(تصویر|عکس|پوستر|طرح گرافیکی)")
-            .containsMatchIn(normalizedText)
+        val requestIntent = AssistantRequestIntent.detect(normalizedText)
+        val asksForImage = requestIntent == AssistantRequestIntent.Type.IMAGE
         if (asksForImage) {
             if (!SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
                 busy = true
@@ -331,8 +331,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
 
         // Video requests are routed to the local-diffusion endpoint only when
         // the authenticated self-hosted backend is explicitly enabled.
-        val asksForVideo = Regex("(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ).{0,80}(بساز|تولید کن|درست کن)|(بساز|تولید کن|درست کن).{0,80}(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ)")
-            .containsMatchIn(normalizedText)
+        val asksForVideo = requestIntent == AssistantRequestIntent.Type.VIDEO
         if (asksForVideo && !SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
             // A chat command must never navigate away to the legacy manual studio.
             // Until the complete prompt-to-scenes-to-video pipeline is available,
