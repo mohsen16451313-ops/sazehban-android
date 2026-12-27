@@ -131,8 +131,23 @@ private fun ProjectWorkspaceScreen(projectName: String) {
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("پرونده پروژه", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(projectName.ifBlank { "پروژه نامشخص" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+                OutlinedButton(onClick = { (context as? ComponentActivity)?.finish() }) {
+                    Text("بازگشت")
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -289,6 +304,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
 
             }
         }
+    }
 }
 
 @Composable
