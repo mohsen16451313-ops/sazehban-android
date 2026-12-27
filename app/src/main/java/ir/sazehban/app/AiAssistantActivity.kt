@@ -265,7 +265,7 @@ private fun AiAssistantScreen(projectName: String) {
         // the authenticated self-hosted backend is explicitly enabled.
         val asksForVideo = Regex("(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ).{0,80}(بساز|تولید کن|درست کن)|(بساز|تولید کن|درست کن).{0,80}(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ)")
             .containsMatchIn(normalizedText)
-        if (asksForVideo && !SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(false)) {
+        if (asksForVideo && !SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
             // A chat command must never navigate away to the legacy manual studio.
             // Until the complete prompt-to-scenes-to-video pipeline is available,
             // fail honestly in this conversation instead of claiming an export.
@@ -288,7 +288,7 @@ private fun AiAssistantScreen(projectName: String) {
             }
             return
         }
-        if (asksForVideo && SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(false)) {
+        if (asksForVideo && SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
             busy = true
             prompt = ""
             answer = ""
@@ -325,7 +325,7 @@ private fun AiAssistantScreen(projectName: String) {
 
         // Remote mode is opt-in. The Android app sends only the current request
         // and optional project context explicitly enabled by the user.
-        if (SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(false)) {
+        if (SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
             busy = true
             prompt = ""
             answer = ""
