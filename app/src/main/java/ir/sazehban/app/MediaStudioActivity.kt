@@ -37,6 +37,8 @@ import ir.sazehban.app.creative.CreativeMotionPreset
 import ir.sazehban.app.data.CreativeMediaExportEntity
 import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
 import ir.sazehban.app.data.SazehbanDatabase
+import ir.sazehban.app.ai.runtime.BackendApiClient
+import ir.sazehban.app.ai.runtime.BackendSecureStore
 import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanWhisperModelInstaller
 import ir.sazehban.app.ai.runtime.LocalWhisperAsrTaskEngine
@@ -313,6 +315,17 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
+                    if (remoteEnabled) {
+                        val uri = BackendApiClient.generateImage(context, prompt, 512, 512) { percent ->
+                            status = "تولید تصویر روی موتور سازمانی: $percent٪"
+                        }
+                        val file = File(context.cacheDir, "sazehban-generated-${UUID.randomUUID()}.png")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            file.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("فایل PNG از حافظه دستگاه قابل خواندن نیست.")
+                        require(file.isFile && file.length() > 4096L) { "فایل PNG دریافتی معتبر نیست." }
+                        file
+                    } else {
                     val orchestrator = CreativeOrchestratorFactory.create(
                         context = context.applicationContext,
                         organizationId = projectIdentity.organizationId,
@@ -549,9 +562,10 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
             return
         }
         val model = installedDiffusionModel
-        if (model == null) {
+        val remoteEnabled = BackendSecureStore.isRemoteEnabled(context)
+        if (model == null && !remoteEnabled) {
             diffusionModelStatus = diffusionInstaller.statusText()
-            status = "ابتدا فایل مدل مولد محلی را وارد کنید؛ هیچ سروری استفاده نمی‌شود."
+            status = "مدل محلی نصب نیست و اتصال هوش مصنوعی سازمانی نیز فعال نشده است. از بخش تنظیم اتصال، سرور و موتور تصویر را فعال کنید."
             return
         }
         generatingImage = true
@@ -598,6 +612,7 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                     } finally {
                         orchestrator.close()
                     }
+                    }
                 }
                 val bitmap = withContext(Dispatchers.IO) {
                     BitmapFactory.decodeFile(result.absolutePath)
@@ -608,7 +623,11 @@ private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
                 }
                 generatedImageFile = result
                 generatedImageBitmap = bitmap
-                status = "تولید تصویر مولد محلی از مسیر هماهنگ‌کننده موفق شد: ${bitmap.width}×${bitmap.height}؛ فایل در حافظه خصوصی ذخیره شد."
+                status = if (remoteEnabled) {
+                    "تولید تصویر از موتور سازمانی موفق شد: ${bitmap.width}×${bitmap.height}؛ فایل در حافظه خصوصی آماده است."
+                } else {
+                    "تولید تصویر مولد محلی از مسیر هماهنگ‌کننده موفق شد: ${bitmap.width}×${bitmap.height}؛ فایل در حافظه خصوصی ذخیره شد."
+                }
             } catch (error: Exception) {
                 status = "رندر محلی انجام نشد و هیچ خروجی موفقی ثبت نشد: ${error.message ?: "خطای موتور"}"
             } finally {
