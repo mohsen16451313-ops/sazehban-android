@@ -1,0 +1,148 @@
+name: Build Llamatik Android Vulkan Native
+
+on:
+  push:
+    branches:
+      - feature/on-device-ai-independence-v2
+    paths:
+      - ".github/workflows/llamatik-vulkan-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sazehban-llamatik-vulkan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android-arm64-vulkan:
+    name: Build pinned Llamatik v1.10.1 for Android ARM64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android native toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+          yes | sdkmanager --licenses >/dev/null
+          test -d "$ANDROID_HOME/ndk/27.2.12479018"
+          test -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake"
+
+      - name: Clone pinned Llamatik source and native submodules
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.10.1 --recurse-submodules https://github.com/llamatik/Llamatik.git "$RUNNER_TEMP/llamatik"
+          test "$(git -C "$RUNNER_TEMP/llamatik" describe --tags --exact-match)" = "v1.10.1"
+          git -C "$RUNNER_TEMP/llamatik" submodule status --recursive
+
+      - name: Restrict native build to the owner device ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/llamatik/library/build.gradle.kts" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          original = 'abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")'
+          replacement = 'abiFilters += setOf("arm64-v8a")'
+          if source.count(original) != 1:
+              raise SystemExit("Pinned upstream ABI filter changed; refusing an unreviewed source patch.")
+          path.write_text(source.replace(original, replacement), encoding="utf-8")
+          print("Pinned source patch verified: ARM64-only native build.")
+          PY
+
+      - name: Build Llamatik Android release AAR with Vulkan
+        shell: bash
+        working-directory: ${{ runner.temp }}/llamatik
+        env:
+          RELEASE_VERSION: 1.10.1-sazehban-vulkan1
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --max-workers=2 --stacktrace \
+            -Dorg.gradle.jvmargs="-Xms1g -Xmx8g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            -Pkotlin.daemon.jvmargs="-Xms512m -Xmx4g" \
+            :library:assembleRelease \
+            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON"
+
+      - name: Verify AAR, ABI, Vulkan CMake configuration and checksum
+        shell: bash
+        id: verify
+        working-directory: ${{ runner.temp }}/llamatik
+        run: |
+          set -euo pipefail
+          AAR="library/build/outputs/aar/library-release.aar"
+          test -s "$AAR"
+          mkdir -p "$RUNNER_TEMP/llamatik-aar"
+          unzip -q "$AAR" -d "$RUNNER_TEMP/llamatik-aar"
+          test -s "$RUNNER_TEMP/llamatik-aar/jni/arm64-v8a/libllama_jni.so"
+
+          python3 - "$RUNNER_TEMP/llamatik-aar" "$RUNNER_TEMP/llamatik-vulkan-report.txt" <<'PY'
+          from pathlib import Path
+          import hashlib
+          import sys
+
+          root = Path(sys.argv[1])
+          report = Path(sys.argv[2])
+          libs = sorted((root / "jni" / "arm64-v8a").glob("*.so"))
+          if not libs:
+              raise SystemExit("AAR contains no ARM64 native libraries.")
+          lines = [
+              "Llamatik source tag: v1.10.1",
+              "Target ABI: arm64-v8a",
+              "Requested CMake flags: -DGGML_VULKAN=ON -DSD_VULKAN=ON",
+              "Native libraries:",
+          ]
+          found_vulkan_marker = False
+          for lib in libs:
+              data = lib.read_bytes()
+              digest = hashlib.sha256(data).hexdigest()
+              lines.append(f"- {lib.name}: {len(data)} bytes; SHA-256 {digest}")
+              if b"vkCreateInstance" in data or b"ggml_backend_vk" in data or b"Vulkan" in data:
+                  found_vulkan_marker = True
+                  lines.append(f"  Vulkan-related binary marker found in {lib.name}")
+          lines.append("Vulkan-related marker present in native binary: " + str(found_vulkan_marker))
+          lines.append("Runtime GPU inference on a physical phone is NOT verified by this build.")
+          report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print("\n".join(lines))
+          PY
+
+          CACHE_COUNT=0
+          while IFS= read -r cache; do
+            if grep -Eq '^GGML_VULKAN:BOOL=ON$' "$cache"; then
+              CACHE_COUNT=$((CACHE_COUNT + 1))
+            fi
+          done < <(find library/build -name CMakeCache.txt -type f)
+          if [[ "$CACHE_COUNT" -eq 0 ]]; then
+            echo "::error::No native CMake cache confirms GGML_VULKAN=ON."
+            find library/build -name CMakeCache.txt -type f -print
+            exit 1
+          fi
+          echo "Confirmed GGML_VULKAN=ON in $CACHE_COUNT native CMake cache(s)."
+          sha256sum "$AAR" | tee "$RUNNER_TEMP/llamatik-aar-sha256.txt"
+
+      - name: Upload Vulkan AAR and verification report
+        uses: actions/upload-artifact@v7
+        with:
+          name: sazehban-llamatik-vulkan-arm64-v1.10.1-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/llamatik/library/build/outputs/aar/library-release.aar
+            ${{ runner.temp }}/llamatik-vulkan-report.txt
+            ${{ runner.temp }}/llamatik-aar-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
