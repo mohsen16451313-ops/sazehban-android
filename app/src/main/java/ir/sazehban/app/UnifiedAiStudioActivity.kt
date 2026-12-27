@@ -47,10 +47,11 @@ class UnifiedAiStudioActivity : ComponentActivity() {
                 UnifiedAiStudioScreen(
                     projectName = project,
                     localModelStatus = "",
-                    onOpenAssistant = {
+                    onOpenAssistant = { initialPrompt ->
                         startActivity(
                             Intent(this, AiAssistantActivity::class.java)
                                 .putExtra("project_name", project)
+                                .putExtra("initial_prompt", initialPrompt)
                         )
                     },
                     onOpenMedia = {
@@ -69,7 +70,7 @@ class UnifiedAiStudioActivity : ComponentActivity() {
 private fun UnifiedAiStudioScreen(
     projectName: String,
     localModelStatus: String,
-    onOpenAssistant: () -> Unit,
+    onOpenAssistant: (String) -> Unit,
     onOpenMedia: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -87,6 +88,7 @@ private fun UnifiedAiStudioScreen(
     }
     var selectedPanel by remember { mutableStateOf<String?>(null) }
     var showThemeGallery by remember { mutableStateOf(false) }
+    var unifiedPrompt by remember { mutableStateOf("") }
     val appearancePrefs = remember(context) { context.getSharedPreferences("sazehban_appearance", android.content.Context.MODE_PRIVATE) }
     var selectedThemeId by remember { mutableStateOf(appearancePrefs.getString("theme_id", "royal_purple") ?: "royal_purple") }
     Column(
@@ -128,17 +130,36 @@ private fun UnifiedAiStudioScreen(
                     Text("چه کاری انجام دهیم؟", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    "سؤال بپرسید، اطلاعات را بررسی کنید یا برای پروژه گزارش تهیه کنید.",
+                    "درخواستت را یک‌بار بنویس؛ سازه‌بان آن را برای گفتگو، طراحی، تصویر یا ساخت رسانه به مسیر مناسب می‌فرستد.",
                     color = Color(0xFFE2F1EF),
                     style = MaterialTheme.typography.bodyMedium
                 )
+                OutlinedTextField(
+                    value = unifiedPrompt,
+                    onValueChange = { unifiedPrompt = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 5,
+                    shape = RoundedCornerShape(16.dp),
+                    placeholder = { Text("مثلاً: یک پوستر معماری ایرانی طراحی کن یا یک ویدئوی معرفی پروژه بساز…") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color.White,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.55f),
+                        focusedPlaceholderColor = Color.White.copy(alpha = 0.75f),
+                        unfocusedPlaceholderColor = Color.White.copy(alpha = 0.75f),
+                        cursorColor = Color.White
+                    )
+                )
                 Button(
-                    onClick = onOpenAssistant,
+                    onClick = { onOpenAssistant(unifiedPrompt.trim()) },
+                    enabled = unifiedPrompt.isNotBlank(),
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF145B62))
                 ) {
-                    Text("شروع کار با دستیار", fontWeight = FontWeight.Bold)
+                    Text("اجرای درخواست در محیط هوش مصنوعی", fontWeight = FontWeight.Bold)
                 }
             }
         }
