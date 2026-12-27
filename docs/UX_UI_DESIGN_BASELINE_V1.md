@@ -246,3 +246,11 @@ For each screen capture at 360 × 800dp and one larger device width:
 - keyboard-open form state;
 - RTL Persian and LTR English layouts.
 Screenshots are review artifacts only; passing screenshot review does not replace functional tests.
+
+## Implemented navigation migration — 2026-12-27
+- Main bottom navigation now exposes Home, Projects, Assistant, Tasks and More in the approved order.
+- Assistant continues to open the existing AiAssistantActivity with the active `project_name` extra.
+- Tasks opens the existing OperationsActivity with the active `project_name` extra; this is an operations entry point, not a claim that a separate task-management product has been completed.
+- More is a compact legacy/module hub. It keeps Expenses and Contracts reachable in the existing MainActivity state, and opens registered Finance, Contractor Directory, Purchases, Sales, Documents, Project Team, Estimator, Plan Measurement, Media Studio, AI Knowledge and Backend Connection activities with project context where applicable.
+- No existing database schema or stored records are changed by this navigation-only migration.
+- This implementation is an incremental navigation shell. It does not complete the redesign of every destination screen, and must pass CI plus device navigation/back-stack checks before acceptance.
