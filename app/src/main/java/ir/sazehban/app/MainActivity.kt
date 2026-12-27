@@ -688,7 +688,7 @@ private fun SazehbanApp() {
                             selected = false,
                             onClick = {
                                 context.startActivity(
-                                    Intent(context, AiAssistantActivity::class.java)
+                                    Intent(context, UnifiedAiStudioActivity::class.java)
                                         .putExtra("project_name", project)
                                 )
                             },
