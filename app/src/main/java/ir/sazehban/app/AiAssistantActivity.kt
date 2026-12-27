@@ -280,16 +280,21 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             if (!SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
                 busy = true
                 prompt = ""
-                val message = "موتور تولید تصویر در این محیط هنوز به‌صورت خودکار در دسترس نیست؛ درخواست ثبت شد اما تصویری ساخته نشده است."
+                val message = "درخواست طراحی به استودیوی تصویر منتقل شد. اگر مدل تصویر محلی روی گوشی نصب و سازگار باشد، می‌توانی همان‌جا رندر واقعی بگیری؛ در غیر این صورت برنامه صریحاً اعلام می‌کند که مدل آماده نیست."
                 answer = message
-                status = "تولید تصویر هنوز به موتور اجرایی متصل نیست."
+                status = "در حال بازکردن استودیوی تصویر محلی…"
                 scope.launch {
                     try {
                         val sessionId = ensureChatSession(normalizedText)
                         persistChatMessage(sessionId, "USER", normalizedText)
                         persistChatMessage(sessionId, "ASSISTANT", message)
+                        context.startActivity(
+                            Intent(context, MediaStudioActivity::class.java)
+                                .putExtra("project_name", activeProjectName)
+                                .putExtra("initial_image_prompt", normalizedText)
+                        )
                     } catch (error: Exception) {
-                        status = error.message ?: "ثبت درخواست ناموفق بود."
+                        status = error.message ?: "بازکردن استودیوی تصویر ناموفق بود."
                     } finally {
                         busy = false
                     }
@@ -322,6 +327,31 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     answer = message
                     status = message
                     currentSessionId?.let { persistChatMessage(it, "ASSISTANT", message) }
+                } finally {
+                    busy = false
+                }
+            }
+            return
+        }
+
+        if (requestIntent == AssistantRequestIntent.Type.GIF) {
+            busy = true
+            prompt = ""
+            val message = "درخواست GIF شناسایی شد. تولید GIF مستقیم از متن هنوز پیاده‌سازی نشده است؛ استودیوی رسانه باز می‌شود تا فریم‌های واقعی را انتخاب کنی و از آن‌ها GIF بسازی. هیچ فایل GIF جعلی ساخته نشده است."
+            answer = message
+            status = "در حال بازکردن ابزار ساخت GIF…"
+            scope.launch {
+                try {
+                    val sessionId = ensureChatSession(normalizedText)
+                    persistChatMessage(sessionId, "USER", normalizedText)
+                    persistChatMessage(sessionId, "ASSISTANT", message)
+                    context.startActivity(
+                        Intent(context, MediaStudioActivity::class.java)
+                            .putExtra("project_name", activeProjectName)
+                            .putExtra("initial_media_mode", "GIF")
+                    )
+                } catch (error: Exception) {
+                    status = error.message ?: "بازکردن استودیوی GIF ناموفق بود."
                 } finally {
                     busy = false
                 }
