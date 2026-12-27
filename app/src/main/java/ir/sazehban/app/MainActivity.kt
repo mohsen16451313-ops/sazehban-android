@@ -662,25 +662,54 @@ private fun SazehbanApp() {
                     item {
                         Column(
                             modifier = Modifier.fillMaxWidth()
-                                .background(Brush.linearGradient(listOf(Color(0xFF173B3D), Color(0xFF145B62), Color(0xFF397B78))), RoundedCornerShape(26.dp))
-                                .padding(20.dp)
+                                .background(
+                                    Brush.linearGradient(listOf(Navy, Teal, Color(0xFF2C7772))),
+                                    RoundedCornerShape(22.dp)
+                                )
+                                .padding(horizontal = 18.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(language.text("سازه‌بان", "سازه‌بان", "Sazehban"), color = Gold, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-                                    Text(language.text("مدیریت هوشمند ساخت‌وساز", "الإدارة الذكية للبناء", "Smart Construction Management"), color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium)
-                                    Text(tr("بسم الله الرحمن الرحیم"), color = Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text(tr("وَأَحَلَّ اللَّهُ الْبَيْعَ وَحَرَّمَ الرِّبَا  |  بقره، ۲۷۵"), color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
-                            Text(tr("نسخه " + BuildConfig.VERSION_NAME + " | ساخت " + BuildConfig.VERSION_CODE + " | مدیریت یکپارچه پروژه"), color = Gold, style = MaterialTheme.typography.labelSmall)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        language.text("سازه‌بان", "سازه‌بان", "Sazehban"),
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        language.text("مدیریت یکپارچه ساخت‌وساز", "الإدارة المتكاملة للبناء", "Integrated Construction Management"),
+                                        color = Color.White.copy(alpha = 0.86f),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                 }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    TextButton(onClick = { language = language.next(); SazehbanLanguage.save(context, language) }) { Text(language.nativeName, color = Gold, fontWeight = FontWeight.Bold) }
-                                    Text(tr("🏗️"), style = MaterialTheme.typography.displaySmall)
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            language = language.next()
+                                            SazehbanLanguage.save(context, language)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(language.nativeName, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    }
                                 }
                             }
-                            Spacer(Modifier.height(18.dp))
-                            Text(language.text("نظم بیشتر، کنترل دقیق‌تر", "تنظيم أفضل وتحكم أدق", "Better Organization, Greater Control"), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(language.text("داشبورد مدیریتی پروژه‌های شما", "لوحة إدارة مشاريعك", "Your Project Management Dashboard"), color = Color(0xFFB8C8D8), style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.18f))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(tr("پروژه فعال"), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
+                                    Text(project, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                                Text(
+                                    tr("نسخه ${BuildConfig.VERSION_NAME}"),
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                         }
                     }
                     item {
