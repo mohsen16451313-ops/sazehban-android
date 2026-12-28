@@ -8,6 +8,7 @@ on:
       - ".github/workflows/llamatik-vulkan-build.yml"
       - ".github/workflows/android-apk.yml"
       - "app/build.gradle.kts"
+      - "app/src/main/**"
   pull_request:
     branches:
       - feature/live-provider-readiness-v1
@@ -15,6 +16,7 @@ on:
       - ".github/workflows/llamatik-vulkan-build.yml"
       - ".github/workflows/android-apk.yml"
       - "app/build.gradle.kts"
+      - "app/src/main/**"
   workflow_dispatch:
 
 permissions:
