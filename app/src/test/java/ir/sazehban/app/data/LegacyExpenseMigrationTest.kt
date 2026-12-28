@@ -131,6 +131,22 @@ class LegacyExpenseMigrationTest {
     }
 
     @Test
+    fun rejectsAmbiguousGroupedLegacyAmountStrings() {
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.parse(
+                """[{"title":"مبلغ با جداکننده لاتین","amount":"125,000"}]""",
+                "پروژه الف"
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.parse(
+                """[{"title":"مبلغ با جداکننده فارسی","amount":"۱۲۵٬۰۰۰"}]""",
+                "پروژه الف"
+            )
+        }
+    }
+
+    @Test
     fun rejectsMissingAndNullLegacyAmountsWithoutInventingZero() {
         assertThrows(IllegalArgumentException::class.java) {
             LegacyExpenseMigration.parse(
