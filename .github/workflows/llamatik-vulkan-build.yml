@@ -133,7 +133,7 @@ jobs:
             -Dorg.gradle.jvmargs="-Xms1g -Xmx8g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Pkotlin.daemon.jvmargs="-Xms512m -Xmx4g" \
             :library:assembleRelease \
-            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON -DSPIRV-Headers_DIR=/usr/share/cmake/SPIRV-Headers -DVulkan_INCLUDE_DIR=$VULKAN_HEADERS_INCLUDE -DVulkan_LIBRARY=$VULKAN_ANDROID_LOADER -DCMAKE_CXX_FLAGS=-I$VULKAN_HEADERS_INCLUDE -I/usr/include"
+            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON -DSPIRV-Headers_DIR=/usr/share/cmake/SPIRV-Headers -DVulkan_INCLUDE_DIR=$VULKAN_HEADERS_INCLUDE -DVulkan_LIBRARY=$VULKAN_ANDROID_LOADER -DCMAKE_CXX_FLAGS=-I/usr/include"
 
       - name: Verify AAR, ABI, Vulkan CMake configuration and checksum
         shell: bash
