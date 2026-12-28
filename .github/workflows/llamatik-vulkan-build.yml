@@ -26,6 +26,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+ 
+      - name: Install Vulkan host build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan-dev spirv-headers glslc
+          test -s /usr/share/cmake/SPIRV-Headers/SPIRV-HeadersConfig.cmake
+          command -v glslc
 
       - name: Install pinned Android native toolchain
         shell: bash
@@ -45,7 +54,8 @@ jobs:
           "$SDKMANAGER" "ndk;27.2.12479018" "cmake;3.22.1"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          test -d "$SDK_ROOT/ndk/27.2.12479018"
+          test -s "$SDK_ROOT/ndk/27.2.12479018/source.properties"
+          grep -q 'Pkg.Revision = 27.2.12479018' "$SDK_ROOT/ndk/27.2.12479018/source.properties"
           test -x "$SDK_ROOT/cmake/3.22.1/bin/cmake"
 
       - name: Clone pinned Llamatik source and native submodules
@@ -70,8 +80,14 @@ jobs:
           replacement = 'abiFilters += setOf("arm64-v8a")'
           if source.count(original) != 1:
               raise SystemExit("Pinned upstream ABI filter changed; refusing an unreviewed source patch.")
-          path.write_text(source.replace(original, replacement), encoding="utf-8")
-          print("Pinned source patch verified: ARM64-only native build.")
+          source = source.replace(original, replacement)
+          compile_sdk = '    compileSdk = libs.versions.android.compileSdk.get().toInt()'
+          pinned_ndk = compile_sdk + '\\n    ndkVersion = "27.2.12479018"'
+          if source.count(compile_sdk) != 1 or 'ndkVersion =' in source:
+              raise SystemExit("Pinned upstream Android DSL changed; refusing an unreviewed NDK patch.")
+          source = source.replace(compile_sdk, pinned_ndk)
+          path.write_text(source, encoding="utf-8")
+          print("Pinned source patches verified: ARM64-only ABI and NDK 27.2.12479018.")
           PY
 
       - name: Build Llamatik Android release AAR with Vulkan
