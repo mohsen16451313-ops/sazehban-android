@@ -177,11 +177,31 @@ jobs:
           fi
           mkdir -p app/libs
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$artifact_name" --dir app/libs
+          # upload-artifact preserves the common ancestor when multiple absolute paths are uploaded.
+          # Locate each payload recursively, require exactly one copy, then normalize the Gradle input layout.
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          root = Path("app/libs")
+          expected = (
+              "library-release.aar",
+              "llamatik-vulkan-report.txt",
+              "llamatik-aar-sha256.txt",
+          )
+          for filename in expected:
+              matches = [p for p in root.rglob(filename) if p.is_file()]
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one {filename} in downloaded Vulkan artifact; found {len(matches)}")
+              destination = root / filename
+              if matches[0].resolve() != destination.resolve():
+                  shutil.copy2(matches[0], destination)
+          PY
           test -s app/libs/library-release.aar
           test -s app/libs/llamatik-vulkan-report.txt
           test -s app/libs/llamatik-aar-sha256.txt
           (cd app/libs && sha256sum -c llamatik-aar-sha256.txt)
-          echo "Verified exact-commit Vulkan AAR downloaded; owner APK build will use this local artifact."
+          echo "Verified exact-commit Vulkan AAR downloaded and normalized; owner APK build will use this local artifact."
 
       - name: Build ARM64 owner debug APK (test only)
         if: github.event_name == 'push'
