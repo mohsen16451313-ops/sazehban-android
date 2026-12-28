@@ -102,7 +102,7 @@ jobs:
             -Dorg.gradle.jvmargs="-Xms1g -Xmx8g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Pkotlin.daemon.jvmargs="-Xms512m -Xmx4g" \
             :library:assembleRelease \
-            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON"
+            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON -DSPIRV-Headers_DIR=/usr/share/cmake/SPIRV-Headers"
 
       - name: Verify AAR, ABI, Vulkan CMake configuration and checksum
         shell: bash
