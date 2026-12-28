@@ -87,8 +87,18 @@ dependencies {
     implementation("androidx.media3:media3-effect:1.9.0")
     // On-device generative language model runtime; model weights are imported separately, never bundled in the APK.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
-    // Native on-device Stable Diffusion and optional text-to-video runtime (no inference server).
-    implementation("com.llamatik:library:1.10.1")
+    // Native on-device Stable Diffusion runtime. Owner-device APK builds must use the
+    // Vulkan-enabled AAR produced and verified by the pinned native workflow; never
+    // silently fall back to the published CPU-only Maven artifact for device testing.
+    val localVulkanAar = file("libs/library-release.aar")
+    if (ownerDeviceAbi != null) {
+        check(localVulkanAar.isFile && localVulkanAar.length() > 1_000_000L) {
+            "Owner-device APK requires the verified local Vulkan AAR at app/libs/library-release.aar."
+        }
+        implementation(files(localVulkanAar))
+    } else {
+        implementation("com.llamatik:library:1.10.1")
+    }
     // Fully offline speech recognition/synthesis runtime; voice models execute in-process.
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
     // OkHttp DNS pinning prevents DNS rebinding between address validation and connection.
