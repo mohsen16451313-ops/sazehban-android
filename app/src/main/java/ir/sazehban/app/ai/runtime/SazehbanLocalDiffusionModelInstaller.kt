@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
@@ -93,6 +95,7 @@ class SazehbanLocalDiffusionModelInstaller(context: Context) {
                 }
             }
             require(copied >= MIN_MODEL_BYTES) { "فایل انتخاب‌شده برای یک مدل مولد معتبر بیش از حد کوچک است." }
+            validateSafetensorsContainer(temporary)
             require(declaredSize <= 0L || copied == declaredSize) { "اندازه فایل با مشخصات منبع یکسان نیست؛ فایل ناقص است." }
             require(StatFs(appContext.filesDir.absolutePath).availableBytes >= MIN_FREE_AFTER_IMPORT) {
                 "فضای ذخیره‌سازی برای تکمیل ورود مدل کافی نیست."
@@ -125,12 +128,68 @@ class SazehbanLocalDiffusionModelInstaller(context: Context) {
         }
     }
 
+    /**
+     * Validate the safetensors container structure before recording an import.
+     * This rejects renamed/random files, but deliberately does not claim that
+     * the checkpoint architecture is supported; initModel remains the runtime
+     * compatibility test.
+     */
+    private fun validateSafetensorsContainer(file: File) {
+        RandomAccessFile(file, "r").use { input ->
+            require(input.length() >= 16L) { "ساختار فایل safetensors ناقص است." }
+            val headerLength = java.lang.Long.reverseBytes(input.readLong())
+            require(headerLength in 2L..MAX_HEADER_BYTES) {
+                "سربرگ safetensors معتبر نیست یا بیش از حد بزرگ است."
+            }
+            val dataStart = Math.addExact(8L, headerLength)
+            require(dataStart < input.length()) { "فایل safetensors داده وزن ندارد یا ناقص است." }
+            val headerBytes = ByteArray(headerLength.toInt())
+            input.readFully(headerBytes)
+            val header = try {
+                JSONObject(String(headerBytes, Charsets.UTF_8))
+            } catch (error: Exception) {
+                throw IllegalArgumentException("سربرگ JSON فایل safetensors معتبر نیست.", error)
+            }
+
+            val dataBytes = input.length() - dataStart
+            var tensorCount = 0
+            val keys = header.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (key == "__metadata__") continue
+                val tensor = header.optJSONObject(key)
+                    ?: throw IllegalArgumentException("تعریف وزن در فایل safetensors معتبر نیست.")
+                require(!tensor.optString("dtype").isNullOrBlank()) {
+                    "نوع داده یکی از وزن‌های safetensors مشخص نیست."
+                }
+                val shape = tensor.optJSONArray("shape")
+                    ?: throw IllegalArgumentException("ابعاد یکی از وزن‌های safetensors مشخص نیست.")
+                for (index in 0 until shape.length()) {
+                    require(shape.optLong(index, -1L) >= 0L) {
+                        "ابعاد یکی از وزن‌های safetensors نامعتبر است."
+                    }
+                }
+                val offsets = tensor.optJSONArray("data_offsets")
+                    ?: throw IllegalArgumentException("محدوده داده یکی از وزن‌های safetensors مشخص نیست.")
+                require(offsets.length() == 2) { "محدوده داده وزن safetensors نامعتبر است." }
+                val start = offsets.optLong(0, -1L)
+                val end = offsets.optLong(1, -1L)
+                require(start >= 0L && end >= start && end <= dataBytes) {
+                    "محدوده داده وزن از اندازه فایل safetensors خارج است."
+                }
+                tensorCount++
+            }
+            require(tensorCount > 0) { "فایل safetensors هیچ وزنی ندارد." }
+        }
+    }
+
     fun statusText(): String = installedModel()?.let {
         "مدل ${it.originalName} وارد شده است؛ سازگاری آن هنوز با بارگذاری واقعی موتور بررسی نشده است."
     } ?: "مدل مولد تصویر محلی نصب نشده است."
 
     companion object {
         const val MAX_MODEL_BYTES = 12L * 1024L * 1024L * 1024L
+        private const val MAX_HEADER_BYTES = 64L * 1024L * 1024L
         const val MIN_MODEL_BYTES = 200L * 1024L * 1024L
         const val MIN_FREE_AFTER_IMPORT = 750L * 1024L * 1024L
     }
