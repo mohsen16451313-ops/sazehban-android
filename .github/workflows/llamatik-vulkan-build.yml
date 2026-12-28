@@ -34,6 +34,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libvulkan-dev spirv-headers glslc
           test -s /usr/share/cmake/SPIRV-Headers/SPIRV-HeadersConfig.cmake
+          test -s /usr/include/vulkan/vulkan.hpp
+          test -s /usr/include/vulkan/vulkan.h
           command -v glslc
 
       - name: Install pinned Android native toolchain
@@ -102,7 +104,7 @@ jobs:
             -Dorg.gradle.jvmargs="-Xms1g -Xmx8g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Pkotlin.daemon.jvmargs="-Xms512m -Xmx4g" \
             :library:assembleRelease \
-            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON -DSPIRV-Headers_DIR=/usr/share/cmake/SPIRV-Headers"
+            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON -DSPIRV-Headers_DIR=/usr/share/cmake/SPIRV-Headers -DVulkan_INCLUDE_DIR=/usr/include"
 
       - name: Verify AAR, ABI, Vulkan CMake configuration and checksum
         shell: bash
