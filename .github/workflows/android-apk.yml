@@ -72,7 +72,25 @@ jobs:
           test -f app/build.gradle.kts
           test -f app/src/main/AndroidManifest.xml
       - name: Run governance and unit tests
-        run: gradle testDebugUnitTest --stacktrace
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            log_file="$RUNNER_TEMP/gradle-unit-tests-$attempt.log"
+            set +e
+            gradle testDebugUnitTest --stacktrace 2>&1 | tee "$log_file"
+            result=${PIPESTATUS[0]}
+            set -e
+            if [[ "$result" -eq 0 ]]; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt 3 ]] && grep -Eiq 'status code 429|Too Many Requests' "$log_file"; then
+              echo "::warning::Maven Central rate-limited dependency resolution (HTTP 429); retrying unit tests after a short delay."
+              sleep $((attempt * 20))
+              continue
+            fi
+            exit "$result"
+          done
       - name: Assert APK publication remains hard-locked
         shell: bash
         run: |
