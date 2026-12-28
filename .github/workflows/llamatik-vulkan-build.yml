@@ -187,38 +187,10 @@ jobs:
           GGML_CACHE_COUNT=0
           SD_CACHE_COUNT=0
           while IFS= read -r cache; do
-            if grep -Eq '^GGML_VULKAN:BOOL=ON
-          (cd "$(dirname "$AAR")" && sha256sum "$(basename "$AAR")") | tee "$RUNNER_TEMP/llamatik-aar-sha256.txt"
-
-      - name: Upload Vulkan AAR and verification report
-        uses: actions/upload-artifact@v7
-        with:
-          name: sazehban-llamatik-vulkan-arm64-v1.10.1-${{ github.run_number }}
-          path: |
-            ${{ runner.temp }}/llamatik/library/build/outputs/aar/library-release.aar
-            ${{ runner.temp }}/llamatik-vulkan-report.txt
-            ${{ runner.temp }}/llamatik-aar-sha256.txt
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
- "$cache"; then
+            if grep -Fqx 'GGML_VULKAN:BOOL=ON' "$cache"; then
               GGML_CACHE_COUNT=$((GGML_CACHE_COUNT + 1))
             fi
-            if grep -Eq '^SD_VULKAN:BOOL=ON
-          (cd "$(dirname "$AAR")" && sha256sum "$(basename "$AAR")") | tee "$RUNNER_TEMP/llamatik-aar-sha256.txt"
-
-      - name: Upload Vulkan AAR and verification report
-        uses: actions/upload-artifact@v7
-        with:
-          name: sazehban-llamatik-vulkan-arm64-v1.10.1-${{ github.run_number }}
-          path: |
-            ${{ runner.temp }}/llamatik/library/build/outputs/aar/library-release.aar
-            ${{ runner.temp }}/llamatik-vulkan-report.txt
-            ${{ runner.temp }}/llamatik-aar-sha256.txt
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
- "$cache"; then
+            if grep -Fqx 'SD_VULKAN:BOOL=ON' "$cache"; then
               SD_CACHE_COUNT=$((SD_CACHE_COUNT + 1))
             fi
           done < <(find library -name CMakeCache.txt -type f)
