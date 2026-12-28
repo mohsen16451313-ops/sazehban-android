@@ -131,6 +131,18 @@ class LegacyExpenseMigrationTest {
     }
 
     @Test
+    fun rejectsScientificNotationAndExplicitSignsInLegacyAmountStrings() {
+        listOf("1e3", "1E3", "+125000").forEach { amount ->
+            assertThrows(IllegalArgumentException::class.java) {
+                LegacyExpenseMigration.parse(
+                    """[{"title":"مبلغ مبهم","amount":"$amount"}]""",
+                    "پروژه الف"
+                )
+            }
+        }
+    }
+
+    @Test
     fun rejectsAmbiguousGroupedLegacyAmountStrings() {
         assertThrows(IllegalArgumentException::class.java) {
             LegacyExpenseMigration.parse(
