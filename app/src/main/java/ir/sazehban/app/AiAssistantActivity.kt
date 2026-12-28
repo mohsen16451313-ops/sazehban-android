@@ -48,6 +48,8 @@ import ir.sazehban.app.data.SazehbanDatabase
 import ir.sazehban.app.data.AiWorkflowRepository
 import ir.sazehban.app.ai.runtime.LiteRtLocalLanguageModelRuntime
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelInstaller
+import ir.sazehban.app.ai.runtime.SazehbanLocalDiffusionModelInstaller
+import ir.sazehban.app.ai.runtime.SazehbanLocalDiffusionRuntime
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelCatalog
 import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
@@ -79,6 +81,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     val context = androidx.compose.ui.platform.LocalContext.current
     val historyRepository = remember(context) { AiChatHistoryRepository(context.applicationContext) }
     val modelInstaller = remember(context) { SazehbanLocalModelInstaller(context.applicationContext) }
+    val diffusionInstaller = remember(context) { SazehbanLocalDiffusionModelInstaller(context.applicationContext) }
     val localLanguageModel = remember(context) { LiteRtLocalLanguageModelRuntime(context.applicationContext) }
     var installedModel by remember { mutableStateOf(modelInstaller.installedModel()) }
     var modelStatus by remember { mutableStateOf(modelInstaller.statusText()) }
@@ -108,6 +111,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     var prompt by remember { mutableStateOf("") }
     var generatedVideoUri by remember { mutableStateOf<Uri?>(null) }
     var generatedImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var generatedImageFile by remember { mutableStateOf<File?>(null) }
     DisposableEffect(generatedImageBitmap) {
         onDispose { generatedImageBitmap?.recycle() }
     }
@@ -215,6 +219,13 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             }
         }
     }
+    val diffusionModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { diffusionInstaller.importModel(uri) }
+                .onSuccess { status = diffusionInstaller.statusText() }
+                .onFailure { status = it.message ?: "ورود مدل تصویر ناموفق بود." }
+        }
+    }
     val speechModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
         if (treeUri != null) scope.launch {
             speechStatus = "در حال واردکردن مدل گفتار به حافظه خصوصی سازه‌بان…"
@@ -277,53 +288,41 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         val requestIntent = AssistantRequestIntent.detect(normalizedText)
         val asksForImage = requestIntent == AssistantRequestIntent.Type.IMAGE
         if (asksForImage) {
-            if (!SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
-                busy = true
-                prompt = ""
-                val message = "درخواست طراحی به استودیوی تصویر منتقل شد. اگر مدل تصویر محلی روی گوشی نصب و سازگار باشد، می‌توانی همان‌جا رندر واقعی بگیری؛ در غیر این صورت برنامه صریحاً اعلام می‌کند که مدل آماده نیست."
-                answer = message
-                status = "در حال بازکردن استودیوی تصویر محلی…"
-                scope.launch {
-                    try {
-                        val sessionId = ensureChatSession(normalizedText)
-                        persistChatMessage(sessionId, "USER", normalizedText)
-                        persistChatMessage(sessionId, "ASSISTANT", message)
-                        context.startActivity(
-                            Intent(context, MediaStudioActivity::class.java)
-                                .putExtra("project_name", activeProjectName)
-                                .putExtra("initial_image_prompt", normalizedText)
-                        )
-                    } catch (error: Exception) {
-                        status = error.message ?: "بازکردن استودیوی تصویر ناموفق بود."
-                    } finally {
-                        busy = false
-                    }
-                }
-                return
-            }
             busy = true
             prompt = ""
             answer = ""
             generatedImageBitmap = null
-            status = "در حال ساخت تصویر و دریافت فایل نهایی…"
+            generatedImageFile = null
+            status = "در حال آماده‌سازی موتور تصویر محلی…"
             scope.launch {
                 try {
                     val sessionId = ensureChatSession(normalizedText)
                     persistChatMessage(sessionId, "USER", normalizedText)
-                    val imageUri = BackendApiClient.generateImage(context, normalizedText, 1024, 1024) { percent ->
-                        status = "در حال تولید تصویر: $percent٪"
+                    val model = withContext(Dispatchers.IO) { diffusionInstaller.installedModel() }
+                        ?: throw IllegalStateException("مدل تصویر محلی نصب نشده است. ابتدا فایل safetensors سازگار را وارد کنید.")
+                    status = "در حال تولید تصویر روی دستگاه؛ این فرایند ممکن است چند دقیقه طول بکشد…"
+                    val imageResult = SazehbanLocalDiffusionRuntime(context.applicationContext).use { runtime ->
+                        runtime.generate(
+                            model = model,
+                            prompt = normalizedText,
+                            width = 512,
+                            height = 512,
+                            steps = 20,
+                            cfgScale = 7.0f
+                        )
                     }
                     val bitmap = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it) }
-                            ?: throw IllegalStateException("فایل تصویر دریافت شد اما پیش‌نمایش آن باز نشد.")
+                        BitmapFactory.decodeFile(imageResult.file.absolutePath)
+                            ?: throw IllegalStateException("PNG تولیدشده قابل بازخوانی نیست.")
                     }
                     generatedImageBitmap = bitmap
-                    val message = "تصویر با موفقیت تولید شد و در پوشه تصاویر / Sazehban ذخیره شد."
+                    generatedImageFile = imageResult.file
+                    val message = "تصویر محلی تولید شد؛ ابعاد: ${imageResult.width}×${imageResult.height}؛ زمان تولید: ${imageResult.elapsedMs} میلی‌ثانیه."
                     answer = message
                     persistChatMessage(sessionId, "ASSISTANT", message)
-                    status = "تصویر آماده است؛ پیش‌نمایش همین‌جا نمایش داده می‌شود."
+                    status = "رندر واقعی دریافت و در همین گفتگو نمایش داده شد."
                 } catch (error: Exception) {
-                    val message = error.message ?: "تولید تصویر ناموفق بود."
+                    val message = error.message ?: "تولید تصویر محلی ناموفق بود."
                     answer = message
                     status = message
                     currentSessionId?.let { persistChatMessage(it, "ASSISTANT", message) }
@@ -935,7 +934,17 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                                 modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
                                 contentScale = ContentScale.Fit
                             )
-                            Text("فایل اصلی در پوشه تصاویر / Sazehban ذخیره شده است.", style = MaterialTheme.typography.bodySmall)
+                            Text("فایل اصلی در حافظه سازه‌بان نگهداری می‌شود.", style = MaterialTheme.typography.bodySmall)
+                            generatedImageFile?.let { imageFile ->
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching { saveSazehbanImageToGallery(context, imageFile) }
+                                            .onSuccess { status = "تصویر در پوشه تصاویر / Sazehban ذخیره شد." }
+                                            .onFailure { status = it.message ?: "ذخیره تصویر در گالری ناموفق بود." }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("ذخیره تصویر در گالری") }
+                            }
                         }
                     }
                 }
@@ -1115,4 +1124,34 @@ private fun buildProjectContext(context: android.content.Context, project: Strin
         "تعداد اسناد پرونده: ${documents.length()}\n" +
         "خلاصه حداکثر ۵ سند نخست؛ OCR بازبینی‌شده در صورت وجود:\n${documentRows.joinToString("\n")}\n" +
         "ریز هزینه‌های محدودشده به ۳۰ مورد نخست:\n${expenseRows.joinToString("\n")}"
+}
+
+private fun saveSazehbanImageToGallery(context: android.content.Context, source: File): Uri {
+    require(source.isFile && source.length() > 0L) { "فایل تصویر برای ذخیره‌سازی موجود نیست." }
+    val resolver = context.contentResolver
+    val values = android.content.ContentValues().apply {
+        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "Sazehban_${System.currentTimeMillis()}.png")
+        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_PICTURES}/Sazehban")
+            put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+        }
+    }
+    val destination = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        ?: throw IllegalStateException("ساخت فایل تصویر در گالری ناموفق بود.")
+    try {
+        val output = resolver.openOutputStream(destination, "w")
+            ?: throw IllegalStateException("مسیر نوشتن تصویر در گالری باز نشد.")
+        output.use { stream -> source.inputStream().use { input -> input.copyTo(stream) } }
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val completed = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+            }
+            resolver.update(destination, completed, null, null)
+        }
+        return destination
+    } catch (error: Exception) {
+        resolver.delete(destination, null, null)
+        throw error
+    }
 }
