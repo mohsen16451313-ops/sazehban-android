@@ -82,7 +82,7 @@ jobs:
               raise SystemExit("Pinned upstream ABI filter changed; refusing an unreviewed source patch.")
           source = source.replace(original, replacement)
           compile_sdk = '    compileSdk = libs.versions.android.compileSdk.get().toInt()'
-          pinned_ndk = compile_sdk + '\\n    ndkVersion = "27.2.12479018"'
+          pinned_ndk = compile_sdk + '\n    ndkVersion = "27.2.12479018"'
           if source.count(compile_sdk) != 1 or 'ndkVersion =' in source:
               raise SystemExit("Pinned upstream Android DSL changed; refusing an unreviewed NDK patch.")
           source = source.replace(compile_sdk, pinned_ndk)
