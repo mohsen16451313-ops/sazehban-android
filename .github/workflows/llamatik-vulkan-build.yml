@@ -188,7 +188,7 @@ jobs:
             exit 1
           fi
           echo "Confirmed GGML_VULKAN=ON in $CACHE_COUNT native CMake cache(s)."
-          sha256sum "$AAR" | tee "$RUNNER_TEMP/llamatik-aar-sha256.txt"
+          (cd "$(dirname "$AAR")" && sha256sum "$(basename "$AAR")") | tee "$RUNNER_TEMP/llamatik-aar-sha256.txt"
 
       - name: Upload Vulkan AAR and verification report
         uses: actions/upload-artifact@v7
