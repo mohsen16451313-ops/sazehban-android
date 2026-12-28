@@ -221,9 +221,10 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     }
     val diffusionModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
+            diffusionModelStatus = "در حال بررسی فایل مدل تصویر…"
             runCatching { diffusionInstaller.importModel(uri) }
-                .onSuccess { status = diffusionInstaller.statusText() }
-                .onFailure { status = it.message ?: "ورود مدل تصویر ناموفق بود." }
+                .onSuccess { diffusionModelStatus = diffusionInstaller.statusText() }
+                .onFailure { diffusionModelStatus = it.message ?: "ورود مدل تصویر ناموفق بود." }
         }
     }
     val speechModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
