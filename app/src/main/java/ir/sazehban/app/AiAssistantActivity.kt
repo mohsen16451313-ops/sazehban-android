@@ -337,21 +337,16 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         if (requestIntent == AssistantRequestIntent.Type.GIF) {
             busy = true
             prompt = ""
-            val message = "درخواست GIF شناسایی شد. تولید GIF مستقیم از متن هنوز پیاده‌سازی نشده است؛ استودیوی رسانه باز می‌شود تا فریم‌های واقعی را انتخاب کنی و از آن‌ها GIF بسازی. هیچ فایل GIF جعلی ساخته نشده است."
+            val message = "ساخت GIF مولد از متن هنوز در موتور محلی این نسخه تکمیل نشده است؛ هیچ فایل ساختگی ایجاد نمی‌شود. درخواست در همین گفتگو ثبت شد."
             answer = message
-            status = "در حال بازکردن ابزار ساخت GIF…"
+            status = "موتور GIF مولد هنوز آزمون خروجی واقعی را نگذرانده است."
             scope.launch {
                 try {
                     val sessionId = ensureChatSession(normalizedText)
                     persistChatMessage(sessionId, "USER", normalizedText)
                     persistChatMessage(sessionId, "ASSISTANT", message)
-                    context.startActivity(
-                        Intent(context, MediaStudioActivity::class.java)
-                            .putExtra("project_name", activeProjectName)
-                            .putExtra("initial_media_mode", "GIF")
-                    )
                 } catch (error: Exception) {
-                    status = error.message ?: "بازکردن استودیوی GIF ناموفق بود."
+                    status = error.message ?: "ثبت درخواست GIF ناموفق بود."
                 } finally {
                     busy = false
                 }
