@@ -82,6 +82,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     val historyRepository = remember(context) { AiChatHistoryRepository(context.applicationContext) }
     val modelInstaller = remember(context) { SazehbanLocalModelInstaller(context.applicationContext) }
     val diffusionInstaller = remember(context) { SazehbanLocalDiffusionModelInstaller(context.applicationContext) }
+    var diffusionModelStatus by remember { mutableStateOf(diffusionInstaller.statusText()) }
     val localLanguageModel = remember(context) { LiteRtLocalLanguageModelRuntime(context.applicationContext) }
     var installedModel by remember { mutableStateOf(modelInstaller.installedModel()) }
     var modelStatus by remember { mutableStateOf(modelInstaller.statusText()) }
