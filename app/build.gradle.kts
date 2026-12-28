@@ -6,7 +6,7 @@ plugins {
 }
 
 // GitHub Actions assigns a monotonically increasing run number for every build.
-val ciVersionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.takeIf { it > 129 } ?: 130
+val ciVersionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.takeIf { it > 130 } ?: 131
 // Optional ABI restriction is used only for the owner device-test APK; emulator instrumentation stays universal.
 val ownerDeviceAbi = providers.gradleProperty("sazehbanOwnerDeviceAbi").orNull?.trim()?.takeIf { it.isNotEmpty() }
 
