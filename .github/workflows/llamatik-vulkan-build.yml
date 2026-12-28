@@ -47,6 +47,10 @@ jobs:
           test -s /usr/include/vulkan/vulkan.hpp
           test -s /usr/include/vulkan/vulkan.h
           command -v glslc
+          mkdir -p "$RUNNER_TEMP/spirv-headers-include"
+          cp -a /usr/include/spirv "$RUNNER_TEMP/spirv-headers-include/"
+          test -s "$RUNNER_TEMP/spirv-headers-include/spirv/unified1/spirv.hpp"
+          echo "SPIRV_HEADERS_ISOLATED_INCLUDE=$RUNNER_TEMP/spirv-headers-include" >> "$GITHUB_ENV"
 
       - name: Install pinned Android native toolchain
         shell: bash
@@ -133,7 +137,7 @@ jobs:
             -Dorg.gradle.jvmargs="-Xms1g -Xmx8g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Pkotlin.daemon.jvmargs="-Xms512m -Xmx4g" \
             :library:assembleRelease \
-            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON -DSPIRV-Headers_DIR=/usr/share/cmake/SPIRV-Headers -DVulkan_INCLUDE_DIR=$VULKAN_HEADERS_INCLUDE -DVulkan_LIBRARY=$VULKAN_ANDROID_LOADER -DCMAKE_CXX_FLAGS=-I/usr/include"
+            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON -DSPIRV-Headers_DIR=/usr/share/cmake/SPIRV-Headers -DVulkan_INCLUDE_DIR=$VULKAN_HEADERS_INCLUDE -DVulkan_LIBRARY=$VULKAN_ANDROID_LOADER -DCMAKE_CXX_FLAGS=-I$SPIRV_HEADERS_ISOLATED_INCLUDE"
 
       - name: Verify AAR, ABI, Vulkan CMake configuration and checksum
         shell: bash
