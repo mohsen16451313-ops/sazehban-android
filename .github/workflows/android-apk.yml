@@ -41,6 +41,7 @@ on:
 # UX simplification changes are validated on their exact head commit.
 permissions:
   contents: read
+  actions: read
 concurrency:
   # Keep push and PR checks independent so neither cancels the other's release validation.
   group: sazehban-android-build-${{ github.event_name }}-${{ github.ref }}
@@ -48,7 +49,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 150
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -128,14 +129,69 @@ jobs:
           path: app/schemas/**/*.json
           if-no-files-found: error
           compression-level: 6
+      - name: Wait for and download the verified Vulkan AAR for this exact commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Waiting for the Vulkan workflow for commit $GITHUB_SHA."
+          deadline=$((SECONDS + 7200))
+          RUN_ID=""
+          while (( SECONDS < deadline )); do
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/llamatik-vulkan-build.yml/runs?per_page=30")"
+            match="$(printf '%s' "$runs" | python3 -c '
+          import json, os, sys
+          data=json.load(sys.stdin)
+          sha=os.environ["GITHUB_SHA"]
+          candidates=[r for r in data.get("workflow_runs", []) if r.get("head_sha")==sha and r.get("event")=="push" and r.get("head_branch")=="feature/on-device-ai-independence-v2"]
+          candidates.sort(key=lambda r:r.get("run_number",0), reverse=True)
+          if candidates:
+              r=candidates[0]
+              print(f"{r.get('id','')}|{r.get('status','')}|{r.get('conclusion') or ''}")
+          ')"
+            if [[ -n "$match" ]]; then
+              IFS='|' read -r RUN_ID RUN_STATUS RUN_CONCLUSION <<< "$match"
+              echo "Vulkan run $RUN_ID: $RUN_STATUS / $RUN_CONCLUSION"
+              if [[ "$RUN_STATUS" == "completed" ]]; then
+                if [[ "$RUN_CONCLUSION" != "success" ]]; then
+                  echo "::error::The exact-commit Vulkan native build did not succeed; refusing CPU-only substitution."
+                  exit 1
+                fi
+                break
+              fi
+            fi
+            sleep 30
+          done
+          if [[ -z "$RUN_ID" || "$RUN_STATUS" != "completed" || "$RUN_CONCLUSION" != "success" ]]; then
+            echo "::error::Timed out waiting for the exact-commit Vulkan AAR build."
+            exit 1
+          fi
+          artifact_name="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.expired == false) | select(.name | startswith("sazehban-llamatik-vulkan-arm64-v1.10.1-")) | .name' | head -n 1)"
+          if [[ -z "$artifact_name" ]]; then
+            echo "::error::Successful Vulkan run has no unexpired AAR artifact."
+            exit 1
+          fi
+          mkdir -p app/libs
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$artifact_name" --dir app/libs
+          test -s app/libs/library-release.aar
+          test -s app/libs/llamatik-vulkan-report.txt
+          test -s app/libs/llamatik-aar-sha256.txt
+          (cd app/libs && sha256sum -c llamatik-aar-sha256.txt)
+          echo "Verified exact-commit Vulkan AAR downloaded; owner APK build will use this local artifact."
+
       - name: Build ARM64 owner debug APK (test only)
+        if: github.event_name == 'push'
         run: gradle clean assembleDebug -PsazehbanOwnerDeviceAbi=arm64-v8a --stacktrace
       - name: Confirm debug APK is test-only
+        if: github.event_name == 'push'
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           echo "Debug APK is for owner-led fresh-install testing only; it is not a signed release or update-compatible package."
           echo "Release gate remains closed until on-device LLM and diffusion render are verified."
       - name: Verify owner APK architecture and size
+        if: github.event_name == 'push'
         shell: bash
         run: |
           set -euo pipefail
@@ -160,6 +216,7 @@ jobs:
           print(f"Verified ARM64-only owner test APK: {size} bytes; native ABI={abis[0]}")
           PY
       - name: Upload owner device-test debug APK
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:
           name: sazehban-owner-device-test-build-${{ github.run_number }}
