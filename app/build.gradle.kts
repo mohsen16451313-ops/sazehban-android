@@ -19,7 +19,7 @@ android {
         // Keep the application ID stable for updates to existing installations.
         // Increment versionName for each reviewed product release; CI supplies a unique versionCode.
         applicationId = "ir.sazehban.mobile"
-        minSdk = 26
+        // The owner-only Vulkan test build uses Vulkan 1.1 (Android 10/API 29+); regular builds retain API 26.\n        minSdk = if (ownerDeviceAbi != null) 29 else 26
         targetSdk = 34
         versionCode = ciVersionCode
         versionName = "1.34.0"
