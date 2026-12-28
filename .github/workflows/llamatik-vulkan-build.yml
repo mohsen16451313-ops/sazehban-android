@@ -83,7 +83,7 @@ jobs:
           test -s "$RUNNER_TEMP/Vulkan-Headers/include/vulkan/vulkan.h"
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           NDK_ROOT="$SDK_ROOT/ndk/27.2.12479018"
-          VULKAN_LOADER="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/libvulkan.so"
+          VULKAN_LOADER="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/29/libvulkan.so"
           if [[ ! -s "$VULKAN_LOADER" ]]; then
             echo "::error::Android NDK Vulkan loader stub for arm64-v8a/API 26 is missing."
             find "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib" -path '*/libvulkan.so' -print
@@ -91,7 +91,7 @@ jobs:
           fi
           echo "VULKAN_HEADERS_INCLUDE=$RUNNER_TEMP/Vulkan-Headers/include" >> "$GITHUB_ENV"
           echo "VULKAN_ANDROID_LOADER=$VULKAN_LOADER" >> "$GITHUB_ENV"
-          echo "Pinned Vulkan-Headers v1.3.290 and verified Android ARM64 Vulkan loader stub."
+          echo "Pinned Vulkan-Headers v1.3.290 and verified Android ARM64 Vulkan 1.1 loader stub for API 29."
 
       - name: Clone pinned Llamatik source and native submodules
         shell: bash
