@@ -109,7 +109,15 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
             val configuration = ConversationConfig(
                 systemInstruction = Contents.of(systemInstruction),
                 initialMessages = previousMessages,
-                tools = listOf(tool(SazehbanReadOnlyToolSet(projectEvidence, specialistReports))),
+                // Qwen3's LiteRT chat template indexes the first message when tool schemas are present.
+                // On an empty first-turn history, conversation creation can fail before
+                // the user's prompt is sent. Project evidence is already grounded into
+                // systemInstruction, so enable read-only tools only after a real turn.
+                tools = if (previousMessages.isNotEmpty()) {
+                    listOf(tool(SazehbanReadOnlyToolSet(projectEvidence, specialistReports)))
+                } else {
+                    emptyList()
+                },
                 samplerConfig = SamplerConfig(topK = 40, topP = 0.9, temperature = 0.25),
                 thinkingConfig = ThinkingConfig(enableThinking = false, thinkingTokenBudget = 0),
                 maxOutputToken = 1024
