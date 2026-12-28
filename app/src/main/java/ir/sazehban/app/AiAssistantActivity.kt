@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
@@ -737,8 +738,13 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         }
     }
 
+    var initialPromptSubmitted by rememberSaveable(initialPrompt) { mutableStateOf(false) }
     LaunchedEffect(initialPrompt, chatHistoryReady) {
-        if (chatHistoryReady && initialPrompt.isNotBlank()) runRequest(initialPrompt)
+        if (chatHistoryReady && initialPrompt.isNotBlank() && !initialPromptSubmitted) {
+            // Persist the one-shot guard before dispatch so recomposition/recreation cannot duplicate the request.
+            initialPromptSubmitted = true
+            runRequest(initialPrompt)
+        }
     }
 
     val chatScrollState = rememberScrollState()
