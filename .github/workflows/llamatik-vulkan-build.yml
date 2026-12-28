@@ -6,11 +6,15 @@ on:
       - feature/on-device-ai-independence-v2
     paths:
       - ".github/workflows/llamatik-vulkan-build.yml"
+      - ".github/workflows/android-apk.yml"
+      - "app/build.gradle.kts"
   pull_request:
     branches:
       - feature/live-provider-readiness-v1
     paths:
       - ".github/workflows/llamatik-vulkan-build.yml"
+      - ".github/workflows/android-apk.yml"
+      - "app/build.gradle.kts"
   workflow_dispatch:
 
 permissions:
