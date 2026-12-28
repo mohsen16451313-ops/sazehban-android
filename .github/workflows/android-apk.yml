@@ -139,6 +139,8 @@ jobs:
           echo "Waiting for the Vulkan workflow for commit $GITHUB_SHA."
           deadline=$((SECONDS + 7200))
           RUN_ID=""
+          RUN_STATUS=""
+          RUN_CONCLUSION=""
           while (( SECONDS < deadline )); do
             runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/llamatik-vulkan-build.yml/runs?per_page=30")"
             match="$(printf '%s' "$runs" | python3 -c '
@@ -149,7 +151,7 @@ jobs:
           candidates.sort(key=lambda r:r.get("run_number",0), reverse=True)
           if candidates:
               r=candidates[0]
-              print(f"{r.get('id','')}|{r.get('status','')}|{r.get('conclusion') or ''}")
+              print("{}|{}|{}".format(r.get("id", ""), r.get("status", ""), r.get("conclusion") or ""))
           ')"
             if [[ -n "$match" ]]; then
               IFS='|' read -r RUN_ID RUN_STATUS RUN_CONCLUSION <<< "$match"
