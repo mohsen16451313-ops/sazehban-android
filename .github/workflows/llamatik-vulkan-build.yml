@@ -184,18 +184,54 @@ jobs:
           print("\n".join(lines))
           PY
 
-          CACHE_COUNT=0
+          GGML_CACHE_COUNT=0
+          SD_CACHE_COUNT=0
           while IFS= read -r cache; do
-            if grep -Eq '^GGML_VULKAN:BOOL=ON$' "$cache"; then
-              CACHE_COUNT=$((CACHE_COUNT + 1))
+            if grep -Eq '^GGML_VULKAN:BOOL=ON
+          (cd "$(dirname "$AAR")" && sha256sum "$(basename "$AAR")") | tee "$RUNNER_TEMP/llamatik-aar-sha256.txt"
+
+      - name: Upload Vulkan AAR and verification report
+        uses: actions/upload-artifact@v7
+        with:
+          name: sazehban-llamatik-vulkan-arm64-v1.10.1-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/llamatik/library/build/outputs/aar/library-release.aar
+            ${{ runner.temp }}/llamatik-vulkan-report.txt
+            ${{ runner.temp }}/llamatik-aar-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+ "$cache"; then
+              GGML_CACHE_COUNT=$((GGML_CACHE_COUNT + 1))
+            fi
+            if grep -Eq '^SD_VULKAN:BOOL=ON
+          (cd "$(dirname "$AAR")" && sha256sum "$(basename "$AAR")") | tee "$RUNNER_TEMP/llamatik-aar-sha256.txt"
+
+      - name: Upload Vulkan AAR and verification report
+        uses: actions/upload-artifact@v7
+        with:
+          name: sazehban-llamatik-vulkan-arm64-v1.10.1-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/llamatik/library/build/outputs/aar/library-release.aar
+            ${{ runner.temp }}/llamatik-vulkan-report.txt
+            ${{ runner.temp }}/llamatik-aar-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+ "$cache"; then
+              SD_CACHE_COUNT=$((SD_CACHE_COUNT + 1))
             fi
           done < <(find library -name CMakeCache.txt -type f)
-          if [[ "$CACHE_COUNT" -eq 0 ]]; then
-            echo "::error::No native CMake cache confirms GGML_VULKAN=ON."
+          if [[ "$GGML_CACHE_COUNT" -eq 0 || "$SD_CACHE_COUNT" -eq 0 ]]; then
+            echo "::error::Native CMake caches must confirm both GGML_VULKAN=ON and SD_VULKAN=ON."
             find library -name CMakeCache.txt -type f -print
             exit 1
           fi
-          echo "Confirmed GGML_VULKAN=ON in $CACHE_COUNT native CMake cache(s)."
+          LLVM_READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          JNI_LIBRARY="$RUNNER_TEMP/llamatik-aar/jni/arm64-v8a/libllama_jni.so"
+          "$LLVM_READELF" -d "$JNI_LIBRARY" | grep -F 'libggml-vulkan.so' >/dev/null
+          "$LLVM_READELF" -Ws "$JNI_LIBRARY" | grep -E 'Java_com_llamatik_library_platform_StableDiffusionBridge_(initModel|txt2img)' >/dev/null
+          echo "Confirmed GGML_VULKAN=ON in $GGML_CACHE_COUNT cache(s), SD_VULKAN=ON in $SD_CACHE_COUNT cache(s), and the StableDiffusion JNI library links the Vulkan backend."
           (cd "$(dirname "$AAR")" && sha256sum "$(basename "$AAR")") | tee "$RUNNER_TEMP/llamatik-aar-sha256.txt"
 
       - name: Upload Vulkan AAR and verification report
