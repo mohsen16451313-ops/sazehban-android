@@ -799,6 +799,12 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                         Text("LOCAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                     Text(modelStatus, style = MaterialTheme.typography.bodySmall)
+                    Text(diffusionModelStatus, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(
+                        onClick = { diffusionModelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !busy
+                    ) { Text("واردکردن مدل تصویر محلی") }
                     SazehbanLocalModelCatalog.models.forEach { descriptor ->
                         Text(
                             "${descriptor.displayName} · ${descriptor.estimatedSizeLabel} · RAM پیشنهادی ${descriptor.minRecommendedRamBytes / (1024L * 1024L * 1024L)}GB",
