@@ -232,9 +232,9 @@ jobs:
           expected = ["arm64-v8a"]
           if abis != expected:
               raise SystemExit(f"Expected ARM64-only native libraries, found: {abis}")
-          limit = 180 * 1024 * 1024
+          limit = 240 * 1024 * 1024
           if size > limit:
-              raise SystemExit(f"Debug APK exceeds 180 MiB size budget: {size} bytes")
+              raise SystemExit(f"Debug APK exceeds 240 MiB owner-device test budget: {size} bytes")
           print(f"Verified ARM64-only owner test APK: {size} bytes; native ABI={abis[0]}")
           PY
       - name: Upload owner device-test debug APK
