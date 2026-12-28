@@ -6,6 +6,11 @@ on:
       - feature/on-device-ai-independence-v2
     paths:
       - ".github/workflows/llamatik-vulkan-build.yml"
+  pull_request:
+    branches:
+      - feature/live-provider-readiness-v1
+    paths:
+      - ".github/workflows/llamatik-vulkan-build.yml"
   workflow_dispatch:
 
 permissions:
