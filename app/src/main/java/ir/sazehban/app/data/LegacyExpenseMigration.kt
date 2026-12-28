@@ -37,6 +37,9 @@ internal object LegacyExpenseMigration {
                 append(if (digit in 0..9) ('0'.code + digit).toChar() else char)
             }
         }
+        require(normalized.matches(Regex("[0-9]+"))) {
+            "Legacy amount must contain decimal digits only."
+        }
         return java.math.BigDecimal(normalized).longValueExact()
     }
 
