@@ -65,6 +65,25 @@ jobs:
           grep -q 'Pkg.Revision = 27.2.12479018' "$SDK_ROOT/ndk/27.2.12479018/source.properties"
           test -x "$SDK_ROOT/cmake/3.22.1/bin/cmake"
 
+      - name: Prepare pinned Vulkan-Headers and Android loader
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.3.290 https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/Vulkan-Headers"
+          test -s "$RUNNER_TEMP/Vulkan-Headers/include/vulkan/vulkan.hpp"
+          test -s "$RUNNER_TEMP/Vulkan-Headers/include/vulkan/vulkan.h"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          NDK_ROOT="$SDK_ROOT/ndk/27.2.12479018"
+          VULKAN_LOADER="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/libvulkan.so"
+          if [[ ! -s "$VULKAN_LOADER" ]]; then
+            echo "::error::Android NDK Vulkan loader stub for arm64-v8a/API 26 is missing."
+            find "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib" -path '*/libvulkan.so' -print
+            exit 1
+          fi
+          echo "VULKAN_HEADERS_INCLUDE=$RUNNER_TEMP/Vulkan-Headers/include" >> "$GITHUB_ENV"
+          echo "VULKAN_ANDROID_LOADER=$VULKAN_LOADER" >> "$GITHUB_ENV"
+          echo "Pinned Vulkan-Headers v1.3.290 and verified Android ARM64 Vulkan loader stub."
+
       - name: Clone pinned Llamatik source and native submodules
         shell: bash
         run: |
@@ -109,7 +128,7 @@ jobs:
             -Dorg.gradle.jvmargs="-Xms1g -Xmx8g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Pkotlin.daemon.jvmargs="-Xms512m -Xmx4g" \
             :library:assembleRelease \
-            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON -DSPIRV-Headers_DIR=/usr/share/cmake/SPIRV-Headers -DVulkan_INCLUDE_DIR=/usr/include"
+            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON -DSPIRV-Headers_DIR=/usr/share/cmake/SPIRV-Headers -DVulkan_INCLUDE_DIR=$VULKAN_HEADERS_INCLUDE -DVulkan_LIBRARY=$VULKAN_ANDROID_LOADER -DCMAKE_CXX_FLAGS=-I$VULKAN_HEADERS_INCLUDE"
 
       - name: Verify AAR, ABI, Vulkan CMake configuration and checksum
         shell: bash
