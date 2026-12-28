@@ -227,7 +227,8 @@ jobs:
             find library -name CMakeCache.txt -type f -print
             exit 1
           fi
-          LLVM_READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          LLVM_READELF="$SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           JNI_LIBRARY="$RUNNER_TEMP/llamatik-aar/jni/arm64-v8a/libllama_jni.so"
           "$LLVM_READELF" -d "$JNI_LIBRARY" | grep -F 'libggml-vulkan.so' >/dev/null
           "$LLVM_READELF" -Ws "$JNI_LIBRARY" | grep -E 'Java_com_llamatik_library_platform_StableDiffusionBridge_(initModel|txt2img)' >/dev/null
