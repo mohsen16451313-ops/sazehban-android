@@ -10,7 +10,10 @@ data class SazehbanLocalModelDescriptor(
     val minFileBytes: Long,
     val maxFileBytes: Long,
     val minRecommendedRamBytes: Long,
-    val minAvailableRamBytes: Long
+    val minAvailableRamBytes: Long,
+    val repositoryRevision: String? = null,
+    val expectedSha256: String? = null,
+    val expectedSizeBytes: Long? = null
 )
 
 /** Curated, open-license model catalog; model weights are never bundled in the APK. */
@@ -28,7 +31,10 @@ object SazehbanLocalModelCatalog {
             maxFileBytes = 400_000_000L,
             minRecommendedRamBytes = 4L * GIB,
             // The current GPU-composite export has measured ~1.9 GiB peak RSS; reserve headroom.
-            minAvailableRamBytes = 2_560L * 1024L * 1024L
+            minAvailableRamBytes = 2_560L * 1024L * 1024L,
+            repositoryRevision = "e6687177e00897731e7716267eebd4eba0dde7c2",
+            expectedSha256 = "03e7da1eb1108b50dffaa9bb52cc7bcbad2eb0c66ca990267f480c1e545d2856",
+            expectedSizeBytes = 344_671_744L
         ),
         SazehbanLocalModelDescriptor(
             id = "qwen3-1.7b-int4",
