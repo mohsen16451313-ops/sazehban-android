@@ -88,6 +88,17 @@ class CreativeAudioEngineTest {
         }
     }
 
+    @Test fun rejectsDuplicateClipIdsAndOverflowingStartTimes() {
+        val clip = CreativeAudioClip("same", CreativeTrackKind.NARRATION, 0, pcm(1_000, 32), 48_000)
+        assertThrows(IllegalArgumentException::class.java) {
+            CreativeAudioEngine.mix(listOf(clip, clip.copy(kind = CreativeTrackKind.MUSIC)))
+        }
+        val invalidStart = clip.copy(startMs = Long.MAX_VALUE)
+        assertThrows(IllegalArgumentException::class.java) {
+            CreativeAudioEngine.mix(listOf(invalidStart))
+        }
+    }
+
     @Test fun fadeOutReachesSilenceAtEnd() {
         val clip = CreativeAudioClip("v", CreativeTrackKind.NARRATION, 0, pcm(20_000, 100), 48_000,
             fadeOutMs = 2)

@@ -1,7 +1,6 @@
 package ir.sazehban.app.creative
 
 import android.graphics.Matrix
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.MatrixTransformation
 
 /** Motion presets supported by the on-device MP4 renderer. */
@@ -23,7 +22,6 @@ enum class CreativeMotionPreset(val id: String, val label: String) {
  * Produces a frame-time-dependent matrix, so a still image is rendered as a moving camera shot,
  * not as a static slideshow frame. Values are in normalized device coordinates.
  */
-@OptIn(UnstableApi::class)
 object CreativeMotionEffect {
     fun forPreset(preset: CreativeMotionPreset, durationMs: Long): MatrixTransformation {
         require(durationMs in 1_000L..240_000L) { "مدت صحنه برای حرکت دوربین معتبر نیست." }

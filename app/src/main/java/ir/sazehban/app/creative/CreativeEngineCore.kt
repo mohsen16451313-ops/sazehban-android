@@ -99,13 +99,19 @@ object CreativeTimelineEngine {
                 previous = key.timeMs
             }
         }
+        val audioIds = mutableSetOf<String>()
         project.audio.forEach { clip ->
-            require(clip.id.isNotBlank()) { "شناسه قطعه صوتی خالی است." }
+            require(clip.id.isNotBlank() && audioIds.add(clip.id)) { "شناسه قطعه صوتی خالی یا تکراری است." }
             require(clip.kind in setOf(CreativeTrackKind.NARRATION, CreativeTrackKind.DIALOGUE, CreativeTrackKind.MUSIC, CreativeTrackKind.SFX))
-            require(clip.startMs >= 0L && clip.sampleRate > 0 && clip.channels in 1..2)
+            require(clip.startMs in 0L..(24L * 60L * 60L * 1_000L) && clip.sampleRate in 8_000..96_000 && clip.channels in 1..2)
             require(clip.pcm16Le.isNotEmpty() && clip.pcm16Le.size % (2 * clip.channels) == 0) { "داده PCM ناقص یا نامعتبر است." }
             require(clip.gain.isFinite() && clip.gain in 0f..4f)
-            require(clip.fadeInMs >= 0L && clip.fadeOutMs >= 0L)
+            require(clip.fadeInMs in 0L..(24L * 60L * 60L * 1_000L) && clip.fadeOutMs in 0L..(24L * 60L * 60L * 1_000L))
+            val clipFrames = clip.pcm16Le.size.toLong() / (2L * clip.channels)
+            val clipDuration = Math.multiplyExact(clipFrames, 1_000L) / clip.sampleRate
+            require(Math.addExact(clip.startMs, clipDuration) <= 24L * 60L * 60L * 1_000L) {
+                "زمان پایان قطعه صوتی از سقف ۲۴ ساعت بیشتر است."
+            }
         }
         val ordered = project.scenes.sortedWith(compareBy<CreativeScene> { it.startMs }.thenBy { it.id })
         val duration = max(ordered.maxOf { it.endMs }, project.audio.maxOfOrNull {
@@ -181,10 +187,19 @@ object CreativeAudioEngine {
         require(settings.attackMs >= 0L && settings.releaseMs >= 0L)
         require(settings.limiterCeiling in 0.1f..1f)
 
+        require(clips.map { it.id }.toSet().size == clips.size && clips.all { it.id.isNotBlank() }) {
+            "شناسه قطعه‌های صوتی باید خالی‌نباشد و تکراری نباشد."
+        }
         val normalized = clips.map { clip ->
-            require(clip.startMs >= 0L && clip.sampleRate > 0 && clip.channels in 1..2)
+            require(clip.startMs in 0L..(4L * 60L * 60L * 1_000L) && clip.sampleRate in 8_000..96_000 && clip.channels in 1..2)
             require(clip.pcm16Le.isNotEmpty() && clip.pcm16Le.size % (2 * clip.channels) == 0)
             require(clip.gain.isFinite() && clip.gain in 0f..4f)
+            require(clip.fadeInMs in 0L..(4L * 60L * 60L * 1_000L) && clip.fadeOutMs in 0L..(4L * 60L * 60L * 1_000L))
+            val inputFrames = clip.pcm16Le.size.toLong() / (2L * clip.channels)
+            val durationMs = Math.multiplyExact(inputFrames, 1_000L) / clip.sampleRate
+            require(Math.addExact(clip.startMs, durationMs) <= 4L * 60L * 60L * 1_000L) {
+                "زمان قطعه صوتی از سقف چهار ساعت بیشتر است."
+            }
             decodeAndResample(clip, outputSampleRate, outputChannels)
         }
         val totalFrames = normalized.maxOf { it.startFrame + it.samples.size / outputChannels }
@@ -258,22 +273,36 @@ object CreativeAudioEngine {
             val hi = clip.pcm16Le[i * 2 + 1].toInt()
             source[i] = ((hi shl 8) or lo).toShort() / 32768f * clip.gain
         }
-        val outputFrames = (inputFrames.toLong() * outputRate / clip.sampleRate).coerceAtLeast(1L).toInt()
-        val resampled = FloatArray(outputFrames * outputChannels)
+        val outputFramesLong = (inputFrames.toLong() * outputRate / clip.sampleRate).coerceAtLeast(1L)
+        require(outputFramesLong <= Int.MAX_VALUE.toLong() / outputChannels) {
+            "اندازه صوت پس از تغییر نرخ نمونه‌برداری بیش از حد مجاز است."
+        }
+        val outputFrames = outputFramesLong.toInt()
+        val resampled = FloatArray(Math.multiplyExact(outputFrames, outputChannels))
         for (frame in 0 until outputFrames) {
             val sourcePosition = frame.toDouble() * clip.sampleRate / outputRate
             val left = sourcePosition.toInt().coerceIn(0, inputFrames - 1)
             val right = min(left + 1, inputFrames - 1)
             val fraction = (sourcePosition - left).toFloat()
             for (ch in 0 until outputChannels) {
-                val sourceChannel = if (clip.channels == 1) 0 else ch.coerceAtMost(clip.channels - 1)
-                val a = source[left * clip.channels + sourceChannel]
-                val b = source[right * clip.channels + sourceChannel]
+                fun sourceSample(sourceFrame: Int): Float = when {
+                    clip.channels == 1 -> source[sourceFrame]
+                    outputChannels == 1 -> {
+                        val leftChannel = source[sourceFrame * clip.channels]
+                        val rightChannel = source[sourceFrame * clip.channels + 1]
+                        (leftChannel + rightChannel) * 0.5f
+                    }
+                    else -> source[sourceFrame * clip.channels + ch]
+                }
+                val a = sourceSample(left)
+                val b = sourceSample(right)
                 resampled[frame * outputChannels + ch] = a + (b - a) * fraction
             }
         }
-        return PreparedTrack(clip.kind, resampled, clip.startMs * outputRate / 1000L,
-            clip.fadeInMs * outputRate / 1000L, clip.fadeOutMs * outputRate / 1000L)
+        return PreparedTrack(clip.kind, resampled,
+            Math.multiplyExact(clip.startMs, outputRate.toLong()) / 1000L,
+            Math.multiplyExact(clip.fadeInMs, outputRate.toLong()) / 1000L,
+            Math.multiplyExact(clip.fadeOutMs, outputRate.toLong()) / 1000L)
     }
 
     private fun dbToLinear(db: Float): Float = 10f.pow(db / 20f)

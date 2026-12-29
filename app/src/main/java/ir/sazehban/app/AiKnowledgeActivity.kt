@@ -17,7 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.Divider
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -141,7 +141,7 @@ private fun AiKnowledgeScreen() {
                     }
                 }
             }
-            Divider()
+            HorizontalDivider()
             Text("اسناد جدید برای بازبینی", style = MaterialTheme.typography.titleMedium)
             Text("هیچ محتوای اینترنتی به‌صورت خودکار دانش تأییدشده نمی‌شود. ابتدا منبع و متن را بررسی کنید؛ سپس آن را تأیید یا رد کنید.")
             if (pending.isEmpty()) Text("سند تأییدنشده‌ای موجود نیست.")

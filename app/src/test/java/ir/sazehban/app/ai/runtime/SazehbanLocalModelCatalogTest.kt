@@ -40,6 +40,14 @@ class SazehbanLocalModelCatalogTest {
     }
 
     @Test
+    fun recommendedModelIsPinnedToAnImmutableVerifiedArtifact() {
+        val model = requireNotNull(SazehbanLocalModelCatalog.findById("qwen3-0.6b-int4"))
+        assertEquals("e6687177e00897731e7716267eebd4eba0dde7c2", model.repositoryRevision)
+        assertEquals("03e7da1eb1108b50dffaa9bb52cc7bcbad2eb0c66ca990267f480c1e545d2856", model.expectedSha256)
+        assertEquals(344_671_744L, model.expectedSizeBytes)
+    }
+
+    @Test
     fun modelCardsUseTheOfficialHubAndOpenLicense() {
         assertTrue(SazehbanLocalModelCatalog.models.all { it.modelCardUrl.startsWith("https://huggingface.co/") })
         assertTrue(SazehbanLocalModelCatalog.models.all { it.license == "Apache-2.0" })

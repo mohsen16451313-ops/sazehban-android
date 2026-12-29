@@ -71,9 +71,10 @@ private fun ProjectWorkspaceScreen(projectName: String) {
     val context = LocalContext.current
     var data by remember(projectName) { mutableStateOf<WorkspaceData?>(null) }
     var loadError by remember(projectName) { mutableStateOf("") }
-    val money = remember { NumberFormat.getNumberInstance(Locale("fa", "IR")) }
+    var reloadToken by remember(projectName) { mutableStateOf(0) }
+    val money = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("fa-IR")) }
 
-    LaunchedEffect(projectName) {
+    LaunchedEffect(projectName, reloadToken) {
         if (projectName.isBlank()) {
             loadError = "نام پروژه برای بازکردن پرونده مشخص نیست."
             return@LaunchedEffect
@@ -131,8 +132,28 @@ private fun ProjectWorkspaceScreen(projectName: String) {
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("پرونده پروژه", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(projectName.ifBlank { "پروژه نامشخص" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { reloadToken += 1 }) {
+                        Text("تازه‌سازی")
+                    }
+                    OutlinedButton(onClick = { (context as? ComponentActivity)?.finish() }) {
+                        Text("بازگشت")
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -201,7 +222,17 @@ private fun ProjectWorkspaceScreen(projectName: String) {
                     item { CircularProgressIndicator() }
                 }
                 if (loadError.isNotBlank()) {
-                    item { Text(loadError, color = MaterialTheme.colorScheme.error) }
+                    item {
+                        SectionCard("بارگذاری پرونده ناموفق بود") {
+                            Text(loadError, color = MaterialTheme.colorScheme.error)
+                            OutlinedButton(
+                                onClick = { reloadToken += 1 },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("تلاش دوباره")
+                            }
+                        }
+                    }
                 }
                 data?.let { d ->
                     item {
@@ -289,6 +320,7 @@ private fun ProjectWorkspaceScreen(projectName: String) {
 
             }
         }
+    }
 }
 
 @Composable
@@ -318,10 +350,10 @@ private fun WorkspaceButton(label: String, tag: String, onClick: () -> Unit) {
 
 private fun purchaseMoneyLabel(value: Long, currency: String): String =
     if (currency == "USD") "$" + String.format(Locale.US, "%,.2f", value / 100.0)
-    else NumberFormat.getNumberInstance(Locale("fa", "IR")).format(value) + " " + currency
+    else NumberFormat.getNumberInstance(Locale.forLanguageTag("fa-IR")).format(value) + " " + currency
 
 private fun area(value: Double): String =
-    if (value > 0.0) "${NumberFormat.getNumberInstance(Locale("fa", "IR")).format(value)} مترمربع" else "ثبت نشده"
+    if (value > 0.0) "${NumberFormat.getNumberInstance(Locale.forLanguageTag("fa-IR")).format(value)} مترمربع" else "ثبت نشده"
 
 private fun projectTypeLabel(value: String): String = when (value) {
     "RESIDENTIAL" -> "مسکونی"

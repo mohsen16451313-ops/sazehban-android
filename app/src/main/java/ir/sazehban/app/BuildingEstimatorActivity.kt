@@ -17,12 +17,15 @@ import org.json.JSONObject
 import java.util.Locale
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
+
+private const val MAX_PRICE_FEED_BYTES = 1_048_576
 
 private data class EstItem(val key:String,val title:String,val unit:String,val factor:Double,val note:String)
 private val estimateCities = listOf("شیراز","تهران","اصفهان","مشهد","تبریز","کرج","اهواز","قم","کرمان","یزد","رشت","بندرعباس")
@@ -143,9 +146,9 @@ private fun BuildingEstimatorScreen(projectName:String){
         val price=SazehbanFormat.parseRial(prices[item.key]?:"0") ?: 0L
         Triple(item,qty,price)
     }
-    val sum=lines.fold(0L){acc,(_,q,p)->
-        runCatching { Math.addExact(acc,BigDecimal.valueOf(q).multiply(BigDecimal.valueOf(p)).setScale(0,RoundingMode.HALF_UP).longValueExact()) }
-            .getOrDefault(Long.MAX_VALUE)
+    // Keep aggregate money in arbitrary-precision decimal; never saturate to Long.MAX_VALUE.
+    val sum=lines.fold(BigDecimal.ZERO){acc,(_,q,p)->
+        acc.add(BigDecimal.valueOf(q).multiply(BigDecimal.valueOf(p)).setScale(0,RoundingMode.HALF_UP))
     }
     val overall=stages.mapIndexed{i,s->(progress[s]?:0f)*weights[i]}.sum()/100f
     fun save():Boolean {
@@ -203,7 +206,7 @@ private fun BuildingEstimatorScreen(projectName:String){
             Text(tr("ارتفاع تقریبی روی زمین: ")+String.format(Locale.US,"%.2f",n(height)*floorN)+" متر")
         }}
         Button(onClick={if(save())notice="مشخصات پروژه «$project» ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره مشخصات"))}
-        Divider()
+        HorizontalDivider()
         Text(tr("متره مصالح و قیمت"),fontWeight=FontWeight.Bold)
         OutlinedTextField(estimateSearch,{estimateSearch=it},label={Text(tr("جست‌وجوی مصالح، واحد، شرح یا کد قلم"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()){
@@ -215,27 +218,78 @@ private fun BuildingEstimatorScreen(projectName:String){
         Text(tr("قالب منبع: {\"city\":\"شیراز\",\"currency\":\"IRR\",\"updatedAt\":\"2026-12-21T10:00:00Z\",\"prices\":{\"concrete\":45000000,\"rebar\":420000}}"),style=MaterialTheme.typography.bodySmall)
         Text(tr("آخرین به‌روزرسانی: ")+(priceUpdatedAt.ifBlank{"هنوز دریافت نشده"})+" | منبع: "+priceSource,style=MaterialTheme.typography.bodySmall)
         Button(onClick={
-            save()
-            if(priceFeedUrl.isBlank()){notice="ابتدا نشانی منبع قیمت معتبر را وارد کن."} else scope.launch {
+            if(!save()) { /* save() reports the validation or persistence error. */ }
+            else if(priceFeedUrl.isBlank()){notice="ابتدا نشانی منبع قیمت معتبر را وارد کن."} else scope.launch {
                 notice="در حال دریافت قیمت‌های روز..."
                 try {
                     val payload=withContext(Dispatchers.IO){
                         if(!priceFeedUrl.startsWith("https://", ignoreCase=true)) throw IllegalStateException("برای امنیت، نشانی منبع باید با HTTPS شروع شود.")
-                        val connection=(URL(priceFeedUrl).openConnection() as HttpURLConnection).apply{requestMethod="GET";connectTimeout=12000;readTimeout=12000;setRequestProperty("Accept","application/json")}
-                        try { if(connection.responseCode !in 200..299) throw IllegalStateException("خطای سرور: ${connection.responseCode}"); connection.inputStream.bufferedReader().use{it.readText()} } finally { connection.disconnect() }
+                        val url = URL(priceFeedUrl)
+                        if (!url.protocol.equals("https", ignoreCase = true) || url.userInfo != null) {
+                            throw IllegalStateException("نشانی منبع باید HTTPS و بدون اطلاعات ورود در URL باشد.")
+                        }
+                        val connection=(url.openConnection() as HttpURLConnection).apply {
+                            requestMethod="GET"; connectTimeout=12000; readTimeout=12000
+                            instanceFollowRedirects=false; useCaches=false
+                            setRequestProperty("Accept","application/json")
+                        }
+                        try {
+                            if(connection.responseCode !in 200..299) throw IllegalStateException("خطای سرور یا تغییرمسیر غیرمجاز: ${connection.responseCode}")
+                            val contentType=connection.contentType.orEmpty().substringBefore(';').trim()
+                            if(contentType.isNotBlank() && contentType !in setOf("application/json","application/ld+json")) {
+                                throw IllegalStateException("نوع پاسخ منبع JSON نیست.")
+                            }
+                            if(connection.contentLengthLong > MAX_PRICE_FEED_BYTES) throw IllegalStateException("حجم پاسخ منبع از یک مگابایت بیشتر است.")
+                            connection.inputStream.use { input ->
+                                val output=ByteArrayOutputStream()
+                                val buffer=ByteArray(8192)
+                                var total=0
+                                while(true) {
+                                    val count=input.read(buffer)
+                                    if(count<0) break
+                                    total+=count
+                                    if(total>MAX_PRICE_FEED_BYTES) throw IllegalStateException("حجم پاسخ منبع از یک مگابایت بیشتر است.")
+                                    output.write(buffer,0,count)
+                                }
+                                output.toString("UTF-8")
+                            }
+                        } finally { connection.disconnect() }
                     }
                     val root=JSONObject(payload)
                     val currency=root.optString("currency","").uppercase(Locale.ROOT)
                     if(currency!="IRR") throw IllegalStateException("واحد منبع قیمت باید IRR (ریال) باشد.")
-                    val feedCity=root.optString("city","")
-                    if(feedCity.isNotBlank() && feedCity!=selectedCity) throw IllegalStateException("قیمت‌های دریافتی مربوط به شهر $feedCity است، نه $selectedCity.")
+                    val feedCity=root.optString("city","").trim()
+                    if(feedCity.isBlank()) throw IllegalStateException("منبع قیمت باید شهر قیمت‌گذاری را صریحاً اعلام کند.")
+                    if(feedCity!=selectedCity) throw IllegalStateException("قیمت‌های دریافتی مربوط به شهر $feedCity است، نه $selectedCity.")
                     val data=root.optJSONObject("prices") ?: throw IllegalStateException("ساختار منبع فاقد بخش prices است.")
-                    var changed=0
-                    estItems.forEach{item->if(data.has(item.key) && !manualOverrides[item.key]!!){val v=data.optDouble(item.key,0.0);if(v>0){prices[item.key]=v.toLong().toString();changed++}}}
-                    if(changed==0) throw IllegalStateException("قیمت تازه‌ای برای اقلام قابل به‌روزرسانی پیدا نشد.")
-                    priceUpdatedAt=root.optString("updatedAt",java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(java.util.Date()))
-                    priceSource=root.optString("source","منبع JSON متصل")
-                    save();notice="$changed قلم قیمت با موفقیت به‌روزرسانی شد. قیمت‌های دستی بدون تغییر ماندند."
+                    val stagedPrices=linkedMapOf<String,String>()
+                    estItems.forEach { item ->
+                        if(data.has(item.key) && manualOverrides[item.key] != true) {
+                            val raw=data.get(item.key)
+                            val amount=runCatching { BigDecimal(raw.toString()).setScale(0,RoundingMode.HALF_UP) }
+                                .getOrElse { throw IllegalStateException("قیمت قلم ${item.title} عدد معتبر نیست.") }
+                            if(amount.signum()<=0) throw IllegalStateException("قیمت قلم ${item.title} باید بزرگ‌تر از صفر باشد.")
+                            val rial=runCatching { amount.longValueExact() }
+                                .getOrElse { throw IllegalStateException("قیمت قلم ${item.title} از محدوده عددی ریال خارج است.") }
+                            stagedPrices[item.key]=rial.toString()
+                        }
+                    }
+                    if(stagedPrices.isEmpty()) throw IllegalStateException("قیمت تازه‌ای برای اقلام قابل به‌روزرسانی پیدا نشد.")
+                    val previousPrices=stagedPrices.keys.associateWith { prices[it] }
+                    val previousUpdatedAt=priceUpdatedAt
+                    val previousSource=priceSource
+                    stagedPrices.forEach { (key,value) -> prices[key]=value }
+                    val newUpdatedAt=root.optString("updatedAt",java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(java.util.Date())).take(64)
+                    val newSource=root.optString("source","منبع JSON متصل").take(128)
+                    priceUpdatedAt=newUpdatedAt
+                    priceSource=newSource
+                    if(!save()) {
+                        previousPrices.forEach { (key,value) -> if(value!=null) prices[key]=value }
+                        priceUpdatedAt=previousUpdatedAt
+                        priceSource=previousSource
+                        throw IllegalStateException("ذخیره اتمی قیمت‌های جدید ناموفق بود؛ مقادیر قبلی حفظ شدند.")
+                    }
+                    notice="${stagedPrices.size} قلم قیمت با موفقیت به‌روزرسانی شد. قیمت‌های دستی بدون تغییر ماندند."
                 } catch(e:Exception){notice="به‌روزرسانی انجام نشد: ${e.message ?: "خطای نامشخص"}"}
             }
         },modifier=Modifier.fillMaxWidth()){Text(tr("به‌روزرسانی خودکار قیمت‌ها")) }
@@ -246,11 +300,11 @@ private fun BuildingEstimatorScreen(projectName:String){
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(tr("قیمت‌گذاری دستی"));Switch(checked=manualOverrides[item.key]?:false,onCheckedChange={manualOverrides[item.key]=it;save()})}
             Text(if(manualOverrides[item.key]==true) tr("مبنای قیمت: دستی؛ به‌روزرسانی خودکار این قلم را تغییر نمی‌دهد.") else tr("مبنای قیمت: منبع خودکار؛ در صورت دریافت قیمت جدید جایگزین می‌شود."),style=MaterialTheme.typography.bodySmall)
             Text(tr("مقدار برآوردی: ")+String.format(Locale.US,"%.2f",qty)+" "+item.unit)
-            Text(tr("هزینه: ")+String.format(Locale.US,"%,d",runCatching { BigDecimal.valueOf(qty).multiply(BigDecimal.valueOf(price)).setScale(0,RoundingMode.HALF_UP).longValueExact() }.getOrDefault(Long.MAX_VALUE))+" ریال",fontWeight=FontWeight.SemiBold)
+            Text(tr("هزینه: ")+java.text.NumberFormat.getIntegerInstance(Locale.US).format(BigDecimal.valueOf(qty).multiply(BigDecimal.valueOf(price)).setScale(0,RoundingMode.HALF_UP))+" ریال",fontWeight=FontWeight.SemiBold)
         }}}
-        Card{Column(Modifier.padding(12.dp)){Text(tr("جمع اقلام قیمت‌گذاری‌شده"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%,d",sum)+" ریال",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary);Text(tr("اقلام با قیمت صفر در جمع وارد نمی‌شوند."),style=MaterialTheme.typography.bodySmall)}}
+        Card{Column(Modifier.padding(12.dp)){Text(tr("جمع اقلام قیمت‌گذاری‌شده"),fontWeight=FontWeight.Bold);Text(java.text.NumberFormat.getIntegerInstance(Locale.US).format(sum)+" ریال",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary);Text(tr("اقلام با قیمت صفر در جمع وارد نمی‌شوند."),style=MaterialTheme.typography.bodySmall)}}
         Button(onClick={if(save())notice="ضرایب و قیمت‌های پروژه «$project» ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره ضرایب و قیمت‌ها"))}
-        Divider()
+        HorizontalDivider()
         Text(tr("گزارش پیشرفت فیزیکی"),fontWeight=FontWeight.Bold)
         Text(tr("درصد هر مرحله را مطابق کار واقعی کارگاه تعیین کن؛ وزن مراحل مجموعاً ۱۰۰ درصد است."),style=MaterialTheme.typography.bodySmall)
         stages.forEachIndexed{i,s->Column{
@@ -258,7 +312,7 @@ private fun BuildingEstimatorScreen(projectName:String){
             Slider(value=progress[s]?:0f,onValueChange={progress[s]=it},valueRange=0f..100f)
             Text(tr("وزن در پیشرفت کل: ")+weights[i]+"٪",style=MaterialTheme.typography.labelSmall)
         }}
-        Card{Column(Modifier.padding(12.dp)){Text(tr("پیشرفت کل پروژه"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%.1f",overall)+"٪",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary);LinearProgressIndicator(progress=(overall.coerceIn(0f,100f)/100f),modifier=Modifier.fillMaxWidth())}}
+        Card{Column(Modifier.padding(12.dp)){Text(tr("پیشرفت کل پروژه"),fontWeight=FontWeight.Bold);Text(String.format(Locale.US,"%.1f",overall)+"٪",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary);LinearProgressIndicator(progress = { overall.coerceIn(0f, 100f) / 100f }, modifier = Modifier.fillMaxWidth())}}
         Button(onClick={if(save())notice="گزارش پیشرفت پروژه «$project» ذخیره شد."},modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره گزارش پیشرفت"))}
         if(notice.isNotBlank())Text(notice,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold)
         Text(tr("این نسخه هنوز متره دقیق تیرچه و فوم، لیستوفر میلگرد، آجر بر اساس سطح واقعی دیوار، سنگ نما و پنجره بر اساس ابعاد نقشه، و ریزمتره برق و مکانیک را انجام نمی‌دهد. برای آن‌ها نقشه معماری، سازه و تأسیسات لازم است. قیمت زنده نیز به شهر و منبع معتبر قیمت نیاز دارد."),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)

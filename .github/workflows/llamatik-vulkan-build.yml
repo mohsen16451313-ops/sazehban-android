@@ -1,0 +1,222 @@
+name: Build Llamatik Android Vulkan Native
+
+on:
+  push:
+    branches:
+      - feature/on-device-ai-independence-v2
+    paths:
+      - ".github/workflows/llamatik-vulkan-build.yml"
+      - ".github/workflows/android-apk.yml"
+      - "app/build.gradle.kts"
+      - "app/src/main/**"
+  pull_request:
+    branches:
+      - feature/live-provider-readiness-v1
+    paths:
+      - ".github/workflows/llamatik-vulkan-build.yml"
+      - ".github/workflows/android-apk.yml"
+      - "app/build.gradle.kts"
+      - "app/src/main/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sazehban-llamatik-vulkan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android-arm64-vulkan:
+    name: Build pinned Llamatik v1.10.1 for Android ARM64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+ 
+      - name: Install Vulkan host build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan-dev spirv-headers glslc
+          test -s /usr/share/cmake/SPIRV-Headers/SPIRV-HeadersConfig.cmake
+          test -s /usr/include/spirv/unified1/spirv.hpp
+          test -s /usr/include/vulkan/vulkan.hpp
+          test -s /usr/include/vulkan/vulkan.h
+          command -v glslc
+          mkdir -p "$RUNNER_TEMP/spirv-headers-include"
+          cp -a /usr/include/spirv "$RUNNER_TEMP/spirv-headers-include/"
+          test -s "$RUNNER_TEMP/spirv-headers-include/spirv/unified1/spirv.hpp"
+          echo "SPIRV_HEADERS_ISOLATED_INCLUDE=$RUNNER_TEMP/spirv-headers-include" >> "$GITHUB_ENV"
+
+      - name: Install pinned Android native toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          set +e
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          LICENSE_STATUS=${PIPESTATUS[1]}
+          set -e
+          if [[ "$LICENSE_STATUS" -ne 0 ]]; then
+            echo "::error::Android SDK license acceptance failed with status $LICENSE_STATUS."
+            exit "$LICENSE_STATUS"
+          fi
+          "$SDKMANAGER" "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          test -s "$SDK_ROOT/ndk/27.2.12479018/source.properties"
+          grep -q 'Pkg.Revision = 27.2.12479018' "$SDK_ROOT/ndk/27.2.12479018/source.properties"
+          test -x "$SDK_ROOT/cmake/3.22.1/bin/cmake"
+
+      - name: Prepare pinned Vulkan-Headers and Android loader
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.3.290 https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/Vulkan-Headers"
+          test -s "$RUNNER_TEMP/Vulkan-Headers/include/vulkan/vulkan.hpp"
+          test -s "$RUNNER_TEMP/Vulkan-Headers/include/vulkan/vulkan.h"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          NDK_ROOT="$SDK_ROOT/ndk/27.2.12479018"
+          VULKAN_LOADER="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/29/libvulkan.so"
+          if [[ ! -s "$VULKAN_LOADER" ]]; then
+            echo "::error::Android NDK Vulkan loader stub for arm64-v8a/API 26 is missing."
+            find "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib" -path '*/libvulkan.so' -print
+            exit 1
+          fi
+          echo "VULKAN_HEADERS_INCLUDE=$RUNNER_TEMP/Vulkan-Headers/include" >> "$GITHUB_ENV"
+          echo "VULKAN_ANDROID_LOADER=$VULKAN_LOADER" >> "$GITHUB_ENV"
+          echo "Pinned Vulkan-Headers v1.3.290 and verified Android ARM64 Vulkan 1.1 loader stub for API 29."
+
+      - name: Clone pinned Llamatik source and native submodules
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.10.1 --recurse-submodules https://github.com/llamatik/Llamatik.git "$RUNNER_TEMP/llamatik"
+          test "$(git -C "$RUNNER_TEMP/llamatik" describe --tags --exact-match)" = "v1.10.1"
+          git -C "$RUNNER_TEMP/llamatik" submodule status --recursive
+
+      - name: Restrict native build to the owner device ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/llamatik/library/build.gradle.kts" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          original = 'abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")'
+          replacement = 'abiFilters += setOf("arm64-v8a")'
+          if source.count(original) != 1:
+              raise SystemExit("Pinned upstream ABI filter changed; refusing an unreviewed source patch.")
+          source = source.replace(original, replacement)
+          compile_sdk = '    compileSdk = libs.versions.android.compileSdk.get().toInt()'
+          pinned_ndk = compile_sdk + '\n    ndkVersion = "27.2.12479018"'
+          if source.count(compile_sdk) != 1 or 'ndkVersion =' in source:
+              raise SystemExit("Pinned upstream Android DSL changed; refusing an unreviewed NDK patch.")
+          source = source.replace(compile_sdk, pinned_ndk)
+          path.write_text(source, encoding="utf-8")
+          print("Pinned source patches verified: ARM64-only ABI and NDK 27.2.12479018.")
+          PY
+
+      - name: Build Llamatik Android release AAR with Vulkan
+        shell: bash
+        working-directory: ${{ runner.temp }}/llamatik
+        env:
+          RELEASE_VERSION: 1.10.1-sazehban-vulkan1
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --max-workers=2 --stacktrace \
+            -Dorg.gradle.jvmargs="-Xms1g -Xmx8g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            -Pkotlin.daemon.jvmargs="-Xms512m -Xmx4g" \
+            :library:assembleRelease \
+            -Pllamatik.cmake.args="-DGGML_VULKAN=ON -DSD_VULKAN=ON -DSPIRV-Headers_DIR=/usr/share/cmake/SPIRV-Headers -DVulkan_INCLUDE_DIR=$VULKAN_HEADERS_INCLUDE -DVulkan_LIBRARY=$VULKAN_ANDROID_LOADER -DCMAKE_CXX_FLAGS=-I$SPIRV_HEADERS_ISOLATED_INCLUDE"
+
+      - name: Verify AAR, ABI, Vulkan CMake configuration and checksum
+        shell: bash
+        id: verify
+        working-directory: ${{ runner.temp }}/llamatik
+        run: |
+          set -euo pipefail
+          AAR="library/build/outputs/aar/library-release.aar"
+          test -s "$AAR"
+          mkdir -p "$RUNNER_TEMP/llamatik-aar"
+          unzip -q "$AAR" -d "$RUNNER_TEMP/llamatik-aar"
+          test -s "$RUNNER_TEMP/llamatik-aar/jni/arm64-v8a/libllama_jni.so"
+          # A generic Vulkan string in an unrelated binary is not proof of the GGML backend.
+          test -s "$RUNNER_TEMP/llamatik-aar/jni/arm64-v8a/libggml-vulkan.so"
+
+          python3 - "$RUNNER_TEMP/llamatik-aar" "$RUNNER_TEMP/llamatik-vulkan-report.txt" <<'PY'
+          from pathlib import Path
+          import hashlib
+          import sys
+
+          root = Path(sys.argv[1])
+          report = Path(sys.argv[2])
+          libs = sorted((root / "jni" / "arm64-v8a").glob("*.so"))
+          if not libs:
+              raise SystemExit("AAR contains no ARM64 native libraries.")
+          lines = [
+              "Llamatik source tag: v1.10.1",
+              "Target ABI: arm64-v8a",
+              "Requested CMake flags: -DGGML_VULKAN=ON -DSD_VULKAN=ON",
+              "Native libraries:",
+          ]
+          vulkan_backend = root / "jni" / "arm64-v8a" / "libggml-vulkan.so"
+          if not vulkan_backend.is_file() or vulkan_backend.stat().st_size < 1_000_000:
+              raise SystemExit("The expected GGML Vulkan backend shared library is missing or implausibly small.")
+          for lib in libs:
+              data = lib.read_bytes()
+              digest = hashlib.sha256(data).hexdigest()
+              lines.append(f"- {lib.name}: {len(data)} bytes; SHA-256 {digest}")
+          lines.append("Verified backend: libggml-vulkan.so is packaged for arm64-v8a.")
+          lines.append("Scope: this verifies the GGML Vulkan backend build for the LLM native stack only.")
+          lines.append("Stable Diffusion/image GPU execution is NOT verified by this AAR.")
+          lines.append("Runtime GPU inference on a physical phone is NOT verified by this build.")
+          report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print("\n".join(lines))
+          PY
+
+          GGML_CACHE_COUNT=0
+          SD_CACHE_COUNT=0
+          while IFS= read -r cache; do
+            if grep -Fqx 'GGML_VULKAN:BOOL=ON' "$cache"; then
+              GGML_CACHE_COUNT=$((GGML_CACHE_COUNT + 1))
+            fi
+            if grep -Fqx 'SD_VULKAN:BOOL=ON' "$cache"; then
+              SD_CACHE_COUNT=$((SD_CACHE_COUNT + 1))
+            fi
+          done < <(find library -name CMakeCache.txt -type f)
+          if [[ "$GGML_CACHE_COUNT" -eq 0 || "$SD_CACHE_COUNT" -eq 0 ]]; then
+            echo "::error::Native CMake caches must confirm both GGML_VULKAN=ON and SD_VULKAN=ON."
+            find library -name CMakeCache.txt -type f -print
+            exit 1
+          fi
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          LLVM_READELF="$SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          JNI_LIBRARY="$RUNNER_TEMP/llamatik-aar/jni/arm64-v8a/libllama_jni.so"
+          "$LLVM_READELF" -d "$JNI_LIBRARY" | grep -F 'libggml-vulkan.so' >/dev/null
+          "$LLVM_READELF" -Ws "$JNI_LIBRARY" | grep -E 'Java_com_llamatik_library_platform_StableDiffusionBridge_(initModel|txt2img)' >/dev/null
+          echo "Confirmed GGML_VULKAN=ON in $GGML_CACHE_COUNT cache(s), SD_VULKAN=ON in $SD_CACHE_COUNT cache(s), and the StableDiffusion JNI library links the Vulkan backend."
+          (cd "$(dirname "$AAR")" && sha256sum "$(basename "$AAR")") | tee "$RUNNER_TEMP/llamatik-aar-sha256.txt"
+
+      - name: Upload Vulkan AAR and verification report
+        uses: actions/upload-artifact@v7
+        with:
+          name: sazehban-llamatik-vulkan-arm64-v1.10.1-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/llamatik/library/build/outputs/aar/library-release.aar
+            ${{ runner.temp }}/llamatik-vulkan-report.txt
+            ${{ runner.temp }}/llamatik-aar-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

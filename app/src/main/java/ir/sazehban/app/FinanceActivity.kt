@@ -624,7 +624,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
                     }
                 },modifier=Modifier.fillMaxWidth()){Text(tr("ذخیره پیش‌نویس استادکار"))}
                 }
-                                Divider()
+                                HorizontalDivider()
                 Text(tr("ثبت هر مرحله پرداخت"),style=MaterialTheme.typography.titleMedium)
                 filteredContracts.forEach{c->Card(shape = RoundedCornerShape(18.dp), elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) { Column(Modifier.fillMaxWidth().padding(12.dp)){Text(c.name+" — "+c.trade,style=MaterialTheme.typography.titleSmall);val contractPaid = payments.filter { it.contractorId == c.id && it.settled }.fold(BigInteger.ZERO) { sum, item -> sum.add(BigInteger.valueOf(item.amount)) }; val contractBalance = BigInteger.valueOf(c.total).subtract(contractPaid); Text(tr("قرارداد: ")+financeMoney(c.total)+" ریال | پرداخت‌شده: "+financeMoney(contractPaid)+" | "+(if(contractBalance.signum()>=0) tr("مانده: ") + financeMoney(contractBalance) + " ریال" else tr("اضافه‌پرداخت: ") + financeMoney(contractBalance.negate()) + " ریال"))
                     Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={selectedContract=c.id;showPaymentForm=true}){Text(if(selectedContract==c.id && showPaymentForm)tr("فرم پرداخت باز است") else tr("＋ ثبت پرداخت"))};TextButton(onClick={notice="حذف پرونده مالی تا فعال‌شدن گردش تأیید و سابقه ممیزی غیرفعال است."}, enabled=false){Text(tr("حذف قفل است"))}}

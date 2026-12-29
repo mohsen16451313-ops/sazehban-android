@@ -51,19 +51,56 @@ class SazehbanSpeechModelInstaller(context: Context) {
     private fun directoryFor(voice: PersianSpeechVoice) =
         File(root, voice.modelFileName.removeSuffix(".onnx"))
 
-    fun installedModel(voiceId: String = PersianSpeechVoices.DEFAULT_ID): InstalledPersianSpeechModel? {
-        val voice = PersianSpeechVoices.find(voiceId)
-        val directory = directoryFor(voice)
-        val model = File(directory, voice.modelFileName)
+    private data class SpeechAssets(
+        val model: File,
+        val tokens: File,
+        val phonemeData: File
+    )
+
+    /**
+     * Resolve a complete voice bundle whether the user selected the model
+     * directory itself or a release archive wrapper containing that directory.
+     * Ambiguous duplicate model files are rejected rather than guessed.
+     */
+    private fun resolveAssets(base: File, voice: PersianSpeechVoice): SpeechAssets? {
+        if (!base.isDirectory) return null
+        val matches = mutableListOf<File>()
+        fun visit(directory: File, depth: Int) {
+            if (depth > 12 || matches.size > 1) return
+            directory.listFiles()?.forEach { child ->
+                if (child.isDirectory) visit(child, depth + 1)
+                else if (child.isFile && child.name == voice.modelFileName) matches += child
+            }
+        }
+        visit(base, 0)
+        val model = matches.singleOrNull() ?: return null
+        val directory = model.parentFile ?: return null
         val tokens = File(directory, "tokens.txt")
         val phonemeData = File(directory, "espeak-ng-data")
-        if (!model.isFile || model.length() < 10_000_000L ||
+        if (!model.isFile || model.length() !in 10_000_000L..180_000_000L ||
             !tokens.isFile || tokens.length() < 100L || !phonemeData.isDirectory
         ) return null
+        return SpeechAssets(model, tokens, phonemeData)
+    }
+
+    /** Fast structural check for UI state; deliberately does not hash large model files. */
+    fun hasInstalledModel(voiceId: String = PersianSpeechVoices.DEFAULT_ID): Boolean {
+        val voice = PersianSpeechVoices.find(voiceId)
+        return resolveAssets(directoryFor(voice), voice) != null
+    }
+
+    /** Full model fingerprint is calculated only when a worker prepares inference. */
+    fun installedModel(voiceId: String = PersianSpeechVoices.DEFAULT_ID): InstalledPersianSpeechModel? {
+        val voice = PersianSpeechVoices.find(voiceId)
+        val assets = resolveAssets(directoryFor(voice), voice) ?: return null
         return InstalledPersianSpeechModel(
-            voice.id, voice.displayName, directory, model, tokens, phonemeData, sha256(model)
+            voice.id, voice.displayName, assets.model.parentFile ?: directoryFor(voice),
+            assets.model, assets.tokens, assets.phonemeData, sha256(assets.model)
         )
     }
+
+    fun installedVoiceIds(): Set<String> =
+        PersianSpeechVoices.all.filter { hasInstalledModel(it.id) }.mapTo(linkedSetOf()) { it.id }
 
     fun installedModels(): List<InstalledPersianSpeechModel> =
         PersianSpeechVoices.all.mapNotNull { installedModel(it.id) }
@@ -76,6 +113,16 @@ class SazehbanSpeechModelInstaller(context: Context) {
         val target = directoryFor(voice)
         require(root.mkdirs() || root.isDirectory) { "ساخت پوشه مدل‌های گفتار ناموفق بود." }
         val staging = File(root, target.name + ".importing")
+        val old = File(root, target.name + ".previous")
+        // Recover an interrupted prior import before starting another transaction.
+        if (old.exists()) {
+            if (!target.exists() || installedModel(voice.id) == null) {
+                if (target.exists()) deleteRecursively(target)
+                require(old.renameTo(target)) { "بازیابی نسخه قبلی صدای فارسی ناموفق بود." }
+            } else {
+                deleteRecursively(old)
+            }
+        }
         deleteRecursively(staging)
         require(staging.mkdirs()) { "ساخت پوشه موقت مدل گفتار ناموفق بود." }
         var totalBytes = 0L
@@ -132,34 +179,52 @@ class SazehbanSpeechModelInstaller(context: Context) {
             val rootId = DocumentsContract.getTreeDocumentId(treeUri)
             val rootUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
             copyDirectory(rootUri, staging, 0)
-            val model = File(staging, voice.modelFileName)
-            val tokens = File(staging, "tokens.txt")
-            val phonemeData = File(staging, "espeak-ng-data")
-            require(model.isFile && model.length() in 10_000_000L..180_000_000L) {
-                "فایل ${voice.modelFileName} در پوشه انتخاب‌شده نیست یا اندازه آن نامعتبر است."
+            require(resolveAssets(staging, voice) != null) {
+                "مدل ${voice.modelFileName}، فایل tokens.txt و پوشه espeak-ng-data در یک پوشه معتبر پیدا نشدند؛ پوشه کامل مدل را انتخاب کنید."
             }
-            require(tokens.isFile && tokens.length() >= 100L && phonemeData.isDirectory) {
-                "فایل tokens.txt یا پوشه espeak-ng-data پیدا نشد؛ پوشه کامل مدل را انتخاب کنید."
+            var previousMoved = false
+            var newTargetInstalled = false
+            var committed = false
+            try {
+                if (target.exists()) {
+                    require(target.renameTo(old)) { "نگهداری نسخه قبلی صدا ناموفق بود." }
+                    previousMoved = true
+                }
+                require(staging.renameTo(target)) {
+                    "انتقال مدل صدا به حافظه خصوصی سازه‌بان ناموفق بود."
+                }
+                newTargetInstalled = true
+                val installed = requireNotNull(installedModel(voice.id)) {
+                    "اعتبارسنجی نهایی صدای انتخاب‌شده ناموفق بود."
+                }
+                committed = true
+                // Cleanup is post-commit and must never invalidate a verified new model.
+                runCatching { deleteRecursively(old) }
+                installed
+            } catch (error: Exception) {
+                runCatching { deleteRecursively(staging) }
+                if (!committed) {
+                    if (newTargetInstalled && target.exists()) {
+                        runCatching { deleteRecursively(target) }
+                    }
+                    if (previousMoved && old.exists() && !old.renameTo(target)) {
+                        error.addSuppressed(
+                            IllegalStateException("بازیابی نسخه قبلی صدای فارسی ناموفق بود.")
+                        )
+                    }
+                }
+                throw error
             }
-            val old = File(root, target.name + ".previous")
-            deleteRecursively(old)
-            if (target.exists()) require(target.renameTo(old)) { "نگهداری نسخه قبلی صدا ناموفق بود." }
-            if (!staging.renameTo(target)) {
-                if (old.exists()) old.renameTo(target)
-                error("انتقال مدل صدا به حافظه خصوصی سازه‌بان ناموفق بود.")
-            }
-            deleteRecursively(old)
-            requireNotNull(installedModel(voice.id)) { "اعتبارسنجی نهایی صدای انتخاب‌شده ناموفق بود." }
         } catch (error: Exception) {
-            deleteRecursively(staging)
+            runCatching { deleteRecursively(staging) }
             throw error
         }
     }
 
     fun statusText(voiceId: String = PersianSpeechVoices.DEFAULT_ID): String {
         val voice = PersianSpeechVoices.find(voiceId)
-        return if (installedModel(voice.id) != null) {
-            "صدای ${voice.displayName} در حافظه خصوصی سازه‌بان نصب و آماده اجراست؛ بدون اینترنت."
+        return if (hasInstalledModel(voice.id)) {
+            "مدل صدای ${voice.displayName} وارد شده است؛ سازگاری و اجرای واقعی آن باید با آزمون زنده تأیید شود."
         } else {
             "مدل صدای ${voice.displayName} هنوز وارد نشده است؛ موتور گفتار دستگاه استفاده نمی‌شود."
         }
@@ -202,6 +267,21 @@ object PersianSpeechTextNormalizer {
 }
 
 class SazehbanLocalSpeechRuntime {
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") {
+            "%02x".format(Locale.ROOT, it.toInt() and 0xff)
+        }
+    }
+
     suspend fun synthesizeToWav(
         model: InstalledPersianSpeechModel,
         text: String,
@@ -214,8 +294,13 @@ class SazehbanLocalSpeechRuntime {
         require(normalized.length <= 8_000) { "متن برای یک نوبت گویندگی بیش از حد طولانی است؛ آن را به چند بخش تقسیم کنید." }
         require(speed in 0.80f..1.20f) { "سرعت گفتار خارج از محدوده امن است." }
         require(threads in 1..4) { "تعداد رشته‌های پردازشی نامعتبر است." }
-        require(model.modelFile.isFile && model.tokensFile.isFile && model.phonemeDataDirectory.isDirectory) {
+        require(model.modelFile.isFile && model.tokensFile.isFile &&
+            model.tokensFile.length() >= 100L && model.phonemeDataDirectory.isDirectory
+        ) {
             "مدل گفتار محلی کامل نیست؛ آن را دوباره وارد کنید."
+        }
+        require(sha256(model.modelFile).equals(model.sha256, ignoreCase = true)) {
+            "هش فایل مدل گفتار تغییر کرده است؛ مدل را دوباره وارد کنید."
         }
 
         output.parentFile?.mkdirs()

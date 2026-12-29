@@ -79,7 +79,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 val candidate = Engine(
                     EngineConfig(
                         modelPath = path,
-                        backend = Backend.CPU(),
+                        backend = Backend.GPU(),
                         cacheDir = appContext.cacheDir.absolutePath
                     )
                 )
@@ -90,7 +90,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 } catch (error: Exception) {
                     candidate.close()
                     throw IllegalStateException(
-                        "بارگذاری مدل محلی ناموفق بود؛ فضای حافظه یا سازگاری مدل را بررسی کنید.",
+                        "راه‌اندازی مدل روی GPU محلی ناموفق بود؛ پشتیبانی GPU/OpenCL و حافظه آزاد را بررسی کنید. سازه‌بان به CPU سوییچ نمی‌کند.",
                         error
                     )
                 }
@@ -109,7 +109,15 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
             val configuration = ConversationConfig(
                 systemInstruction = Contents.of(systemInstruction),
                 initialMessages = previousMessages,
-                tools = listOf(tool(SazehbanReadOnlyToolSet(projectEvidence, specialistReports))),
+                // Qwen3's LiteRT chat template indexes the first message when tool schemas are present.
+                // On an empty first-turn history, conversation creation can fail before
+                // the user's prompt is sent. Project evidence is already grounded into
+                // systemInstruction, so enable read-only tools only after a real turn.
+                tools = if (previousMessages.isNotEmpty()) {
+                    listOf(tool(SazehbanReadOnlyToolSet(projectEvidence, specialistReports)))
+                } else {
+                    emptyList()
+                },
                 samplerConfig = SamplerConfig(topK = 40, topP = 0.9, temperature = 0.25),
                 thinkingConfig = ThinkingConfig(enableThinking = false, thinkingTokenBudget = 0),
                 maxOutputToken = 1024

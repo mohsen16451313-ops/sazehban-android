@@ -35,6 +35,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ir.sazehban.app.creative.CreativeOrchestratorFactory
+import ir.sazehban.app.creative.CreativeEngineRegistry
+import ir.sazehban.app.creative.CreativeResourceBudget
+import ir.sazehban.app.creative.CreativeTaskSpec
+import java.util.UUID
+import java.io.File
 
 private data class NormalizedPlanPoint(val x: Float, val y: Float)
 
@@ -58,6 +67,7 @@ class PlanMeasurementActivity : ComponentActivity() {
 @Composable
 private fun PlanMeasurementScreen(project: String) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val planPointColor = MaterialTheme.colorScheme.primary
     val planLineColor = MaterialTheme.colorScheme.tertiary
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -69,6 +79,42 @@ private fun PlanMeasurementScreen(project: String) {
     var metersPerPixel by remember { mutableStateOf<Double?>(null) }
     var message by remember { mutableStateOf("") }
     var savedCount by remember { mutableIntStateOf(0) }
+    var dxfUri by remember { mutableStateOf<Uri?>(null) }
+    var dxfBusy by remember { mutableStateOf(false) }
+    var dxfStatus by remember { mutableStateOf("برای برداشت اولیه، فایل DXF با واحد مشخص انتخاب کنید.") }
+    var dxfReport by remember { mutableStateOf("") }
+    var dxfPreview by remember { mutableStateOf<Bitmap?>(null) }
+
+    // Bitmap ownership follows Compose state: replaced previews and screen teardown
+    // release their native pixel buffers instead of accumulating memory.
+    DisposableEffect(bitmap) {
+        val ownedBitmap = bitmap
+        onDispose {
+            if (ownedBitmap != null && !ownedBitmap.isRecycled) ownedBitmap.recycle()
+        }
+    }
+    DisposableEffect(dxfPreview) {
+        val ownedPreview = dxfPreview
+        onDispose {
+            if (ownedPreview != null && !ownedPreview.isRecycled) ownedPreview.recycle()
+        }
+    }
+    var ifcUri by remember { mutableStateOf<Uri?>(null) }
+    var ifcBusy by remember { mutableStateOf(false) }
+    var ifcStatus by remember { mutableStateOf("برای بررسی ساختار، فایل IFC با فرمت STEP انتخاب کنید.") }
+    var ifcReport by remember { mutableStateOf("") }
+    val ifcPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        ifcUri = uri
+        ifcReport = ""
+        if (uri != null) ifcStatus = "فایل IFC انتخاب شد؛ ساختار STEP و واحدها هنگام تحلیل بررسی می‌شوند."
+    }
+
+    val dxfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        dxfUri = uri
+        dxfReport = ""
+        dxfPreview = null
+        if (uri != null) dxfStatus = "فایل DXF انتخاب شد؛ واحد فایل هنگام تحلیل اعتبارسنجی می‌شود."
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -228,5 +274,124 @@ private fun PlanMeasurementScreen(project: String) {
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodySmall
         )
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("برداشت اولیه از فایل CAD (DXF)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("پشتیبانی فعلی: LINE، LWPOLYLINE، CIRCLE، ARC و TEXT. واحد نامشخص یا ناشناخته حدس زده نمی‌شود.")
+                Button(onClick = { dxfPicker.launch(arrayOf("application/dxf", "application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (dxfUri == null) "انتخاب فایل DXF" else "تغییر فایل DXF")
+                }
+                Button(
+                    enabled = dxfUri != null && !dxfBusy,
+                    onClick = {
+                        val uri = dxfUri ?: return@Button
+                        dxfBusy = true
+                        dxfStatus = "در حال تحلیل هندسه و محاسبه برداشت اولیه..."
+                        scope.launch {
+                            try {
+                                val identity = ProjectIdentity.fromProjectName(project)
+                                val report = withContext(Dispatchers.IO) {
+                                    val orchestrator = CreativeOrchestratorFactory.create(
+                                        context = context,
+                                        organizationId = identity.organizationId,
+                                        budget = CreativeResourceBudget(1, 1, 512, 0, 0),
+                                        engineRegistry = CreativeEngineRegistry()
+                                    )
+                                    try {
+                                        val task = CreativeTaskSpec(
+                                            taskId = "dxf-parse",
+                                            engineId = "cad.dxf.parse.local",
+                                            maxAttempts = 1,
+                                            idempotencyKey = UUID.randomUUID().toString(),
+                                            parameters = mapOf("sourceUri" to uri.toString())
+                                        )
+                                        val result = orchestrator.execute(identity.projectId, listOf(task))
+                                        val output = result.outputs[task.taskId]
+                                            ?: error(result.failures.joinToString { it.reason }.ifBlank { "خروجی موتور DXF دریافت نشد." })
+                                        val previewFile = File(output.outputReference)
+                                        val reportFile = File(output.metadata["reportPath"] ?: error("فایل برداشت DXF ثبت نشده است."))
+                                        val previewBitmap = BitmapFactory.decodeFile(previewFile.absolutePath)
+                                            ?: error("تصویر واقعی نقشه DXF قابل بازخوانی نیست.")
+                                        Triple(previewBitmap, reportFile.readText(Charsets.UTF_8), output.metadata["sha256"].orEmpty())
+                                    } finally { orchestrator.close() }
+                                }
+                                dxfPreview = report.first
+                                dxfReport = report.second
+                                dxfStatus = "نقشه واقعی رندر شد؛ برداشت اولیه آماده بررسی است. شناسه صحت تصویر: ${report.third.take(12)}"
+                            } catch (error: Exception) {
+                                dxfStatus = "تحلیل DXF ناموفق بود: ${error.message ?: "خطای نامشخص"}"
+                            } finally { dxfBusy = false }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (dxfBusy) "در حال تحلیل..." else "تحلیل و محاسبه برداشت") }
+                Text(dxfStatus, color = if (dxfStatus.startsWith("تحلیل DXF ناموفق")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                dxfPreview?.let { preview ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("پیش‌نمایش واقعی نقشه CAD", fontWeight = FontWeight.SemiBold)
+                            androidx.compose.foundation.Image(
+                                bitmap = preview.asImageBitmap(),
+                                contentDescription = "رندر واقعی نقشه DXF",
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                            )
+                        }
+                    }
+                }
+                if (dxfReport.isNotBlank()) Text(dxfReport, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("بررسی ساختار مدل BIM (IFC)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("استخراج آفلاین پروژه، ساختمان، طبقات، فضاها، عناصر شناخته‌شده، روابط فضایی و فراداده واحدها. این نسخه هندسه سه‌بعدی یا متره مصالح تولید نمی‌کند.")
+                Button(onClick = { ifcPicker.launch(arrayOf("application/octet-stream", "application/step", "model/ifc", "*/*")) },
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(if (ifcUri == null) "انتخاب فایل IFC" else "تغییر فایل IFC")
+                }
+                Button(
+                    enabled = ifcUri != null && !ifcBusy,
+                    onClick = {
+                        val uri = ifcUri ?: return@Button
+                        ifcBusy = true
+                        ifcStatus = "در حال خواندن ساختار IFC و کنترل روابط..."
+                        scope.launch {
+                            try {
+                                val identity = ProjectIdentity.fromProjectName(project)
+                                val report = withContext(Dispatchers.IO) {
+                                    val orchestrator = CreativeOrchestratorFactory.create(
+                                        context = context,
+                                        organizationId = identity.organizationId,
+                                        budget = CreativeResourceBudget(1, 1, 768, 0, 0),
+                                        engineRegistry = CreativeEngineRegistry()
+                                    )
+                                    try {
+                                        val task = CreativeTaskSpec(
+                                            taskId = "ifc-metadata",
+                                            engineId = "bim.ifc.metadata.local",
+                                            maxAttempts = 1,
+                                            idempotencyKey = UUID.randomUUID().toString(),
+                                            parameters = mapOf("sourceUri" to uri.toString())
+                                        )
+                                        val result = orchestrator.execute(identity.projectId, listOf(task))
+                                        val output = result.outputs[task.taskId]
+                                            ?: error(result.failures.joinToString { it.reason }.ifBlank { "خروجی موتور IFC دریافت نشد." })
+                                        File(output.outputReference).readText(Charsets.UTF_8)
+                                    } finally { orchestrator.close() }
+                                }
+                                ifcReport = report
+                                ifcStatus = "ساختار IFC بررسی شد؛ گزارش فقط فراداده است و متره هندسی محسوب نمی‌شود."
+                            } catch (error: Exception) {
+                                ifcStatus = "تحلیل IFC ناموفق بود: ${error.message ?: "خطای نامشخص"}"
+                            } finally { ifcBusy = false }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (ifcBusy) "در حال بررسی..." else "تحلیل ساختار IFC") }
+                Text(ifcStatus, color = if (ifcStatus.startsWith("تحلیل IFC ناموفق")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                if (ifcReport.isNotBlank()) Text(ifcReport, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }

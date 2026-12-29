@@ -19,10 +19,11 @@ import java.util.zip.ZipFile
 
 /**
  * Creates a complete local archive of the Room database, app-private documents,
- * no-backup files and non-secret SharedPreferences.
+ * recoverable app-private files and non-secret SharedPreferences. Model weights and no-backup
+ * storage are deliberately excluded: they are large/re-importable or explicitly marked sensitive.
  *
  * The archive remains in app-private storage. It is not an off-device backup.
- * The encrypted API-key preference is deliberately excluded.
+ * Authentication/session preferences and encrypted API-key material are deliberately excluded.
  */
 class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
 
@@ -84,30 +85,32 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                 addFile(zip, snapshot, "database/sazehban-local.sqlite", checksums)
 
                 val filesRoot = context.filesDir
-                addDirectory(zip, filesRoot, filesRoot, "files", checksums, setOf("automatic-backups"))
-                val noBackupRoot = context.noBackupFilesDir
-                if (noBackupRoot.exists()) {
-                    addDirectory(zip, noBackupRoot, noBackupRoot, "no-backup", checksums, emptySet())
-                }
+                addDirectory(zip, filesRoot, filesRoot, "files", checksums)
 
-                // Preserve app preferences needed to reconstruct the local workspace, but never
-                // export the encrypted API-key blob or its Keystore-bound metadata.
+                // Preserve workspace preferences, but never export authentication/session
+                // credentials or encrypted API-key material tied to Android Keystore.
                 val preferencesDir = File(context.applicationInfo.dataDir, "shared_prefs")
                 if (preferencesDir.exists()) {
-                    preferencesDir.listFiles()?.filter { it.isFile && it.name != "sazehban_ai_secure.xml" }
-                        ?.sortedBy { it.name }
-                        ?.forEach { addFile(zip, it, "shared_prefs/${it.name}", checksums) }
+                    val preferenceFiles = preferencesDir.listFiles()
+                        ?: error("خواندن تنظیمات پشتیبان ناموفق بود.")
+                    preferenceFiles.filter {
+                        it.isFile && shouldIncludePreferenceFile(it.name)
+                    }
+                        .sortedBy { it.name }
+                        .forEach { addFile(zip, it, "shared_prefs/${it.name}", checksums) }
                 }
 
                 val manifest = JSONObject()
                     .put("format", "sazehban-full-local-backup")
-                    .put("schemaVersion", 3)
+                    .put("schemaVersion", 4)
                     .put("createdAtEpochMs", System.currentTimeMillis())
                     .put("appId", context.packageName)
                     .put("database", "database/sazehban-local.sqlite")
                     .put("fileCount", checksums.length())
                     .put("files", checksums)
-                    .put("restorePolicy", "Restore is not automated by this worker; verify archive before any manual recovery.")
+                    .put("excludedRootDirectories", JSONArray(BACKUP_EXCLUDED_ROOT_DIRECTORIES.sorted()))
+                    .put("excludedData", JSONArray(listOf("noBackupFilesDir", "shared_prefs/sazehban_ai_secure.xml", "shared_prefs/sazehban_backend_connection.xml")))
+                    .put("restorePolicy", "Restore is not automated by this worker; verify archive before any manual recovery. Model weights must be re-imported.")
                 zip.putNextEntry(ZipEntry("manifest.json"))
                 zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
@@ -176,13 +179,15 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
         root: File,
         current: File,
         archivePrefix: String,
-        checksums: JSONArray,
-        excludedDirectoryNames: Set<String>
+        checksums: JSONArray
     ) {
-        current.listFiles()?.sortedBy { it.name }?.forEach { child ->
+        val children = current.listFiles()
+            ?: error("خواندن فهرست پوشه پشتیبان ناموفق بود: ${current.name}")
+        children.sortedBy { it.name }.forEach { child ->
             if (child.isDirectory) {
-                if (child.name !in excludedDirectoryNames) {
-                    addDirectory(zip, root, child, archivePrefix, checksums, excludedDirectoryNames)
+                val excluded = current == root && !shouldIncludeFilesRootDirectory(child.name)
+                if (!excluded) {
+                    addDirectory(zip, root, child, archivePrefix, checksums)
                 }
             } else if (child.isFile) {
                 val relative = child.relativeTo(root).invariantSeparatorsPath
@@ -192,8 +197,11 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
     }
 
     private fun addFile(zip: ZipOutputStream, file: File, archivePath: String, checksums: JSONArray) {
+        val initialLength = file.length()
+        val initialModified = file.lastModified()
         val digest = MessageDigest.getInstance("SHA-256")
         val entry = ZipEntry(archivePath)
+        var copied = 0L
         zip.putNextEntry(entry)
         FileInputStream(file).use { input ->
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -202,14 +210,44 @@ class AutomaticBackupWorker(context: Context, params: WorkerParameters) : Worker
                 if (count < 0) break
                 digest.update(buffer, 0, count)
                 zip.write(buffer, 0, count)
+                copied += count
             }
         }
         zip.closeEntry()
+        check(
+            copied == initialLength &&
+                file.length() == initialLength &&
+                file.lastModified() == initialModified
+        ) { "فایل هنگام پشتیبان‌گیری تغییر کرد؛ اجرای بعدی دوباره تلاش می‌کند: ${file.name}" }
         checksums.put(
             JSONObject()
                 .put("path", archivePath)
-                .put("sizeBytes", file.length())
+                .put("sizeBytes", copied)
                 .put("sha256", digest.digest().joinToString("") { "%02x".format(it) })
         )
+    }
+
+    companion object {
+        internal val BACKUP_EXCLUDED_ROOT_DIRECTORIES = setOf(
+            "automatic-backups",
+            "local-ai-models",
+            "local-diffusion-models",
+            "sazehban-asr",
+            "sazehban-speech",
+            "sazehban-ocr"
+        )
+        internal val EXCLUDED_PREFERENCE_FILES = setOf(
+            "sazehban_ai_secure.xml",
+            "sazehban_backend_connection.xml"
+        )
+        internal fun shouldIncludeFilesRootDirectory(name: String): Boolean =
+            name !in BACKUP_EXCLUDED_ROOT_DIRECTORIES
+
+        // Android AtomicFile may leave a sibling ".bak" while preferences are being
+        // committed. Exclude those transient copies as well as the primary secret XML.
+        internal fun shouldIncludePreferenceFile(name: String): Boolean =
+            EXCLUDED_PREFERENCE_FILES.none { secret ->
+                name == secret || name.startsWith("$secret.")
+            }
     }
 }

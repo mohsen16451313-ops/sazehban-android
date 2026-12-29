@@ -57,6 +57,7 @@ class DatabaseMigration16To17Test {
             raw.execSQL("DROP TABLE IF EXISTS ai_workflow_runs")
             raw.execSQL("DROP TABLE IF EXISTS creative_task_checkpoints")
             raw.execSQL("DROP TABLE IF EXISTS creative_engine_health")
+            raw.execSQL("DROP TABLE IF EXISTS creative_media_exports")
             raw.version = 16
         } finally {
             raw.close()

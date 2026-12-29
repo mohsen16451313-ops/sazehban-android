@@ -45,6 +45,7 @@ class DatabaseMigration17To19Test {
         try {
             raw.execSQL("DROP TABLE IF EXISTS creative_task_checkpoints")
             raw.execSQL("DROP TABLE IF EXISTS creative_engine_health")
+            raw.execSQL("DROP TABLE IF EXISTS creative_media_exports")
             raw.version = 17
         } finally {
             raw.close()
