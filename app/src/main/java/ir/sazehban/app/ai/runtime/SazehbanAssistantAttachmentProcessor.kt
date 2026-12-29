@@ -3,7 +3,7 @@ package ir.sazehban.app.ai.runtime
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Color
+import android.media.MediaMetadataRetriever
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -96,7 +96,10 @@ class SazehbanAssistantAttachmentProcessor(context: Context) {
                     ensureOcrModels()
                     recognizePdf(target) to "OCR فارسی/عربی صفحات PDF انجام شد؛ این نتیجه نیازمند بازبینی است"
                 }
-                mime.startsWith("video/") -> error("فایل ویدئویی دریافت شد، اما موتور استخراج فریم و تحلیل ویدئو هنوز به دستیار متصل نیست.")
+                mime.startsWith("video/") -> {
+                    val frames = inspectVideoFrames(target)
+                    frames to "حداکثر ۶ فریم نمونه‌برداری‌شده با طبقه‌بندی دیداری محلی بررسی شدند؛ این قابلیت خلاصه‌ساز کامل ویدئو یا تشخیص گفتار نیست."
+                }
                 mime.startsWith("audio/") -> error("فایل صوتی دریافت شد، اما موتور تبدیل گفتار به متن فایل هنوز به دستیار متصل نیست.")
                 else -> error("نوع فایل «$mime» برای استخراج متن پشتیبانی نمی‌شود.")
             }
@@ -107,23 +110,21 @@ class SazehbanAssistantAttachmentProcessor(context: Context) {
         }
     }
 
-    private suspend fun labelImage(file: File): String {
-        val input = InputImage.fromFilePath(app, Uri.fromFile(file))
+    private suspend fun labelImage(file: File): String =
+        labelBitmap(BitmapFactory.decodeFile(file.absolutePath) ?: error("تصویر برای طبقه‌بندی باز نشد."))
+
+    private suspend fun labelBitmap(bitmap: Bitmap): String {
         val labeler = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
         return try {
+            val input = InputImage.fromBitmap(bitmap, 0)
             val labels = suspendCancellableCoroutine<List<String>> { continuation ->
                 labeler.process(input)
                     .addOnSuccessListener { result ->
-                        if (continuation.isActive) {
-                            continuation.resume(
-                                result.asSequence()
-                                    .filter { it.confidence >= 0.55f }
-                                    .sortedByDescending { it.confidence }
-                                    .take(8)
-                                    .map { "${it.text} (${(it.confidence * 100).toInt()}٪)" }
-                                    .toList()
-                            )
-                        }
+                        if (continuation.isActive) continuation.resume(
+                            result.asSequence().filter { it.confidence >= 0.55f }
+                                .sortedByDescending { it.confidence }.take(8)
+                                .map { "${it.text} (${(it.confidence * 100).toInt()}٪)" }.toList()
+                        )
                     }
                     .addOnFailureListener { error ->
                         if (continuation.isActive) continuation.resumeWithException(error)
@@ -132,6 +133,33 @@ class SazehbanAssistantAttachmentProcessor(context: Context) {
             labels.joinToString("، ")
         } finally {
             labeler.close()
+        }
+    }
+
+    private suspend fun inspectVideoFrames(file: File): String {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.absolutePath)
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: error("مدت ویدئو قابل تشخیص نیست.")
+            require(durationMs in 1..120_000) { "فعلاً فقط ویدئوهای حداکثر ۲ دقیقه‌ای پشتیبانی می‌شوند." }
+            val frameCount = minOf(6, ((durationMs + 9_999) / 10_000).toInt().coerceAtLeast(1))
+            val output = StringBuilder()
+            for (index in 0 until frameCount) {
+                val timeMs = if (frameCount == 1) 0L else (index * durationMs / frameCount)
+                val bitmap = retriever.getFrameAtTime(timeMs * 1_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: continue
+                try {
+                    val labels = labelBitmap(bitmap)
+                    output.append("فریم حدود ").append(timeMs / 1000).append(" ثانیه: ")
+                        .append(labels.ifBlank { "برچسبی با اطمینان کافی پیدا نشد." }).append("\\n")
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            return output.toString().take(maxExtractedChars).ifBlank { "فریمی برای تحلیل استخراج نشد." }
+        } finally {
+            retriever.release()
         }
     }
 
