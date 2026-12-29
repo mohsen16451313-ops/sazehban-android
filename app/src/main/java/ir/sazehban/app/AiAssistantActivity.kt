@@ -60,6 +60,7 @@ import ir.sazehban.app.ai.runtime.SazehbanLocalDiffusionRuntime
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelCatalog
 import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
+import ir.sazehban.app.ai.runtime.SazehbanAssistantAttachmentProcessor
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
 import ir.sazehban.app.ai.runtime.SazehbanLocalOnlyPolicy
