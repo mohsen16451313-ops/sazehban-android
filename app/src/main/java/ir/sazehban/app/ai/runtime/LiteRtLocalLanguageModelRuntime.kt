@@ -55,6 +55,22 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
     private var loadedModelPath: String? = null
     private val verifiedHashes = mutableSetOf<String>()
 
+    enum class ActiveBackend { GPU, CPU, NOT_INITIALIZED }
+
+    @Volatile
+    var activeBackend: ActiveBackend = ActiveBackend.NOT_INITIALIZED
+        private set
+
+    @Volatile
+    private var gpuFallbackReason: String? = null
+
+    fun executionStatusText(): String = when (activeBackend) {
+        ActiveBackend.GPU -> "شتاب‌دهی GPU در اجرای مدل فعال شد."
+        ActiveBackend.CPU -> "GPU روی این دستگاه/مدل راه‌اندازی نشد؛ اجرای امن با CPU ادامه یافت." +
+            (gpuFallbackReason?.let { " علت فنی: $it" } ?: "")
+        ActiveBackend.NOT_INITIALIZED -> "موتور مدل هنوز راه‌اندازی نشده است."
+    }
+
     suspend fun generate(
         model: InstalledLocalAiModel,
         systemInstruction: String,
@@ -76,23 +92,61 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 engine?.close()
                 engine = null
                 loadedModelPath = null
-                val candidate = Engine(
+                // Prefer the real LiteRT-LM GPU backend. Android requires the
+                // vendor OpenCL runtime; unsupported devices fall back explicitly to CPU.
+                val gpuCandidate = Engine(
                     EngineConfig(
                         modelPath = path,
-                        backend = Backend.CPU(),
+                        backend = Backend.GPU(),
                         cacheDir = appContext.cacheDir.absolutePath
                     )
                 )
+                var gpuError: Throwable? = null
                 try {
-                    candidate.initialize()
-                    engine = candidate
+                    gpuCandidate.initialize()
+                    engine = gpuCandidate
                     loadedModelPath = path
+                    activeBackend = ActiveBackend.GPU
+                    gpuFallbackReason = null
                 } catch (error: Exception) {
-                    candidate.close()
-                    throw IllegalStateException(
-                        "بارگذاری مدل محلی ناموفق بود؛ فضای حافظه یا سازگاری مدل را بررسی کنید.",
-                        error
+                    gpuError = error
+                    runCatching { gpuCandidate.close() }
+                } catch (error: LinkageError) {
+                    gpuError = error
+                    runCatching { gpuCandidate.close() }
+                }
+
+                if (engine == null) {
+                    gpuFallbackReason = gpuError?.message?.take(240)
+                        ?: gpuError?.javaClass?.simpleName
+                        ?: "GPU backend در دسترس نیست."
+                    val cpuCandidate = Engine(
+                        EngineConfig(
+                            modelPath = path,
+                            backend = Backend.CPU(),
+                            cacheDir = appContext.cacheDir.absolutePath
+                        )
                     )
+                    try {
+                        cpuCandidate.initialize()
+                        engine = cpuCandidate
+                        loadedModelPath = path
+                        activeBackend = ActiveBackend.CPU
+                    } catch (cpuError: Exception) {
+                        runCatching { cpuCandidate.close() }
+                        activeBackend = ActiveBackend.NOT_INITIALIZED
+                        throw IllegalStateException(
+                            "راه‌اندازی GPU و CPU ناموفق بود؛ سازگاری مدل و فضای حافظه را بررسی کنید.",
+                            cpuError
+                        )
+                    } catch (cpuError: LinkageError) {
+                        runCatching { cpuCandidate.close() }
+                        activeBackend = ActiveBackend.NOT_INITIALIZED
+                        throw IllegalStateException(
+                            "کتابخانه بومی اجرای مدل در دسترس نیست.",
+                            cpuError
+                        )
+                    }
                 }
             }
 
@@ -158,6 +212,8 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
         runCatching { engine?.close() }
         engine = null
         loadedModelPath = null
+        activeBackend = ActiveBackend.NOT_INITIALIZED
+        gpuFallbackReason = null
         verifiedHashes.clear()
     }
 }
