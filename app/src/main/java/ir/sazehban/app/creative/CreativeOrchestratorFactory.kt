@@ -40,6 +40,38 @@ object CreativeOrchestratorFactory {
         )
     }
 
+
+    /**
+     * Creates a conservative device-aware budget for local Android execution.
+     * GPU units remain logical scheduler tokens until a concrete GPU adapter
+     * reports supported execution capacity; this method never invents GPU cores.
+     */
+    fun createForDevice(
+        context: Context,
+        organizationId: String,
+        engineRegistry: CreativeEngineRegistry,
+        retryBaseDelayMs: Long = 150L,
+        maxConsecutiveEngineFailures: Int = 3,
+        circuitCooldownMs: Long = 30_000L
+    ): CreativeOrchestrator {
+        val app = context.applicationContext
+        val activityManager = app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val budget = CreativeAdaptiveBudgetPolicy.forDevice(
+            availableProcessors = Runtime.getRuntime().availableProcessors(),
+            memoryClassMb = activityManager.memoryClass,
+            lowRamDevice = activityManager.isLowRamDevice
+        )
+        return create(
+            context = app,
+            organizationId = organizationId,
+            budget = budget,
+            engineRegistry = engineRegistry,
+            retryBaseDelayMs = retryBaseDelayMs,
+            maxConsecutiveEngineFailures = maxConsecutiveEngineFailures,
+            circuitCooldownMs = circuitCooldownMs
+        )
+    }
+
     /**
      * Convenience composition root for capability-routed providers.
      * Each map entry is routeId -> required provider capability. Task specs
