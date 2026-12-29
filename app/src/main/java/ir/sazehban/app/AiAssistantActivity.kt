@@ -205,29 +205,35 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             historyRepository.recentSessions(AiChatHistoryScope.LOCAL_ORGANIZATION_ID, historyProjectKey)
         }
     }
-    val recommendedLanguageModel = remember { SazehbanLocalModelCatalog.models.firstOrNull { it.id == "qwen3-0.6b-int4" } }
-    val modelFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                modelStatus = "در حال بررسی و انتقال مدل به حافظه خصوصی برنامه…"
-                try {
-                    installedModel = modelInstaller.importModel(uri)
-                    localLanguageModel.close()
-                    modelStatus = modelInstaller.statusText()
-                    status = "مدل محلی نصب شد؛ آزمون بعدی، راه‌اندازی و پاسخ‌دهی GPU را بررسی می‌کند."
-                } catch (error: Exception) {
-                    modelStatus = error.message ?: "نصب مدل ناموفق بود."
-                    status = modelStatus
-                }
+    LaunchedEffect(Unit) {
+        try {
+            modelStatus = if (installedModel == null) {
+                "سازه‌بان در حال دریافت و نصب خودکار مدل زبانی رسمی است…"
+            } else {
+                "مدل محلی موجود است؛ در حال آزمون واقعی GPU…"
             }
-        }
-    }
-    val diffusionModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            diffusionModelStatus = "در حال بررسی فایل مدل تصویر…"
-            runCatching { diffusionInstaller.importModel(uri) }
-                .onSuccess { diffusionModelStatus = diffusionInstaller.statusText() }
-                .onFailure { diffusionModelStatus = it.message ?: "ورود مدل تصویر ناموفق بود." }
+            val model = installedModel ?: modelInstaller.autoInstallRecommendedModel().also {
+                installedModel = it
+            }
+            modelTestStatus = "در حال اجرای آزمون پاسخ فارسی با موتور GPU…"
+            val probe = localLanguageModel.generate(
+                model = model,
+                systemInstruction = "تو دستیار هوشمند سازه‌بان هستی. فقط فارسی روان و دقیق پاسخ بده.",
+                prompt = "برای آزمون داخلی فقط بنویس: سازه‌بان آماده است.",
+                history = emptyList(),
+                projectEvidence = "",
+                specialistReports = ""
+            )
+            check(probe.isNotBlank()) { "آزمون زنده مدل پاسخ خالی برگرداند." }
+            modelTestStatus = "آزمون واقعی پاسخ فارسی موفق شد."
+            modelStatus = "مدل رسمی نصب و صحت‌سنجی شد؛ موتور GPU پاسخ واقعی تولید کرد."
+            status = "موتور گفت‌وگوی محلی آماده است."
+        } catch (error: Exception) {
+            val message = error.message ?: "آماده‌سازی خودکار مدل یا آزمون GPU ناموفق بود."
+            modelStatus = message
+            modelTestStatus = "آماده‌بودن مدل تأیید نشد."
+            status = message
+            showAdvancedTools = true
         }
     }
     val speechModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
@@ -748,10 +754,6 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     Box {
                         IconButton(onClick = { showQuickMenu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
                         DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("تنظیم مدل هوش مصنوعی") },
-                                onClick = { showAdvancedTools = !showAdvancedTools; showQuickMenu = false }
-                            )
                         }
                     }
                 }
@@ -771,39 +773,16 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                         Text("LOCAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                     Text(modelStatus, style = MaterialTheme.typography.bodySmall)
-                    Text(diffusionModelStatus, style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(
-                        onClick = { diffusionModelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy
-                    ) { Text("واردکردن مدل تصویر محلی") }
-                    SazehbanLocalModelCatalog.models.forEach { descriptor ->
-                        Text(
-                            "${descriptor.displayName} · ${descriptor.estimatedSizeLabel} · RAM پیشنهادی ${descriptor.minRecommendedRamBytes / (1024L * 1024L * 1024L)}GB",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(modelTestStatus, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "موتور تصویر تا زمان انتخاب و اعتبارسنجی خودکار یک مدل سازگار، آماده اعلام نمی‌شود.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = { modelFilePicker.launch(arrayOf("*/*")) },
-                            modifier = Modifier.weight(1f),
-                            enabled = !busy && !testingLocalModel
-                        ) { Text("واردکردن فایل مدل") }
-                        OutlinedButton(
-                            onClick = {
-                                recommendedLanguageModel?.let { descriptor ->
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(descriptor.modelCardUrl)))
-                                    }.onFailure { status = "بازکردن صفحه رسمی مدل ممکن نشد." }
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            enabled = !busy && recommendedLanguageModel != null
-                        ) { Text("صفحه رسمی دریافت مدل") }
                         Button(
                             onClick = {
                                 val model = installedModel
