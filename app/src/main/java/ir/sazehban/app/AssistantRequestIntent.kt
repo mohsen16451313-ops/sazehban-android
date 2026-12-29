@@ -35,9 +35,9 @@ internal object AssistantRequestIntent {
         .trim()
 
     private val CREATE_ACTION = Regex(
-        "(بساز|بسازید|تولید\\s*کن|درست\\s*کن|ایجاد\\s*کن|طراحی\\s*کن|\\bcreate\\b|\\bgenerate\\b|\\bmake\\b|\\bdesign\\b)"
+        "(بساز|بسازید|تولید\\s*کن|درست\\s*کن|ایجاد\\s*کن|طراحی\\s*کن|رندر\\s*(?:بگیر|بساز|کن)|\\bcreate\\b|\\bgenerate\\b|\\bmake\\b|\\bdesign\\b|\\brender\\b)"
     )
     private val GIF_MEDIA = Regex("(گیف|gif)")
     private val VIDEO_MEDIA = Regex("(فیلم|ویدئو|ویدیو|انیمیشن|کلیپ|موشن)")
-    private val IMAGE_MEDIA = Regex("(تصویر|عکس|پوستر|طرح\\s*گرافیکی|رندر\\s*تصویری|illustration|image|photo|poster)")
+    private val IMAGE_MEDIA = Regex("(تصویر|عکس|پوستر|طرح\\s*گرافیکی|رندر(?:\\s*تصویری)?|نمای\\s*(?:ساختمان|معماری)|طراحی\\s*نما|طرح\\s*سه\\s*بعدی|مدل\\s*سه\\s*بعدی|illustration|image|photo|poster)")
 }
