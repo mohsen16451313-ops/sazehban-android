@@ -300,6 +300,51 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         }
     }
 
+    val languageModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            modelStatus = "در حال واردکردن مدل زبانی محلی…"
+            modelTestStatus = "در انتظار آزمون واقعی GPU…"
+            try {
+                val model = withContext(Dispatchers.IO) { modelInstaller.importModel(uri) }
+                installedModel = model
+                val marker = "SAZEHBAN_GPU_OK_42"
+                val probe = withContext(Dispatchers.IO) {
+                    localLanguageModel.generate(
+                        model = model,
+                        systemInstruction = "تو دستیار هوشمند سازه‌بان هستی. فقط شناسه درخواستی را بدون تغییر بازنویسی کن.",
+                        prompt = "فقط این شناسه را دقیقاً بدون تغییر بازنویسی کن: $marker",
+                        history = emptyList(),
+                        projectEvidence = "",
+                        specialistReports = ""
+                    )
+                }
+                check(probe.contains(marker, ignoreCase = true)) {
+                    "آزمون زنده GPU شناسه مورد انتظار را برنگرداند."
+                }
+                modelStatus = "مدل زبانی وارد شد و آزمون واقعی GPU موفق بود."
+                modelTestStatus = "پاسخ معتبر مدل محلی دریافت شد."
+                status = "موتور گفت‌وگوی محلی آماده است."
+            } catch (error: Exception) {
+                modelStatus = error.message ?: "ورود یا اجرای مدل زبانی ناموفق بود."
+                modelTestStatus = "آماده‌بودن مدل تأیید نشد."
+                status = modelStatus
+            }
+        }
+    }
+    val diffusionModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            diffusionModelStatus = "در حال واردکردن مدل تصویر محلی…"
+            try {
+                withContext(Dispatchers.IO) { diffusionInstaller.importModel(uri) }
+                diffusionModelStatus = diffusionInstaller.statusText()
+                status = "فایل مدل تصویر وارد شد؛ سازگاری نهایی فقط با تولید PNG واقعی تأیید می‌شود."
+            } catch (error: Exception) {
+                diffusionModelStatus = error.message ?: "ورود مدل تصویر ناموفق بود."
+                status = diffusionModelStatus
+            }
+        }
+    }
+
     var startSpeechInputAction by remember { mutableStateOf<() -> Unit>({}) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startSpeechInputAction() else speechInputStatus = "بدون اجازه میکروفون، تبدیل گفتار ممکن نیست."
@@ -827,11 +872,22 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     }
                     Text(modelStatus, style = MaterialTheme.typography.bodySmall)
                     Text(modelTestStatus, style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "موتور تصویر تا زمان انتخاب و اعتبارسنجی خودکار یک مدل سازگار، آماده اعلام نمی‌شود.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text(diffusionModelStatus, style = MaterialTheme.typography.bodySmall)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { languageModelPicker.launch(arrayOf("*/*")) },
+                            modifier = Modifier.weight(1f),
+                            enabled = !busy && !testingLocalModel
+                        ) { Text("واردکردن مدل زبانی") }
+                        OutlinedButton(
+                            onClick = { diffusionModelPicker.launch(arrayOf("*/*")) },
+                            modifier = Modifier.weight(1f),
+                            enabled = !busy
+                        ) { Text("واردکردن مدل تصویر") }
+                    }
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
