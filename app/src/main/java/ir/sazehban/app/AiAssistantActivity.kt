@@ -327,6 +327,9 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     status = "رندر واقعی دریافت و در همین گفتگو نمایش داده شد."
                 } catch (error: Exception) {
                     val message = error.message ?: "تولید تصویر محلی ناموفق بود."
+                    if (message.contains("مدل تصویر محلی نصب نشده") || message.contains("checkpoint سازگار")) {
+                        showAdvancedTools = true
+                    }
                     answer = message
                     status = message
                     currentSessionId?.let { persistChatMessage(it, "ASSISTANT", message) }
