@@ -39,6 +39,7 @@ class SazehbanAssistantAttachmentProcessor(context: Context) {
     private val app = context.applicationContext
     private val root = File(app.cacheDir, "assistant-attachments")
     private val ocrRoot = File(app.filesDir, "sazehban-ocr")
+    private val persianAsr = SazehbanPersianAsrRuntime(app)
     private val maxBytes = 25L * 1024L * 1024L
     private val maxExtractedChars = 24_000
 
@@ -100,7 +101,11 @@ class SazehbanAssistantAttachmentProcessor(context: Context) {
                     val frames = inspectVideoFrames(target)
                     frames to "حداکثر ۶ فریم نمونه‌برداری‌شده با طبقه‌بندی دیداری محلی بررسی شدند؛ این قابلیت خلاصه‌ساز کامل ویدئو یا تشخیص گفتار نیست."
                 }
-                mime.startsWith("audio/") -> error("فایل صوتی دریافت شد، اما موتور تبدیل گفتار به متن فایل هنوز به دستیار متصل نیست.")
+                mime.startsWith("audio/") -> {
+                    val transcript = persianAsr.transcribeWav(target)
+                    require(transcript.isNotBlank()) { "از فایل صوتی متن قابل تشخیصی به دست نیامد." }
+                    transcript to "گفتار فارسی فایل WAV با موتور محلی Shenava/Sherpa-ONNX تبدیل به متن شد؛ متن خروجی نیازمند بازبینی است."
+                }
                 else -> error("نوع فایل «$mime» برای استخراج متن پشتیبانی نمی‌شود.")
             }
             ProcessedAssistantAttachment(name, mime, target, text.take(maxExtractedChars), "$label؛ SHA-256: $hash")
