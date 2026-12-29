@@ -160,6 +160,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         val errors = mutableListOf<String>()
         uris.take(remaining).forEach { uri ->
             runCatching {
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
                 var name = "فایل بدون نام"
                 var size = -1L
@@ -1034,7 +1035,21 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilledTonalIconButton(onClick = { startSpeechInput() }, enabled = !busy) { Text("🎙") }
-            OutlinedTextField(
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (selectedAttachments.isNotEmpty()) {
+                    Text(
+                        selectedAttachments.joinToString("، ") { it.name },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    TextButton(
+                        onClick = { selectedAttachments = emptyList(); attachmentStatus = "پیوست‌ها از پیام حذف شدند." },
+                        enabled = !busy,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    ) { Text("حذف پیوست‌ها", style = MaterialTheme.typography.labelSmall) }
+                }
+                OutlinedTextField(
                 value = prompt,
                 onValueChange = { prompt = it },
                 modifier = Modifier.weight(1f),
@@ -1046,7 +1061,8 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 keyboardActions = KeyboardActions(onSend = {
                     if (!busy && (prompt.isNotBlank() || selectedAttachments.isNotEmpty())) runRequest(prompt.trim())
                 })
-            )
+                )
+            }
             FilledIconButton(
                 onClick = { runRequest(prompt.trim()) },
                 enabled = !busy && (prompt.isNotBlank() || selectedAttachments.isNotEmpty()),
