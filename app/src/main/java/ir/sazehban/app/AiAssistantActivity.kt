@@ -182,7 +182,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
              .onFailure { errors.add(it.message ?: "خواندن مشخصات پیوست ناموفق بود.") }
         }
         selectedAttachments = (selectedAttachments + accepted).take(5)
-        attachmentStatus = when { errors.isNotEmpty() -> errors.joinToString(" "); accepted.isNotEmpty() -> "${accepted.size} پیوست اضافه شد؛ متن تصویر/PDF/فایل متنی هنگام ارسال استخراج می‌شود؛ تحلیل معنایی تصویر، ویدئو و صوت هنوز فعال نیست."; else -> "پیوست تازه‌ای انتخاب نشد." }
+        attachmentStatus = when { errors.isNotEmpty() -> errors.joinToString(" "); accepted.isNotEmpty() -> "${accepted.size} پیوست اضافه شد؛ OCR و برچسب‌گذاری محلی تصویر و نمونه‌برداری فریم ویدئو هنگام ارسال انجام می‌شود؛ تحلیل فایل صوتی هنوز فعال نیست."; else -> "پیوست تازه‌ای انتخاب نشد." }
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addPickedAttachments(it) }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addPickedAttachments(it) }
