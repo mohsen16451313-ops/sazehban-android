@@ -42,69 +42,103 @@ class SazehbanPersianAsrRuntime(context: Context) {
         val target = File(root, name)
         val part = File(root, name + ".part")
         val meta = File(root, name + ".part.meta")
+        val backup = File(root, name + ".previous")
         var head: HttpURLConnection? = null
         try {
             head = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "HEAD"
-                connectTimeout = 20_000
-                readTimeout = 30_000
+                connectTimeout = 30_000
+                readTimeout = 45_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Sazehban-Android-ASR/1.0")
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("User-Agent", "Sazehban-Android-ASR/1.1")
             }
-            check(head.responseCode in 200..299) { "بررسی سرور مدل گفتار ناموفق بود." }
-            val etag = (head.getHeaderField("X-Linked-Etag") ?: head.getHeaderField("ETag"))?.trim()?.trim('"')
-            val sha = etag?.takeIf { it.matches(Regex("[0-9a-fA-F]{64}")) }
-                ?: error("سرور برای " + name + " شناسه SHA-256 معتبر ارائه نکرد؛ دریافت امن متوقف شد.")
-            val expected = (head.getHeaderField("X-Linked-Size") ?: head.getHeaderField("Content-Length"))?.toLongOrNull()
+            val headCode = head.responseCode
+            check(headCode in 200..299) { "بررسی سرور مدل گفتار ناموفق بود: HTTP " + headCode }
+            // Hugging Face may expose the immutable blob digest as "sha256:<hex>".
+            val rawEtag = (head.getHeaderField("X-Linked-Etag") ?: head.getHeaderField("ETag"))
+                ?.trim()?.removePrefix("W/")?.trim()?.trim('"')
+            val sha = rawEtag?.removePrefix("sha256:")?.takeIf {
+                it.matches(Regex("[0-9a-fA-F]{64}"))
+            } ?: error("سرور برای " + name + " شناسه SHA-256 معتبر ارائه نکرد؛ دریافت امن متوقف شد.")
+            val expected = (head.getHeaderField("X-Linked-Size")?.toLongOrNull()
+                ?: head.contentLengthLong).takeIf { it > 0L }
                 ?: error("اندازه رسمی " + name + " مشخص نیست.")
             require(expected in 1..maxBytes) { "اندازه فایل مدل گفتار خارج از محدوده مجاز است." }
             head.disconnect()
             head = null
-            if (target.isFile && target.length() == expected && sha256(target).equals(sha, ignoreCase = true)) {
+
+            if (target.isFile && target.length() == expected &&
+                sha256(target).equals(sha, ignoreCase = true)) {
                 onProgress("مدل " + name + " از قبل نصب و صحت‌سنجی شده است.")
                 return
             }
 
-            var offset = if (part.isFile && meta.isFile && meta.readText() == etag + "|" + expected && part.length() <= expected) part.length() else 0L
+            val expectedMeta = rawEtag + "|" + expected
+            var offset = if (part.isFile && meta.isFile &&
+                meta.readText() == expectedMeta && part.length() <= expected) part.length() else 0L
             if (offset == 0L) {
                 part.delete()
-                meta.writeText(etag + "|" + expected)
+                meta.writeText(expectedMeta)
+            } else {
+                onProgress("ادامه دریافت " + name + " از " + (offset * 100L / expected).coerceIn(0L, 99L) + "٪")
             }
+
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
+                connectTimeout = 30_000
                 readTimeout = 120_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Sazehban-Android-ASR/1.0")
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("User-Agent", "Sazehban-Android-ASR/1.1")
                 if (offset > 0L) {
                     setRequestProperty("Range", "bytes=" + offset + "-")
-                    setRequestProperty("If-Range", etag)
+                    setRequestProperty("If-Range", rawEtag)
                 }
             }
             try {
                 val code = connection.responseCode
-                if (offset > 0L && code != HttpURLConnection.HTTP_PARTIAL) {
+                val append = offset > 0L && code == HttpURLConnection.HTTP_PARTIAL
+                if (append) {
+                    val contentRange = connection.getHeaderField("Content-Range").orEmpty()
+                    check(contentRange.startsWith("bytes " + offset + "-") &&
+                        contentRange.substringAfterLast('/').toLongOrNull() == expected) {
+                        "پاسخ ادامه دانلود با اندازه و نقطه توقف قبلی مطابقت ندارد."
+                    }
+                } else {
+                    check(code == HttpURLConnection.HTTP_OK) {
+                        "دریافت مدل گفتار ناموفق بود: HTTP " + code
+                    }
+                    // A server may ignore Range and return the complete file.
+                    // Restart cleanly instead of appending duplicate bytes.
+                    offset = 0L
                     part.delete()
-                    meta.writeText(etag + "|" + expected)
-                    error("سرور ادامه دریافت را نپذیرفت؛ فایل ناقص حذف شد و دریافت باید دوباره آغاز شود.")
+                    meta.writeText(expectedMeta)
                 }
-                check(code == if (offset > 0L) HttpURLConnection.HTTP_PARTIAL else HttpURLConnection.HTTP_OK) {
-                    "دریافت مدل گفتار ناموفق بود: HTTP " + code
+
+                val contentLength = connection.getHeaderField("Content-Length")?.toLongOrNull()
+                if (contentLength != null) {
+                    check(offset + contentLength <= expected) {
+                        "حجم پاسخ سرور از اندازه رسمی مدل بیشتر است."
+                    }
                 }
-                if (offset > 0L) check(connection.getHeaderField("Content-Range").orEmpty().startsWith("bytes " + offset + "-")) {
-                    "پاسخ Range با بخش دریافت‌شده مطابقت ندارد."
-                }
+                onProgress("دریافت " + name + ": " + (offset * 100L / expected).coerceIn(0L, 99L) + "٪")
                 connection.inputStream.use { input ->
-                    FileOutputStream(part, offset > 0L).use { output ->
+                    FileOutputStream(part, append).use { output ->
                         val buffer = ByteArray(128 * 1024)
                         var total = offset
+                        var lastPercent = (total * 100L / expected).toInt()
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
-                            check(total <= expected && total <= maxBytes) { "حجم دریافتی مدل گفتار از مقدار رسمی بیشتر شد." }
+                            check(total <= expected && total <= maxBytes) {
+                                "حجم دریافتی مدل گفتار از مقدار رسمی بیشتر شد."
+                            }
                             output.write(buffer, 0, count)
-                            if (total % (8L * 1024L * 1024L) < count) {
-                                onProgress("دریافت " + name + ": " + (total / (1024L * 1024L)) + " مگابایت")
+                            val percent = (total * 100L / expected).toInt()
+                            if (percent != lastPercent) {
+                                lastPercent = percent
+                                onProgress("دریافت " + name + ": " + percent.coerceAtMost(99) + "٪")
                             }
                         }
                         output.fd.sync()
@@ -113,16 +147,40 @@ class SazehbanPersianAsrRuntime(context: Context) {
             } finally {
                 connection.disconnect()
             }
-            check(part.length() == expected) { "دریافت " + name + " ناقص است؛ فایل موقت برای ادامه نگهداری شد." }
+
+            check(part.isFile && part.length() == expected) {
+                "دریافت " + name + " ناقص است؛ فایل موقت نگهداری شد تا در اجرای بعدی ادامه یابد."
+            }
             check(sha256(part).equals(sha, ignoreCase = true)) {
                 part.delete()
                 meta.delete()
-                "اعتبار SHA-256 مدل گفتار تأیید نشد."
+                "اعتبار SHA-256 مدل گفتار تأیید نشد؛ فایل ناقص یا تغییرکرده حذف شد."
             }
-            if (target.exists()) target.delete()
-            check(part.renameTo(target)) { "نصب فایل " + name + " ناموفق بود." }
-            meta.delete()
-            onProgress("فایل " + name + " با SHA-256 تأیید و نصب شد.")
+
+            // Replace atomically and retain the previous verified model until commit succeeds.
+            if (backup.exists()) backup.delete()
+            var previousMoved = false
+            var newInstalled = false
+            try {
+                if (target.exists()) {
+                    check(target.renameTo(backup)) { "نگهداری مدل قبلی برای جایگزینی امن ناموفق بود." }
+                    previousMoved = true
+                }
+                check(part.renameTo(target)) { "نصب فایل " + name + " ناموفق بود." }
+                newInstalled = true
+                check(target.length() == expected && sha256(target).equals(sha, ignoreCase = true)) {
+                    "اعتبارسنجی نهایی فایل نصب‌شده " + name + " ناموفق بود."
+                }
+                runCatching { backup.delete() }
+                meta.delete()
+                onProgress("فایل " + name + " با SHA-256 تأیید و نصب شد.")
+            } catch (error: Exception) {
+                if (newInstalled) runCatching { target.delete() }
+                if (previousMoved && backup.exists() && !backup.renameTo(target)) {
+                    error.addSuppressed(IllegalStateException("بازیابی مدل قبلی " + name + " ناموفق بود."))
+                }
+                throw error
+            }
         } finally {
             head?.disconnect()
         }
