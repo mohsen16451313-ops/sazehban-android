@@ -66,19 +66,40 @@ object CreativeGpuPartitionPlanner {
                 val eligible = tier.filter { grants.getValue(it.engineId) < it.preferredUnits }
                 if (eligible.isEmpty()) break
                 val totalWeight = eligible.sumOf { it.weight.toLong() }
+                val roundBudget = remaining
+                val shares = eligible.map { request ->
+                    val numerator = roundBudget.toLong() * request.weight
+                    val base = (numerator / totalWeight).toInt()
+                    val remainder = numerator % totalWeight
+                    Triple(request, base, remainder)
+                }.sortedWith(
+                    compareByDescending<Triple<CreativeGpuPartitionRequest, Int, Long>> { it.third }
+                        .thenBy { it.first.engineId }
+                )
                 var progressed = false
-                for (request in eligible.sortedBy { it.engineId }) {
+                for ((request, baseShare, _) in shares) {
                     if (remaining == 0) break
-                    val share = maxOf(1, (remaining.toLong() * request.weight / totalWeight).toInt())
                     val add = minOf(
                         remaining,
                         request.preferredUnits - grants.getValue(request.engineId),
-                        share
+                        baseShare
                     )
                     if (add > 0) {
                         grants[request.engineId] = grants.getValue(request.engineId) + add
                         remaining -= add
                         progressed = true
+                    }
+                }
+                // Distribute rounding leftovers one unit at a time by largest
+                // fractional remainder, while respecting each preferred cap.
+                if (remaining > 0) {
+                    for ((request, _, _) in shares) {
+                        if (remaining == 0) break
+                        if (grants.getValue(request.engineId) < request.preferredUnits) {
+                            grants[request.engineId] = grants.getValue(request.engineId) + 1
+                            remaining--
+                            progressed = true
+                        }
                     }
                 }
                 if (!progressed) break
