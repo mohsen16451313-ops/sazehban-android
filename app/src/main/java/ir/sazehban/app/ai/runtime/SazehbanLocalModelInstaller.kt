@@ -31,6 +31,8 @@ class SazehbanLocalModelInstaller(context: Context) {
         if (!file.isFile || file.length() !in descriptor.minFileBytes..descriptor.maxFileBytes) return null
         val digest = preferences.getString("sha256", null).orEmpty()
         if (digest.length != 64) return null
+        descriptor.expectedSizeBytes?.let { if (file.length() != it) return null }
+        descriptor.expectedSha256?.let { if (!digest.equals(it, ignoreCase = true)) return null }
         return InstalledLocalAiModel(descriptor, file, digest, file.length())
     }
 
