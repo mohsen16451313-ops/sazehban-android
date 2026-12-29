@@ -82,6 +82,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Bundled on-device image labeling model; no cloud image upload is performed.
+    implementation("com.google.mlkit:image-labeling:17.0.9")
     // Optional on-device Persian/Arabic OCR; language models are downloaded on demand.
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("androidx.media3:media3-transformer:1.9.0")
