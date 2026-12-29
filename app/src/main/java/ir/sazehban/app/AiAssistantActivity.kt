@@ -364,7 +364,13 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     fun runRequest(text: String) {
         if (busy) return
         val incomingText = normalizeAssistantInput(text)
-        if (incomingText.isBlank()) { status = "متن درخواست خالی است."; return }
+        if (incomingText.isBlank() && selectedAttachments.isEmpty()) { status = "متن یا پیوستی برای ارسال انتخاب نشده است."; return }
+        if (selectedAttachments.isNotEmpty()) {
+            val names = selectedAttachments.joinToString("، ") { it.name }
+            status = "پیوست‌ها انتخاب شده‌اند: $names. موتور فعلی هنوز محتوای رسانه را به مدل گفتگو منتقل و تحلیل نمی‌کند؛ برای جلوگیری از پاسخ ساختگی، تحلیل انجام نشد."
+            answer = status
+            return
+        }
         val activeProjectName = projectName.takeIf { it.isNotBlank() }
             ?: context.getSharedPreferences("sazehban_data", android.content.Context.MODE_PRIVATE)
                 .getString("project_name", "").orEmpty()
@@ -1038,17 +1044,33 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 shape = RoundedCornerShape(24.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = {
-                    if (!busy && prompt.isNotBlank()) runRequest(prompt.trim())
+                    if (!busy && (prompt.isNotBlank() || selectedAttachments.isNotEmpty())) runRequest(prompt.trim())
                 })
             )
             FilledIconButton(
                 onClick = { runRequest(prompt.trim()) },
-                enabled = !busy && prompt.isNotBlank(),
+                enabled = !busy && (prompt.isNotBlank() || selectedAttachments.isNotEmpty()),
                 modifier = Modifier.size(50.dp)
             ) { Text(if (busy) "…" else "➤") }
             Box {
                 IconButton(onClick = { showComposerMenu = true }) { Text("＋", style = MaterialTheme.typography.titleLarge) }
                 DropdownMenu(expanded = showComposerMenu, onDismissRequest = { showComposerMenu = false }) {
+                    DropdownMenuItem(text = { Text("افزودن تصویر") }, onClick = {
+                        showComposerMenu = false
+                        imagePicker.launch(arrayOf("image/*"))
+                    })
+                    DropdownMenuItem(text = { Text("افزودن ویدئو") }, onClick = {
+                        showComposerMenu = false
+                        videoPicker.launch(arrayOf("video/*"))
+                    })
+                    DropdownMenuItem(text = { Text("افزودن فایل و سند") }, onClick = {
+                        showComposerMenu = false
+                        filePicker.launch(arrayOf("*/*"))
+                    })
+                    DropdownMenuItem(text = { Text("افزودن فایل صوتی") }, onClick = {
+                        showComposerMenu = false
+                        audioPicker.launch(arrayOf("audio/*"))
+                    })
                     DropdownMenuItem(text = { Text("گفت‌وگوی جدید") }, onClick = {
                         prompt = ""
                         answer = ""
@@ -1064,6 +1086,8 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                         pendingClarificationRequest = ""
                         currentSessionId = null
                         generatedVideoUri = null
+                        selectedAttachments = emptyList()
+                        attachmentStatus = ""
                         chatMessages = emptyList()
                         showHistory = false
                         status = "گفتگوی تازه آماده است؛ گفتگوهای قبلی در تاریخچه باقی می‌مانند."
