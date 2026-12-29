@@ -53,6 +53,12 @@ class LegacyExpenseMigrationTest {
                 "پروژه الف"
             )
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.parse(
+                """[{"title":"مبلغ رشته‌ای خارج از محدوده","amount":"9223372036854775808"}]""",
+                "پروژه الف"
+            )
+        }
     }
 
     @Test
