@@ -1052,7 +1052,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 OutlinedTextField(
                 value = prompt,
                 onValueChange = { prompt = it },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(if (pendingClarificationQuestion != null) "پاسخ خود را بنویسید…" else "پیام خود را برای سازه‌بان بنویسید…") },
                 maxLines = 4,
                 minLines = 1,
