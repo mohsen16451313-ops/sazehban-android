@@ -356,19 +356,17 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             return
         }
 
-        // Video requests are routed to the local-diffusion endpoint only when
-        // the authenticated self-hosted backend is explicitly enabled.
+        // Text-to-video is local-only by product policy. Media3 currently edits
+        // supplied assets; it is not a generative video model. Never send a
+        // video prompt to a remote endpoint or claim that an MP4 was generated.
         val asksForVideo = requestIntent == AssistantRequestIntent.Type.VIDEO
-        if (asksForVideo && !SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
-            // A chat command must never navigate away to the legacy manual studio.
-            // Until the complete prompt-to-scenes-to-video pipeline is available,
-            // fail honestly in this conversation instead of claiming an export.
+        if (asksForVideo) {
             busy = true
             prompt = ""
             generatedVideoUri = null
-            val message = "موتور تولید فیلم از متن هنوز روی این دستگاه آماده نیست؛ هیچ فیلمی ساخته نشده است."
+            val message = "تولید مولد فیلم و انیمیشن از متن هنوز در موتور محلی سازه‌بان پیاده‌سازی و آزموده نشده است. موتور MP4 فعلی فقط فایل‌های تصویری و صوتی موجود را تدوین می‌کند؛ درخواست شما به سرور ارسال نشد و هیچ فیلمی ساخته نشده است."
             answer = message
-            status = "تولید ویدئو در همین گفتگو در دسترس نیست."
+            status = "تولید مولد ویدئو/انیمیشن محلی در دسترس نیست."
             scope.launch {
                 try {
                     val sessionId = ensureChatSession(normalizedText)
@@ -376,40 +374,6 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     persistChatMessage(sessionId, "ASSISTANT", message)
                 } catch (error: Exception) {
                     status = error.message ?: "ثبت درخواست ناموفق بود."
-                } finally {
-                    busy = false
-                }
-            }
-            return
-        }
-        if (asksForVideo && SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
-            busy = true
-            prompt = ""
-            answer = ""
-            generatedVideoUri = null
-            status = "درخواست تولید ویدئو به موتور مستقل سرور ارسال شد؛ این فرایند ممکن است چند دقیقه طول بکشد."
-            scope.launch {
-                try {
-                    val sessionId = ensureChatSession(normalizedText)
-                    persistChatMessage(sessionId, "USER", normalizedText)
-                    val videoUri = BackendApiClient.generateVideo(
-                        context, normalizedText, 12,
-                        Regex("(?:متن گویندگی|نریشن|گویندگی)[:：]\\s*(.+)$", RegexOption.DOT_MATCHES_ALL)
-                            .find(normalizedText)?.groupValues?.get(1)?.trim(),
-                        Regex("(گویندگی|نریشن|گوینده|با صدا)", RegexOption.IGNORE_CASE)
-                            .containsMatchIn(normalizedText)
-                    ) { percent ->
-                        status = "در حال تولید ویدئو روی سرور مستقل: $percent٪"
-                    }
-                    generatedVideoUri = videoUri
-                    val message = "ویدئو با موفقیت تولید و در پوشه فیلم‌ها / Sazehban ذخیره شد."
-                    persistChatMessage(sessionId, "ASSISTANT", message)
-                    status = "فایل MP4 ذخیره شد؛ برای پخش، دکمه «پخش ویدئو» را بزنید."
-                } catch (error: Exception) {
-                    val message = error.message ?: "تولید ویدئو ناموفق بود."
-                    answer = message
-                    status = message
-                    currentSessionId?.let { persistChatMessage(it, "ASSISTANT", message) }
                 } finally {
                     busy = false
                 }
