@@ -94,53 +94,55 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 loadedModelPath = null
                 // Prefer the real LiteRT-LM GPU backend. Android requires the
                 // vendor OpenCL runtime; unsupported devices fall back explicitly to CPU.
-                val gpuCandidate = Engine(
-                    EngineConfig(
-                        modelPath = path,
-                        backend = Backend.GPU(),
-                        cacheDir = appContext.cacheDir.absolutePath
-                    )
-                )
+                // Prefer the real LiteRT-LM GPU backend. Android requires the
+                // vendor OpenCL runtime; unsupported devices fall back explicitly to CPU.
+                var gpuCandidate: Engine? = null
                 var gpuError: Throwable? = null
                 try {
-                    gpuCandidate.initialize()
-                    engine = gpuCandidate
+                    val candidate = Engine(
+                        EngineConfig(
+                            modelPath = path,
+                            backend = Backend.GPU(),
+                            cacheDir = appContext.cacheDir.absolutePath
+                        )
+                    )
+                    gpuCandidate = candidate
+                    candidate.initialize()
+                    engine = candidate
                     loadedModelPath = path
                     activeBackend = ActiveBackend.GPU
                     gpuFallbackReason = null
                 } catch (error: Exception) {
                     gpuError = error
-                    runCatching { gpuCandidate.close() }
+                    gpuCandidate?.let { runCatching { it.close() } }
                 } catch (error: LinkageError) {
                     gpuError = error
-                    runCatching { gpuCandidate.close() }
+                    gpuCandidate?.let { runCatching { it.close() } }
                 }
 
                 if (engine == null) {
                     gpuFallbackReason = gpuError?.message?.take(240)
                         ?: gpuError?.javaClass?.simpleName
                         ?: "GPU backend در دسترس نیست."
-                    val cpuCandidate = Engine(
-                        EngineConfig(
-                            modelPath = path,
-                            backend = Backend.CPU(),
-                            cacheDir = appContext.cacheDir.absolutePath
-                        )
-                    )
                     try {
+                        val cpuCandidate = Engine(
+                            EngineConfig(
+                                modelPath = path,
+                                backend = Backend.CPU(),
+                                cacheDir = appContext.cacheDir.absolutePath
+                            )
+                        )
                         cpuCandidate.initialize()
                         engine = cpuCandidate
                         loadedModelPath = path
                         activeBackend = ActiveBackend.CPU
                     } catch (cpuError: Exception) {
-                        runCatching { cpuCandidate.close() }
                         activeBackend = ActiveBackend.NOT_INITIALIZED
                         throw IllegalStateException(
                             "راه‌اندازی GPU و CPU ناموفق بود؛ سازگاری مدل و فضای حافظه را بررسی کنید.",
                             cpuError
                         )
                     } catch (cpuError: LinkageError) {
-                        runCatching { cpuCandidate.close() }
                         activeBackend = ActiveBackend.NOT_INITIALIZED
                         throw IllegalStateException(
                             "کتابخانه بومی اجرای مدل در دسترس نیست.",
