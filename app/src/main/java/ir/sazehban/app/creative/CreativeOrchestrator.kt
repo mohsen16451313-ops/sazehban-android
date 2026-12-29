@@ -248,9 +248,10 @@ class CreativeOrchestrator(
                 skipped.addAll(blocked)
                 pending.removeAll(blocked.toSet())
 
-                val ready = pending.map { byId.getValue(it) }
-                    .filter { task -> task.dependencies.all { outputs.containsKey(it) } }
-                    .sortedBy { it.taskId }
+                val ready = orderReadyTasksByGpuPartition(
+                    pending.map { byId.getValue(it) }
+                        .filter { task -> task.dependencies.all { outputs.containsKey(it) } }
+                )
 
                 var launched = false
                 for (task in ready) {
@@ -363,6 +364,44 @@ class CreativeOrchestrator(
         }
         return CreativeOrchestrationResult(outputs.toMap(), failures.toList(), skipped.toSet(), peakParallel,
             executionCancellation.get() || cancelled.get() || closed.get())
+    }
+
+
+    /**
+     * Uses the logical GPU partition planner to prioritize ready engines fairly.
+     * The planner does not claim physical GPU parallelism: actual reservations
+     * remain enforced by the global resource budget in canReserve/reserve.
+     */
+    private fun orderReadyTasksByGpuPartition(
+        ready: List<CreativeTaskSpec>
+    ): List<CreativeTaskSpec> {
+        if (budget.gpuUnits == 0) return ready.sortedBy { it.taskId }
+        val gpuGroups = ready.filter { it.demand.gpuUnits > 0 }.groupBy { it.engineId }
+        if (gpuGroups.isEmpty()) return ready.sortedBy { it.taskId }
+
+        val requests = gpuGroups.map { (engineId, engineTasks) ->
+            CreativeGpuPartitionRequest(
+                engineId = engineId,
+                minimumUnits = engineTasks.minOf { it.demand.gpuUnits },
+                preferredUnits = minOf(
+                    budget.gpuUnits,
+                    engineTasks.sumOf { it.demand.gpuUnits.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                ),
+                weight = engineTasks.size.coerceAtMost(10_000),
+                priority = 100
+            )
+        }
+        // If every engine's first ready task cannot fit simultaneously, avoid
+        // forcing an artificial partition that could starve all tasks.
+        val minimumTotal = requests.sumOf { it.minimumUnits.toLong() }
+        if (minimumTotal > budget.gpuUnits.toLong()) return ready.sortedBy { it.taskId }
+
+        val grants = CreativeGpuPartitionPlanner.plan(budget.gpuUnits, requests)
+            .partitions.associate { it.engineId to it.grantedUnits }
+        return ready.sortedWith(
+            compareByDescending<CreativeTaskSpec> { grants[it.engineId] ?: 0 }
+                .thenBy { it.taskId }
+        )
     }
 
     private fun runTask(
