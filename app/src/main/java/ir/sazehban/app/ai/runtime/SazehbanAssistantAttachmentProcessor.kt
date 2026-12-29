@@ -9,6 +9,12 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import com.googlecode.tesseract.android.TessBaseAPI
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.label.ImageLabeling
+import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -76,7 +82,15 @@ class SazehbanAssistantAttachmentProcessor(context: Context) {
                 }
                 mime.startsWith("image/") -> {
                     ensureOcrModels()
-                    recognizeImage(target) to "OCR فارسی/عربی تصویر انجام شد؛ تحلیل معنایی تصویر انجام نشده است"
+                    val ocrText = recognizeImage(target)
+                    val labels = labelImage(target)
+                    val result = buildString {
+                        append("برچسب‌های دیداری احتمالی (مدل طبقه‌بندی عمومی، نه پاسخ قطعی): ")
+                        append(labels.ifEmpty { "برچسب قابل اتکایی شناسایی نشد." })
+                        append("\\nمتن OCR فارسی/عربی:\\n")
+                        append(ocrText)
+                    }
+                    result to "طبقه‌بندی دیداری محلی و OCR فارسی/عربی انجام شد؛ مدل، تصویر را مانند انسان توصیف یا درباره جزئیات آن استدلال نمی‌کند."
                 }
                 mime == "application/pdf" -> {
                     ensureOcrModels()
@@ -90,6 +104,34 @@ class SazehbanAssistantAttachmentProcessor(context: Context) {
         } catch (error: Exception) {
             target.delete()
             throw error
+        }
+    }
+
+    private suspend fun labelImage(file: File): String {
+        val input = InputImage.fromFilePath(app, Uri.fromFile(file))
+        val labeler = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
+        return try {
+            val labels = suspendCancellableCoroutine<List<String>> { continuation ->
+                labeler.process(input)
+                    .addOnSuccessListener { result ->
+                        if (continuation.isActive) {
+                            continuation.resume(
+                                result.asSequence()
+                                    .filter { it.confidence >= 0.55f }
+                                    .sortedByDescending { it.confidence }
+                                    .take(8)
+                                    .map { "${it.text} (${(it.confidence * 100).toInt()}٪)" }
+                                    .toList()
+                            )
+                        }
+                    }
+                    .addOnFailureListener { error ->
+                        if (continuation.isActive) continuation.resumeWithException(error)
+                    }
+            }
+            labels.joinToString("، ")
+        } finally {
+            labeler.close()
         }
     }
 
