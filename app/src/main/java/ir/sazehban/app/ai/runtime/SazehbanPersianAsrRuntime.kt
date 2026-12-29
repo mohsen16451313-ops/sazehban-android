@@ -60,6 +60,10 @@ class SazehbanPersianAsrRuntime(context: Context) {
             require(expected in 1..maxBytes) { "اندازه فایل مدل گفتار خارج از محدوده مجاز است." }
             head.disconnect()
             head = null
+            if (target.isFile && target.length() == expected && sha256(target).equals(sha, ignoreCase = true)) {
+                onProgress("مدل " + name + " از قبل نصب و صحت‌سنجی شده است.")
+                return
+            }
 
             var offset = if (part.isFile && meta.isFile && meta.readText() == etag + "|" + expected && part.length() <= expected) part.length() else 0L
             if (offset == 0L) {
