@@ -1,6 +1,11 @@
 package ir.sazehban.app
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -253,27 +258,69 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         }
     }
 
-    val speechInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-            if (spoken.isNotBlank()) {
-                prompt = listOf(prompt.trim(), spoken).filter { it.isNotBlank() }.joinToString("\n")
-                speechInputStatus = "گفتار به متن تبدیل و به پرسش اضافه شد؛ پیش از ارسال آن را بررسی کنید."
-            } else speechInputStatus = "متنی از گفتار دریافت نشد."
-        } else speechInputStatus = "ورودی صوتی لغو شد یا نتیجه‌ای نداشت."
+    var activeSpeechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { activeSpeechRecognizer?.destroy(); activeSpeechRecognizer = null }
     }
-
     fun startSpeechInput() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "پرسش خود را بیان کنید")
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            speechInputStatus = "برای تبدیل گفتار به متن، اجازه میکروفون لازم است."
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
         }
-        try { speechInput.launch(intent) }
-        catch (_: ActivityNotFoundException) { speechInputStatus = "موتور تشخیص گفتار روی دستگاه نصب یا فعال نیست." }
+        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+            speechInputStatus = "تشخیص گفتار آفلاین روی سرویس‌های این دستگاه در دسترس نیست؛ سرویس Google یا جستجوی صوتی باز نمی‌شود."
+            return
+        }
+        runCatching {
+            activeSpeechRecognizer?.destroy()
+            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            activeSpeechRecognizer = recognizer
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) { speechInputStatus = "میکروفون آماده است؛ صحبت کنید…" }
+                override fun onBeginningOfSpeech() { speechInputStatus = "در حال شنیدن صدای شما…" }
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() { speechInputStatus = "در حال تبدیل گفتار به متن…" }
+                override fun onError(error: Int) {
+                    speechInputStatus = when (error) {
+                        SpeechRecognizer.ERROR_AUDIO -> "خطای دریافت صدا از میکروفون."
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون داده نشده است."
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "بسته تشخیص آفلاین زبان فارسی روی دستگاه موجود نیست."
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "گفتاری تشخیص داده نشد؛ دوباره تلاش کنید."
+                        else -> "تشخیص گفتار آفلاین ناموفق بود (کد $error)."
+                    }
+                    activeSpeechRecognizer?.destroy()
+                    activeSpeechRecognizer = null
+                }
+                override fun onResults(results: Bundle?) {
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    if (spoken.isNotBlank()) {
+                        prompt = listOf(prompt.trim(), spoken).filter { it.isNotBlank() }.joinToString("\n")
+                        speechInputStatus = "گفتار به متن تبدیل شد؛ متن را بررسی و سپس ارسال کنید."
+                    } else speechInputStatus = "متنی از گفتار دریافت نشد."
+                    activeSpeechRecognizer?.destroy()
+                    activeSpeechRecognizer = null
+                }
+                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
+            recognizer.startListening(intent)
+            speechInputStatus = "در حال راه‌اندازی تشخیص گفتار آفلاین…"
+        }.onFailure { error ->
+            activeSpeechRecognizer?.destroy()
+            activeSpeechRecognizer = null
+            speechInputStatus = error.message ?: "راه‌اندازی میکروفون ناموفق بود."
+        }
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startSpeechInput() else speechInputStatus = "بدون اجازه میکروفون، تبدیل گفتار ممکن نیست."
     }
 
     fun runRequest(text: String) {
@@ -983,10 +1030,6 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                         showHistory = false
                         status = "گفتگوی تازه آماده است؛ گفتگوهای قبلی در تاریخچه باقی می‌مانند."
                         showComposerMenu = false
-                    })
-                    DropdownMenuItem(text = { Text("ورودی صوتی") }, onClick = {
-                        showComposerMenu = false
-                        startSpeechInput()
                     })
                 }
             }
