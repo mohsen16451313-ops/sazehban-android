@@ -65,9 +65,6 @@ import ir.sazehban.app.ai.runtime.SazehbanAssistantAttachmentProcessor
 import ir.sazehban.app.ai.runtime.ProcessedAssistantAttachment
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
 import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
-import ir.sazehban.app.ai.runtime.SazehbanLocalOnlyPolicy
-import ir.sazehban.app.ai.runtime.BackendApiClient
-import ir.sazehban.app.ai.runtime.BackendSecureStore
 import android.media.MediaPlayer
 import android.media.AudioRecord
 import android.media.AudioFormat
@@ -507,73 +504,6 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     persistChatMessage(sessionId, "ASSISTANT", message)
                 } catch (error: Exception) {
                     status = error.message ?: "ثبت درخواست ناموفق بود."
-                } finally {
-                    busy = false
-                }
-            }
-            return
-        }
-
-        // Remote mode is opt-in. The Android app sends only the current request
-        // and optional project context explicitly enabled by the user.
-        if (SazehbanLocalOnlyPolicy.shouldUseRemoteGeneration(BackendSecureStore.isRemoteEnabled(context))) {
-            busy = true
-            prompt = ""
-            answer = ""
-            feedbackCorrection = ""
-            feedbackStatus = ""
-            feedbackSaved = false
-            lastAnsweredPrompt = normalizedText
-            lastAnsweredProject = activeProjectName
-            status = "در حال ارسال امن درخواست به Backend سازمانی…"
-            scope.launch {
-                try {
-                    val sessionId = ensureChatSession(normalizedText)
-                    persistChatMessage(sessionId, "USER", normalizedText)
-                    val projectContext = if (includeProjectContext && activeProjectName.isNotBlank()) {
-                        withContext(Dispatchers.IO) {
-                            buildProjectContext(context.applicationContext, activeProjectName).take(8000)
-                        }
-                    } else ""
-                    val remotePrompt = if (projectContext.isNotBlank()) {
-                        "زمینه مجاز پروژه انتخاب‌شده (از داده محلی گوشی):\n$projectContext\n\nدرخواست کاربر:\n$normalizedText"
-                    } else normalizedText
-                    val boundedRemotePrompt = remotePrompt.take(19000)
-                    val previousRemoteId = BackendSecureStore.remoteConversationId(context, sessionId)
-                    val ticket = BackendApiClient.enqueueChat(context, boundedRemotePrompt, previousRemoteId)
-                    BackendSecureStore.saveRemoteConversationId(context, sessionId, ticket.conversationId)
-                    status = "درخواست به صف سرور رسید؛ در حال دریافت پاسخ موتور سازمانی…"
-                    var attempts = 0
-                    var completed = false
-                    while (attempts < 120 && !completed) {
-                        delay(1000)
-                        val job = BackendApiClient.jobStatus(context, ticket.jobId)
-                        when (job.status) {
-                            "succeeded" -> {
-                                val messages = BackendApiClient.messages(context, ticket.conversationId)
-                                val remoteAnswer = messages.lastOrNull { it.role == "assistant" && it.jobId == ticket.jobId }?.content
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?: throw IllegalStateException("پردازش پایان یافت اما پاسخ متنی دریافت نشد.")
-                                answer = remoteAnswer
-                                persistChatMessage(sessionId, "ASSISTANT", remoteAnswer)
-                                status = "پاسخ از Backend سازمانی دریافت و در تاریخچه محلی ذخیره شد."
-                                completed = true
-                            }
-                            "failed", "cancelled" -> {
-                                throw IllegalStateException(
-                                    job.lastError ?: "پردازش درخواست در سرور ناموفق بود."
-                                )
-                            }
-                        }
-                        attempts++
-                    }
-                    if (!completed) {
-                        answer = "درخواست هنوز در سرور در حال پردازش است. شناسه پیگیری: ${ticket.jobId}"
-                        status = "زمان انتظار این صفحه تمام شد؛ پردازش سمت سرور ادامه دارد و پیام دوباره ارسال نشده است."
-                    }
-                } catch (error: Exception) {
-                    answer = "پاسخ از سرور دریافت نشد. اگر خطا موقتی باشد، می‌توانید وضعیت اتصال را بررسی کنید؛ درخواست مالی یا تغییری در داده‌های پروژه انجام نشده است."
-                    status = error.message ?: "ارتباط با Backend سازمانی ناموفق بود."
                 } finally {
                     busy = false
                 }
