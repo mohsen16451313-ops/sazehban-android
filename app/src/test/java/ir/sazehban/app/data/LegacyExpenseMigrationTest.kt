@@ -62,6 +62,25 @@ class LegacyExpenseMigrationTest {
     }
 
     @Test
+    fun rejectsInvalidRestoredExpenseRecordsBeforeImport() {
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.validateRestoredRecords(
+                listOf(LegacyExpenseRecord("", 100L, "پروژه الف", "کاربر"))
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.validateRestoredRecords(
+                listOf(LegacyExpenseRecord("هزینه", 0L, "پروژه الف", "کاربر"))
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LegacyExpenseMigration.validateRestoredRecords(
+                listOf(LegacyExpenseRecord("هزینه", 100L, " ", "کاربر"))
+            )
+        }
+    }
+
+    @Test
     fun acceptsIntegerAmountStoredAsLegacyNumericString() {
         val row = LegacyExpenseMigration.parse(
             """[{"title":"هزینه قدیمی","amount":"125000","project":"پروژه الف"}]""",
