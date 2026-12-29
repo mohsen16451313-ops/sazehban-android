@@ -108,6 +108,9 @@ class LegacyExpenseMigrationTest {
     @Test
     fun acceptsPersianArabicAndLatinIntegerAmountDigits() {
         val cases = listOf(
+            "۰۱۲۳۴۵۶۷۸۹" to 123_456_789L,
+            "٠١٢٣٤٥٦٧٨٩" to 123_456_789L,
+            "0123456789" to 123_456_789L,
             "۱۲۳۴۵" to 12_345L,
             "١٢٣٤٥" to 12_345L,
             "12345" to 12_345L
