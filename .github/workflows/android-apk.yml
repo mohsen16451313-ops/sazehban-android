@@ -151,10 +151,13 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          # On pull_request, GITHUB_SHA is the synthetic merge commit; the Vulkan
+          # workflow is indexed by the PR head commit. Use the real head SHA.
+          TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          echo "Waiting for the Vulkan workflow for commit $GITHUB_SHA."
+          echo "Waiting for the Vulkan workflow for commit $TARGET_SHA."
           deadline=$((SECONDS + 7200))
           RUN_ID=""
           RUN_STATUS=""
@@ -164,7 +167,7 @@ jobs:
             match="$(printf '%s' "$runs" | python3 -c '
           import json, os, sys
           data=json.load(sys.stdin)
-          sha=os.environ["GITHUB_SHA"]
+          sha=os.environ["TARGET_SHA"]
           candidates=[r for r in data.get("workflow_runs", []) if r.get("head_sha")==sha and r.get("event")==os.environ["GITHUB_EVENT_NAME"] and r.get("head_branch")=="feature/on-device-ai-independence-v2"]
           candidates.sort(key=lambda r:r.get("run_number",0), reverse=True)
           if candidates:
