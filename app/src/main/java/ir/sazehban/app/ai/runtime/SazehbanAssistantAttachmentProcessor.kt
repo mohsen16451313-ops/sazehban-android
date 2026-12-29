@@ -111,13 +111,21 @@ class SazehbanAssistantAttachmentProcessor(context: Context) {
             header.size >= 8 && header.copyOfRange(0, 8).contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) -> "image/png"
             header.size >= 3 && header[0] == 0xff.toByte() && header[1] == 0xd8.toByte() && header[2] == 0xff.toByte() -> "image/jpeg"
             header.size >= 6 && String(header, 0, 6, Charsets.US_ASCII).startsWith("GIF8") -> "image/gif"
+            header.size >= 12 && String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                String(header, 8, 4, Charsets.US_ASCII) == "WEBP" -> "image/webp"
             header.size >= 5 && String(header, 0, 5, Charsets.US_ASCII) == "%PDF-" -> "application/pdf"
-            declared.startsWith("image/") && BitmapFactory.decodeFile(file.absolutePath) != null -> declared
+            declared.startsWith("image/") && isDecodableImage(file) -> declared
             declared == "text/plain" || declared == "text/csv" -> declared
             declared.startsWith("video/") -> declared
             declared.startsWith("audio/") -> declared
             else -> "application/octet-stream"
         }
+    }
+
+    private fun isDecodableImage(file: File): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        return bounds.outWidth in 1..12_000 && bounds.outHeight in 1..12_000
     }
 
     private suspend fun ensureOcrModels() = withContext(Dispatchers.IO) {
