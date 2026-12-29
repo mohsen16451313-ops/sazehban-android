@@ -125,6 +125,15 @@ class LegacyExpenseMigrationTest {
     }
 
     @Test
+    fun acceptsMixedPersianArabicAndLatinDigitsInLegacyAmount() {
+        val row = LegacyExpenseMigration.parse(
+            """[{"title":"مبلغ با ارقام ترکیبی","amount":"۱۲3٤۵"}]""",
+            "پروژه الف"
+        ).single()
+        assertEquals(12_345L, row.amountRial)
+    }
+
+    @Test
     fun trimsWhitespaceAroundLegacyNumericStringAmounts() {
         val row = LegacyExpenseMigration.parse(
             """[{"title":"هزینه با فاصله","amount":"  125000  "}]""",
