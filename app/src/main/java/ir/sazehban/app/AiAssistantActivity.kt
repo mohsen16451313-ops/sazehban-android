@@ -259,6 +259,9 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     }
 
     var activeSpeechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startSpeechInput() else speechInputStatus = "بدون اجازه میکروفون، تبدیل گفتار ممکن نیست."
+    }
     DisposableEffect(Unit) {
         onDispose { activeSpeechRecognizer?.destroy(); activeSpeechRecognizer = null }
     }
@@ -318,9 +321,6 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             activeSpeechRecognizer = null
             speechInputStatus = error.message ?: "راه‌اندازی میکروفون ناموفق بود."
         }
-    }
-    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startSpeechInput() else speechInputStatus = "بدون اجازه میکروفون، تبدیل گفتار ممکن نیست."
     }
 
     fun runRequest(text: String) {
