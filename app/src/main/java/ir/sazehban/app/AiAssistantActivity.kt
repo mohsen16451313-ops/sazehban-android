@@ -315,10 +315,10 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         }
         if (busy) return
         scope.launch {
-            speechInputStatus = "در حال آماده‌سازی موتور مستقل فارسی و ضبط کوتاه…"
+            speechInputStatus = "در حال آماده‌سازی موتور فارسی؛ پس از آن ۱۲ ثانیه صدا ضبط می‌شود…"
             try {
                 val spoken = withContext(Dispatchers.IO) {
-                    persianAsrRuntime.ensureInstalled()
+                    persianAsrRuntime.ensureInstalled { message -> speechInputStatus = message }
                     val sampleRate = 16_000
                     val minBuffer = AudioRecord.getMinBufferSize(
                         sampleRate,
@@ -1067,6 +1067,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         ) {
             FilledTonalIconButton(onClick = { startSpeechInput() }, enabled = !busy) { Text("🎙") }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(speechInputStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                 if (selectedAttachments.isNotEmpty()) {
                     Text(
                         selectedAttachments.joinToString("، ") { it.name },
