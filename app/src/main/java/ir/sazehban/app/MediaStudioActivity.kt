@@ -37,8 +37,6 @@ import ir.sazehban.app.creative.CreativeMotionPreset
 import ir.sazehban.app.data.CreativeMediaExportEntity
 import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
 import ir.sazehban.app.data.SazehbanDatabase
-import ir.sazehban.app.ai.runtime.BackendApiClient
-import ir.sazehban.app.ai.runtime.BackendSecureStore
 import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanWhisperModelInstaller
 import ir.sazehban.app.ai.runtime.LocalWhisperAsrTaskEngine
@@ -562,73 +560,54 @@ private fun MediaStudioScreen(
             return
         }
         val model = installedDiffusionModel
-        val remoteEnabled = BackendSecureStore.isRemoteEnabled(context)
-        if (model == null && !remoteEnabled) {
+        if (model == null) {
             diffusionModelStatus = diffusionInstaller.statusText()
-            status = "مدل محلی نصب نیست و اتصال هوش مصنوعی سازمانی نیز فعال نشده است. از بخش تنظیم اتصال، سرور و موتور تصویر را فعال کنید."
+            status = "مدل مولد تصویر محلی نصب نیست. برای حفظ حالت کاملاً مستقل، درخواست به هیچ سروری ارسال نمی‌شود؛ ابتدا فایل safetensors سازگار را وارد کنید."
             return
         }
         generatingImage = true
         generatedImageFile = null
         generatedImageBitmap = null
-        status = if (remoteEnabled && model == null) {
-            "در حال ارسال درخواست به موتور تصویر سازمانی…"
-        } else {
-            "در حال بارگذاری مدل بومی و تولید تصویر روی همین دستگاه…"
-        }
+        status = "در حال بارگذاری مدل بومی و تولید تصویر روی همین دستگاه…"
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    if (remoteEnabled && model == null) {
-                        val uri = BackendApiClient.generateImage(context, prompt, 512, 512) { percent ->
-                            context.mainExecutor.execute {
-                                status = "تولید تصویر روی موتور سازمانی: ${percent.coerceIn(0, 100)}٪"
-                            }
-                        }
-                        val file = File(context.cacheDir, "sazehban-generated-${UUID.randomUUID()}.png")
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            file.outputStream().use { output -> input.copyTo(output) }
-                        } ?: error("فایل PNG دریافتی از موتور تصویر قابل خواندن نیست.")
-                        require(file.isFile && file.length() > 4096L) { "فایل PNG دریافتی معتبر نیست." }
-                        file
-                    } else {
-                        val orchestrator = CreativeOrchestratorFactory.create(
-                            context = context.applicationContext,
-                            organizationId = projectIdentity.organizationId,
-                            budget = CreativeResourceBudget(1, 4, 3072, 0, 0),
-                            engineRegistry = CreativeEngineRegistry()
-                        )
-                        try {
-                            val task = CreativeTaskSpec(
-                                taskId = "image-generate",
-                                engineId = "image.diffusion.local",
-                                demand = ir.sazehban.app.creative.CreativeResourceDemand(
-                                    cpuUnits = 4,
-                                    ramMb = 3072
-                                ),
-                                maxAttempts = 1,
-                                idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
-                                parameters = mapOf(
-                                    "prompt" to prompt,
-                                    "width" to "512",
-                                    "height" to "512",
-                                    "steps" to "20",
-                                    "cfgScale" to "7.0",
-                                    "seed" to "-1"
-                                )
+                    val orchestrator = CreativeOrchestratorFactory.create(
+                        context = context.applicationContext,
+                        organizationId = projectIdentity.organizationId,
+                        budget = CreativeResourceBudget(1, 4, 3072, 0, 0),
+                        engineRegistry = CreativeEngineRegistry()
+                    )
+                    try {
+                        val task = CreativeTaskSpec(
+                            taskId = "image-generate",
+                            engineId = "image.diffusion.local",
+                            demand = ir.sazehban.app.creative.CreativeResourceDemand(
+                                cpuUnits = 4,
+                                ramMb = 3072
+                            ),
+                            maxAttempts = 1,
+                            idempotencyKey = UUID.randomUUID().toString().replace("-", ""),
+                            parameters = mapOf(
+                                "prompt" to prompt,
+                                "width" to "512",
+                                "height" to "512",
+                                "steps" to "20",
+                                "cfgScale" to "7.0",
+                                "seed" to "-1"
                             )
-                            val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
-                            check(execution.successful) {
-                                execution.failures.joinToString("; ") { it.reason }.ifBlank { "تولید تصویر ناموفق بود." }
-                            }
-                            val reference = execution.outputs[task.taskId]?.outputReference
-                                ?: error("موتور تصویر مرجع خروجی برنگرداند.")
-                            val file = File(Uri.parse(reference).path ?: error("نشانی خروجی تصویر معتبر نیست."))
-                            require(file.isFile && file.length() > 4096L) { "فایل PNG خروجی معتبر نیست." }
-                            file
-                        } finally {
-                            orchestrator.close()
+                        )
+                        val execution = orchestrator.execute(projectIdentity.projectId, listOf(task))
+                        check(execution.successful) {
+                            execution.failures.joinToString("; ") { it.reason }.ifBlank { "تولید تصویر ناموفق بود." }
                         }
+                        val reference = execution.outputs[task.taskId]?.outputReference
+                            ?: error("موتور تصویر مرجع خروجی برنگرداند.")
+                        val file = File(Uri.parse(reference).path ?: error("نشانی خروجی تصویر معتبر نیست."))
+                        require(file.isFile && file.length() > 4096L) { "فایل PNG خروجی معتبر نیست." }
+                        file
+                    } finally {
+                        orchestrator.close()
                     }
                 }
                 val bitmap = withContext(Dispatchers.IO) {
@@ -640,11 +619,7 @@ private fun MediaStudioScreen(
                 }
                 generatedImageFile = result
                 generatedImageBitmap = bitmap
-                status = if (remoteEnabled && model == null) {
-                    "تولید تصویر از موتور سازمانی موفق شد: ${bitmap.width}×${bitmap.height}؛ فایل PNG آماده ذخیره است."
-                } else {
-                    "تولید تصویر مولد محلی موفق شد: ${bitmap.width}×${bitmap.height}؛ فایل PNG آماده ذخیره است."
-                }
+                status = "تولید تصویر مولد محلی موفق شد: ${bitmap.width}×${bitmap.height}؛ فایل PNG آماده ذخیره است."
             } catch (error: Exception) {
                 status = "تولید تصویر انجام نشد و خروجی موفقی ثبت نشد: ${error.message ?: "خطای موتور"}"
             } finally {
@@ -652,7 +627,6 @@ private fun MediaStudioScreen(
             }
         }
     }
-
     fun createNarrationFile() {
         val text = narration.trim()
         if (text.isBlank()) {
