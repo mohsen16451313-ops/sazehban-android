@@ -9,6 +9,7 @@ import android.speech.RecognitionListener
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.app.Activity
@@ -73,6 +74,8 @@ import kotlinx.coroutines.delay
 import java.util.UUID
 import java.util.Locale
 
+private data class AssistantAttachment(val uri: Uri, val name: String, val mimeType: String, val sizeBytes: Long)
+
 class AiAssistantActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,6 +119,8 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         onDispose { runCatching { player?.release() } }
     }
     var prompt by remember { mutableStateOf("") }
+    var selectedAttachments by remember { mutableStateOf<List<AssistantAttachment>>(emptyList()) }
+    var attachmentStatus by remember { mutableStateOf("") }
     var generatedVideoUri by remember { mutableStateOf<Uri?>(null) }
     var generatedImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var generatedImageFile by remember { mutableStateOf<File?>(null) }
@@ -148,6 +153,37 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     var showComposerMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
+    fun addPickedAttachments(uris: List<Uri>) {
+        val remaining = (5 - selectedAttachments.size).coerceAtLeast(0)
+        if (remaining == 0) { attachmentStatus = "حداکثر ۵ پیوست هم‌زمان مجاز است."; return }
+        val accepted = mutableListOf<AssistantAttachment>()
+        val errors = mutableListOf<String>()
+        uris.take(remaining).forEach { uri ->
+            runCatching {
+                val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                var name = "فایل بدون نام"
+                var size = -1L
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val ni = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val si = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (ni >= 0) name = cursor.getString(ni) ?: name
+                        if (si >= 0 && !cursor.isNull(si)) size = cursor.getLong(si)
+                    }
+                }
+                require(size < 0L || size <= 25L * 1024L * 1024L) { "حجم «$name» بیشتر از ۲۵ مگابایت است." }
+                require(mime.startsWith("image/") || mime.startsWith("video/") || mime.startsWith("audio/") || mime == "application/pdf" || mime.startsWith("text/") || mime == "application/octet-stream") { "نوع فایل «$name» پشتیبانی نمی‌شود." }
+                AssistantAttachment(uri, name, mime, size)
+            }.onSuccess { item -> if (selectedAttachments.none { it.uri == item.uri } && accepted.none { it.uri == item.uri }) accepted.add(item) }
+             .onFailure { errors.add(it.message ?: "خواندن مشخصات پیوست ناموفق بود.") }
+        }
+        selectedAttachments = (selectedAttachments + accepted).take(5)
+        attachmentStatus = when { errors.isNotEmpty() -> errors.joinToString(" "); accepted.isNotEmpty() -> "${accepted.size} پیوست اضافه شد؛ تحلیل محتوای رسانه هنوز فعال نیست."; else -> "پیوست تازه‌ای انتخاب نشد." }
+    }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addPickedAttachments(it) }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addPickedAttachments(it) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addPickedAttachments(it) }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addPickedAttachments(it) }
 
     LaunchedEffect(historyProjectKey) {
         try {
