@@ -135,6 +135,80 @@ class SazehbanLocalModelInstaller(context: Context) {
     }
 
     /**
+     * Copies the pinned model shipped inside the APK into private app storage.
+     * Runtime first-run setup is fully offline; the build pipeline verifies the
+     * immutable source revision, byte length and SHA-256 before packaging it.
+     */
+    suspend fun ensureBundledRecommendedModel(): InstalledLocalAiModel = withContext(Dispatchers.IO) {
+        installedModel()?.let { return@withContext it }
+        val descriptor = SazehbanLocalModelCatalog.findById("qwen3-0.6b-int4")
+            ?: throw IllegalStateException("مدل پیشنهادی سازه‌بان در کاتالوگ موجود نیست.")
+        val expectedHash = descriptor.expectedSha256
+            ?: throw IllegalStateException("هش قطعی مدل همراه برنامه تعریف نشده است.")
+        val expectedSize = descriptor.expectedSizeBytes
+            ?: throw IllegalStateException("اندازه قطعی مدل همراه برنامه تعریف نشده است.")
+        val assetPath = "local-ai-models/" + descriptor.fileName
+        val directory = modelDirectory.apply { mkdirs() }
+        val destination = File(directory, descriptor.fileName)
+        val temporary = File(directory, descriptor.fileName + ".bundled")
+        val backup = File(directory, descriptor.fileName + ".previous")
+        val digest = MessageDigest.getInstance("SHA-256")
+        var copied = 0L
+        try {
+            appContext.assets.open(assetPath).buffered().use { input ->
+                FileOutputStream(temporary).use { output ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        copied = Math.addExact(copied, count.toLong())
+                        require(copied <= expectedSize) { "فایل مدل داخل APK بزرگ‌تر از اندازه تأییدشده است." }
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+            }
+            require(copied == expectedSize) { "فایل مدل داخل APK ناقص یا دارای اندازه غیرمنتظره است." }
+            val actualHash = digest.digest().joinToString("") {
+                "%02x".format(Locale.ROOT, it.toInt() and 0xff)
+            }
+            require(actualHash.equals(expectedHash, ignoreCase = true)) {
+                "صحت SHA-256 مدل همراه برنامه تأیید نشد."
+            }
+            if (backup.exists()) require(backup.delete()) { "پاک‌سازی نسخه پشتیبان قدیمی مدل ناموفق بود." }
+            var previousMoved = false
+            var newInstalled = false
+            try {
+                if (destination.exists()) {
+                    require(destination.renameTo(backup)) { "نگهداری نسخه قبلی مدل ناموفق بود." }
+                    previousMoved = true
+                }
+                require(temporary.renameTo(destination)) { "ثبت مدل همراه برنامه در حافظه خصوصی ناموفق بود." }
+                newInstalled = true
+                val committed = preferences.edit()
+                    .putString("model_id", descriptor.id)
+                    .putString("sha256", actualHash)
+                    .putLong("size_bytes", copied)
+                    .putLong("installed_at", System.currentTimeMillis())
+                    .commit()
+                require(committed) { "ثبت مشخصات مدل همراه برنامه ناموفق بود." }
+                runCatching { backup.delete() }
+                InstalledLocalAiModel(descriptor, destination, actualHash, copied)
+            } catch (error: Exception) {
+                if (newInstalled) runCatching { destination.delete() }
+                if (previousMoved && backup.exists() && !backup.renameTo(destination)) {
+                    error.addSuppressed(IllegalStateException("بازیابی نسخه قبلی مدل ناموفق بود."))
+                }
+                throw error
+            }
+        } catch (error: Exception) {
+            runCatching { temporary.delete() }
+            throw error
+        }
+    }
+
+    /**
      * First-run, zero-touch provisioning of the curated LiteRT Qwen3 model.
      * Partial downloads resume only while the official immutable blob ETag
      * and expected length remain unchanged. The ETag must be a SHA-256 digest.
@@ -149,7 +223,7 @@ class SazehbanLocalModelInstaller(context: Context) {
         val destination = File(directory, descriptor.fileName)
         val backup = File(directory, descriptor.fileName + ".previous")
         val modelUrl = java.net.URL(
-            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/" + descriptor.fileName
+            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/" + requireNotNull(descriptor.repositoryRevision) + "/" + descriptor.fileName
         )
 
         fun openConnection(method: String): java.net.HttpURLConnection =
@@ -181,6 +255,11 @@ class SazehbanLocalModelInstaller(context: Context) {
                 ?.takeIf { it > 0L } ?: head.contentLengthLong
             require(expectedBytes in descriptor.minFileBytes..descriptor.maxFileBytes) {
                 "اندازه مدل رسمی با کاتالوگ سازه‌بان مطابقت ندارد؛ نصب متوقف شد."
+            }            require(expectedBytes == descriptor.expectedSizeBytes) {
+                "اندازه مدل دریافت‌شده با نسخه قطعی سازه‌بان مطابقت ندارد."
+            }
+            require(etag.equals(descriptor.expectedSha256, ignoreCase = true)) {
+                "هش منبع مدل با نسخه قطعی تأییدشده سازه‌بان برابر نیست."
             }
         } finally {
             head.disconnect()
@@ -246,10 +325,11 @@ class SazehbanLocalModelInstaller(context: Context) {
             "دریافت مدل کامل نشده است؛ فایل ناقص نگه داشته شد تا در اجرای بعدی ادامه یابد."
         }
         val actualHash = sha256(partial)
-        require(actualHash.equals(etag, ignoreCase = true)) {
+        require(actualHash.equals(etag, ignoreCase = true) &&
+            actualHash.equals(requireNotNull(descriptor.expectedSha256), ignoreCase = true)) {
             partial.delete()
             partialMetadata.delete()
-            throw IllegalStateException("SHA-256 مدل با شناسه منبع رسمی برابر نیست؛ فایل ناقص یا دستکاری‌شده حذف شد.")
+            throw IllegalStateException("SHA-256 مدل با نسخه قطعی تأییدشده سازه‌بان برابر نیست؛ فایل حذف شد.")
         }
 
         verifiedTemp.delete()
