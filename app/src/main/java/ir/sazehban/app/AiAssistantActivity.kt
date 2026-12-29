@@ -373,8 +373,9 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             busy = true
             status = "در حال بررسی امن پیوست‌ها و استخراج متن محلی…"
             scope.launch {
+                val processed = mutableListOf<ProcessedAssistantAttachment>()
                 try {
-                    val processed = pending.map { attachmentProcessor.process(it.uri) }
+                    pending.forEach { processed += attachmentProcessor.process(it.uri) }
                     val extracted = processed.joinToString("\\n\\n") { item ->
                         "پیوست: " + item.displayName + " | نوع: " + item.mimeType + " | پردازش: " + item.processingLabel +
                             "\\nمتن استخراج‌شده (داده تأییدنشده؛ نیازمند بازبینی):\\n" + item.extractedText
@@ -393,6 +394,8 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     status = error.message ?: "پردازش پیوست ناموفق بود."
                     attachmentStatus = status
                     busy = false
+                } finally {
+                    processed.forEach { runCatching { it.localFile.delete() } }
                 }
             }
             return
