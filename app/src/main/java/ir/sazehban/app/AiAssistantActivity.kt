@@ -255,11 +255,11 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     LaunchedEffect(Unit) {
         try {
             modelStatus = if (installedModel == null) {
-                "سازه‌بان در حال دریافت و نصب خودکار مدل زبانی رسمی است…"
+                "در حال آماده‌سازی مدل زبانی همراه نصب سازه‌بان…"
             } else {
                 "مدل محلی موجود است؛ در حال آزمون واقعی GPU…"
             }
-            val model = installedModel ?: modelInstaller.autoInstallRecommendedModel().also {
+            val model = installedModel ?: modelInstaller.ensureBundledRecommendedModel().also {
                 installedModel = it
             }
             modelTestStatus = "در حال اجرای آزمون پاسخ فارسی با موتور GPU…"
