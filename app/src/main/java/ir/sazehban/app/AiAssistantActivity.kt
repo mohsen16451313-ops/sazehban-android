@@ -266,12 +266,12 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             val probe = localLanguageModel.generate(
                 model = model,
                 systemInstruction = "تو دستیار هوشمند سازه‌بان هستی. فقط فارسی روان و دقیق پاسخ بده.",
-                prompt = "برای آزمون داخلی فقط بنویس: سازه‌بان آماده است.",
+                prompt = "برای آزمون فنی، فقط این شناسه را دقیقاً بدون تغییر بازنویسی کن: SAZEHBAN_GPU_OK_42",
                 history = emptyList(),
                 projectEvidence = "",
                 specialistReports = ""
             )
-            check(probe.isNotBlank()) { "آزمون زنده مدل پاسخ خالی برگرداند." }
+            check(probe.contains("SAZEHBAN_GPU_OK_42", ignoreCase = true)) { "آزمون زنده GPU شناسه مورد انتظار را برنگرداند؛ پاسخ غیرخالی به‌تنهایی برای تأیید مدل کافی نیست." }
             modelTestStatus = "آزمون واقعی پاسخ فارسی موفق شد."
             modelStatus = "مدل رسمی نصب و صحت‌سنجی شد؛ موتور GPU پاسخ واقعی تولید کرد."
             status = "موتور گفت‌وگوی محلی آماده است."
