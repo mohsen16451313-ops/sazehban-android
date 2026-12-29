@@ -66,7 +66,7 @@ class SazehbanAssistantAttachmentProcessor(context: Context) {
                 }
             }
             require(total > 0L) { "فایل «$name» خالی است." }
-            val hash = digest.digest().joinToString("") { "%02x".format(it) }
+            val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
             val mime = detectMime(target, declaredMime)
             val (text, label) = when {
                 mime == "text/plain" || mime == "text/csv" -> {
@@ -239,6 +239,6 @@ class SazehbanAssistantAttachmentProcessor(context: Context) {
                 digest.update(buffer, 0, count)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 }
