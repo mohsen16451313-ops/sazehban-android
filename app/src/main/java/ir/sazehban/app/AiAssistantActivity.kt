@@ -131,7 +131,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     var showEngineDetails by remember { mutableStateOf(false) }
     var showSpecialistReports by remember { mutableStateOf(false) }
     var showAdvancedTools by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("موتور داخلی سازه‌بان آماده است؛ پردازش بدون اینترنت انجام می‌شود.") }
+    var status by remember { mutableStateOf(if (installedModel != null) "مدل زبانی محلی وارد شده است؛ برای تأیید اجرا باید آزمون زنده موفق شود." else "مدل زبانی مولد نصب نیست؛ فقط مکالمه‌های پایه و ابزارهای محلی محدود در دسترس‌اند.") }
     var busy by remember { mutableStateOf(false) }
     var includeProjectContext by remember { mutableStateOf(projectName.isNotBlank()) }
     var currentSessionId by remember { mutableStateOf<String?>(null) }
@@ -205,6 +205,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             historyRepository.recentSessions(AiChatHistoryScope.LOCAL_ORGANIZATION_ID, historyProjectKey)
         }
     }
+    val recommendedLanguageModel = remember { SazehbanLocalModelCatalog.models.firstOrNull { it.id == "qwen3-0.6b-int4" } }
     val modelFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -326,6 +327,9 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     status = "رندر واقعی دریافت و در همین گفتگو نمایش داده شد."
                 } catch (error: Exception) {
                     val message = error.message ?: "تولید تصویر محلی ناموفق بود."
+                    if (message.contains("مدل تصویر محلی نصب نشده") || message.contains("checkpoint سازگار")) {
+                        showAdvancedTools = true
+                    }
                     answer = message
                     status = message
                     currentSessionId?.let { persistChatMessage(it, "ASSISTANT", message) }
@@ -490,7 +494,8 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         // workflow when no generative model is installed. That path produced
         // specialist reports instead of answering the user's actual question.
         if (previousQuestion == null && installedModel == null) {
-            val message = "برای پاسخ به این درخواست هنوز مدل زبانی مولد روی دستگاه نصب نشده است. از بخش «واردکردن فایل مدل» یک مدل سازگار وارد کن؛ تا آن زمان فقط فرمان‌های مشخص و مکالمه‌های پایه پشتیبانی می‌شوند. هیچ تحلیل نامرتبطی به‌جای پاسخ اجرا نشد."
+            val message = "برای پاسخ دقیق به این پرسش، مدل زبانی مولد هنوز روی گوشی نصب نشده است. بخش آماده‌سازی مدل را باز کردم؛ پس از واردکردن مدل سازگار و موفقیت آزمون GPU می‌توانی دوباره همین پرسش را بفرستی. هیچ پاسخ ساختگی یا تحلیل نامرتبطی جایگزین نشد."
+            showAdvancedTools = true
             busy = true
             prompt = ""
             answer = message
@@ -788,6 +793,17 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                             modifier = Modifier.weight(1f),
                             enabled = !busy && !testingLocalModel
                         ) { Text("واردکردن فایل مدل") }
+                        OutlinedButton(
+                            onClick = {
+                                recommendedLanguageModel?.let { descriptor ->
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(descriptor.modelCardUrl)))
+                                    }.onFailure { status = "بازکردن صفحه رسمی مدل ممکن نشد." }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = !busy && recommendedLanguageModel != null
+                        ) { Text("صفحه رسمی دریافت مدل") }
                         Button(
                             onClick = {
                                 val model = installedModel
