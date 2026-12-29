@@ -27,7 +27,8 @@ object SazehbanLocalModelCatalog {
             minFileBytes = 250_000_000L,
             maxFileBytes = 400_000_000L,
             minRecommendedRamBytes = 4L * GIB,
-            minAvailableRamBytes = 1_200L * 1024L * 1024L
+            // The current GPU-composite export has measured ~1.9 GiB peak RSS; reserve headroom.
+            minAvailableRamBytes = 2_560L * 1024L * 1024L
         ),
         SazehbanLocalModelDescriptor(
             id = "qwen3-1.7b-int4",
