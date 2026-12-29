@@ -170,6 +170,65 @@ class SazehbanPersianAsrRuntime(context: Context) {
         return transcribePcm16kMono(samples)
     }
 
+    suspend fun transcribeWav(file: File): String = withContext(Dispatchers.IO) {
+        require(file.isFile && file.length() in 44..(25L * 1024L * 1024L)) { "فایل WAV خالی یا بزرگ‌تر از ۲۵ مگابایت است." }
+        val bytes = file.readBytes()
+        fun u16(pos: Int): Int = (bytes[pos].toInt() and 0xff) or ((bytes[pos + 1].toInt() and 0xff) shl 8)
+        fun u32(pos: Int): Long = (u16(pos).toLong() or (u16(pos + 2).toLong() shl 16))
+        require(String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(bytes, 8, 4, Charsets.US_ASCII) == "WAVE") { "فعلاً فقط فایل WAV استاندارد برای تشخیص گفتار پشتیبانی می‌شود." }
+        var cursor = 12
+        var format = -1
+        var channels = 0
+        var sampleRate = 0
+        var bits = 0
+        var dataOffset = -1
+        var dataLength = 0
+        while (cursor + 8 <= bytes.size) {
+            val id = String(bytes, cursor, 4, Charsets.US_ASCII)
+            val length = u32(cursor + 4)
+            require(length <= Int.MAX_VALUE && cursor + 8L + length <= bytes.size) { "ساختار WAV ناقص است." }
+            val start = cursor + 8
+            if (id == "fmt " && length >= 16) {
+                format = u16(start)
+                channels = u16(start + 2)
+                sampleRate = u32(start + 4).toInt()
+                bits = u16(start + 14)
+            } else if (id == "data") {
+                dataOffset = start
+                dataLength = length.toInt()
+            }
+            cursor = start + length.toInt() + (length.toInt() and 1)
+        }
+        require(format == 1 && bits == 16 && channels in 1..2 && sampleRate in 8_000..48_000 &&
+            dataOffset >= 0 && dataLength >= 2 && dataLength % (2 * channels) == 0) {
+            "WAV باید PCM شانزده‌بیتی، تک‌کاناله یا دوکاناله و با نرخ ۸ تا ۴۸ کیلوهرتز باشد."
+        }
+        val frames = dataLength / (2 * channels)
+        require(frames <= sampleRate * 180) { "مدت فایل صوتی از ۳ دقیقه بیشتر است." }
+        val mono = FloatArray(frames)
+        var p = dataOffset
+        for (i in 0 until frames) {
+            var sum = 0
+            repeat(channels) {
+                sum += ((bytes[p + 1].toInt() shl 8) or (bytes[p].toInt() and 0xff)).toShort().toInt()
+                p += 2
+            }
+            mono[i] = sum.toFloat() / channels / 32768.0f
+        }
+        val resampled = if (sampleRate == 16_000) mono else {
+            val outSize = (frames.toLong() * 16_000L / sampleRate).toInt().coerceAtLeast(1)
+            FloatArray(outSize) { index ->
+                val source = index.toDouble() * sampleRate / 16_000.0
+                val left = source.toInt().coerceIn(0, frames - 1)
+                val right = (left + 1).coerceAtMost(frames - 1)
+                val fraction = (source - left).toFloat()
+                mono[left] * (1f - fraction) + mono[right] * fraction
+            }
+        }
+        transcribePcm16kMono(resampled)
+    }
+
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
