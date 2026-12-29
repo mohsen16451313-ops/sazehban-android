@@ -177,6 +177,20 @@ internal object LegacyExpenseMigration {
         return insertedCount
     }
 
+    internal fun validateRestoredRecords(records: List<LegacyExpenseRecord>) {
+        records.forEachIndexed { index, record ->
+            require(record.title.isNotBlank()) {
+                "شرح هزینه بازیابی‌شده شماره ${index + 1} خالی است."
+            }
+            require(record.amountRial > 0L) {
+                "مبلغ هزینه بازیابی‌شده شماره ${index + 1} معتبر نیست."
+            }
+            require(record.projectName.isNotBlank()) {
+                "پروژه هزینه بازیابی‌شده شماره ${index + 1} مشخص نیست."
+            }
+        }
+    }
+
     suspend fun importRestoredExpenses(
         database: SazehbanDatabase,
         organizationId: String,
@@ -185,6 +199,7 @@ internal object LegacyExpenseMigration {
         backupFingerprint: String
     ): Int {
         require(projectName.isNotBlank() && backupFingerprint.isNotBlank())
+        validateRestoredRecords(records)
         var insertedCount = 0
         val now = System.currentTimeMillis()
         database.withTransaction {
