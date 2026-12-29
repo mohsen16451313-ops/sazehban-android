@@ -60,6 +60,7 @@ import ir.sazehban.app.ai.runtime.SazehbanLocalDiffusionRuntime
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelCatalog
 import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
+import ir.sazehban.app.ai.runtime.SazehbanPersianAsrRuntime
 import ir.sazehban.app.ai.runtime.SazehbanAssistantAttachmentProcessor
 import ir.sazehban.app.ai.runtime.ProcessedAssistantAttachment
 import ir.sazehban.app.ai.runtime.PersianSpeechVoices
@@ -68,6 +69,9 @@ import ir.sazehban.app.ai.runtime.SazehbanLocalOnlyPolicy
 import ir.sazehban.app.ai.runtime.BackendApiClient
 import ir.sazehban.app.ai.runtime.BackendSecureStore
 import android.media.MediaPlayer
+import android.media.AudioRecord
+import android.media.AudioFormat
+import android.media.MediaRecorder
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -108,6 +112,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     val historyProjectKey = remember(historyProjectName) { AiChatHistoryScope.projectKey(historyProjectName) }
     val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
     val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
+    val persianAsrRuntime = remember(context) { SazehbanPersianAsrRuntime(context.applicationContext) }
     val attachmentProcessor = remember(context) { SazehbanAssistantAttachmentProcessor(context.applicationContext) }
     var selectedSpeechVoiceId by remember { mutableStateOf(PersianSpeechVoices.DEFAULT_ID) }
     var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedVoiceIds()) }
@@ -298,13 +303,9 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         }
     }
 
-    var activeSpeechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
     var startSpeechInputAction by remember { mutableStateOf<() -> Unit>({}) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startSpeechInputAction() else speechInputStatus = "بدون اجازه میکروفون، تبدیل گفتار ممکن نیست."
-    }
-    DisposableEffect(Unit) {
-        onDispose { activeSpeechRecognizer?.destroy(); activeSpeechRecognizer = null }
     }
     fun startSpeechInput() {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -312,55 +313,56 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
-        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-            speechInputStatus = "تشخیص گفتار آفلاین روی سرویس‌های این دستگاه در دسترس نیست؛ سرویس Google یا جستجوی صوتی باز نمی‌شود."
-            return
-        }
-        runCatching {
-            activeSpeechRecognizer?.destroy()
-            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            activeSpeechRecognizer = recognizer
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { speechInputStatus = "میکروفون آماده است؛ صحبت کنید…" }
-                override fun onBeginningOfSpeech() { speechInputStatus = "در حال شنیدن صدای شما…" }
-                override fun onRmsChanged(rmsdB: Float) = Unit
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() { speechInputStatus = "در حال تبدیل گفتار به متن…" }
-                override fun onError(error: Int) {
-                    speechInputStatus = when (error) {
-                        SpeechRecognizer.ERROR_AUDIO -> "خطای دریافت صدا از میکروفون."
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون داده نشده است."
-                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "بسته تشخیص آفلاین زبان فارسی روی دستگاه موجود نیست."
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "گفتاری تشخیص داده نشد؛ دوباره تلاش کنید."
-                        else -> "تشخیص گفتار آفلاین ناموفق بود (کد $error)."
+        if (busy) return
+        scope.launch {
+            speechInputStatus = "در حال آماده‌سازی موتور مستقل فارسی و ضبط کوتاه…"
+            try {
+                val spoken = withContext(Dispatchers.IO) {
+                    persianAsrRuntime.ensureInstalled()
+                    val sampleRate = 16_000
+                    val minBuffer = AudioRecord.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    check(minBuffer > 0) { "راه‌اندازی ورودی صوتی گوشی ناموفق بود." }
+                    val recorder = AudioRecord(
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        maxOf(minBuffer, sampleRate * 2)
+                    )
+                    try {
+                        check(recorder.state == AudioRecord.STATE_INITIALIZED) { "میکروفون گوشی آماده نشد." }
+                        val captured = ShortArray(sampleRate * 12)
+                        recorder.startRecording()
+                        var offset = 0
+                        while (offset < captured.size) {
+                            val count = recorder.read(captured, offset, captured.size - offset)
+                            check(count > 0) { "خواندن صدای میکروفون ناموفق بود." }
+                            offset += count
+                        }
+                        check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                            "ضبط صدا پیش از پایان متوقف شد."
+                        }
+                        FloatArray(offset) { captured[it] / 32768.0f }
+                    } finally {
+                        runCatching { if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop() }
+                        recorder.release()
                     }
-                    activeSpeechRecognizer?.destroy()
-                    activeSpeechRecognizer = null
                 }
-                override fun onResults(results: Bundle?) {
-                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    if (spoken.isNotBlank()) {
-                        prompt = listOf(prompt.trim(), spoken).filter { it.isNotBlank() }.joinToString("\n")
-                        speechInputStatus = "گفتار به متن تبدیل شد؛ متن را بررسی و سپس ارسال کنید."
-                    } else speechInputStatus = "متنی از گفتار دریافت نشد."
-                    activeSpeechRecognizer?.destroy()
-                    activeSpeechRecognizer = null
+                speechInputStatus = "در حال تشخیص گفتار فارسی به‌صورت کاملاً محلی…"
+                val spokenText = persianAsrRuntime.transcribePcm16kMono(spoken)
+                if (spokenText.isNotBlank()) {
+                    prompt = listOf(prompt.trim(), spokenText).filter { it.isNotBlank() }.joinToString("\n")
+                    speechInputStatus = "گفتار فارسی تبدیل شد؛ متن را بررسی و سپس ارسال کنید."
+                } else {
+                    speechInputStatus = "از صدای ضبط‌شده متن قابل تشخیصی به دست نیامد."
                 }
-                override fun onPartialResults(partialResults: Bundle?) = Unit
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            })
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            } catch (error: Exception) {
+                speechInputStatus = error.message ?: "تشخیص گفتار فارسی ناموفق بود."
             }
-            recognizer.startListening(intent)
-            speechInputStatus = "در حال راه‌اندازی تشخیص گفتار آفلاین…"
-        }.onFailure { error ->
-            activeSpeechRecognizer?.destroy()
-            activeSpeechRecognizer = null
-            speechInputStatus = error.message ?: "راه‌اندازی میکروفون ناموفق بود."
         }
     }
     startSpeechInputAction = { startSpeechInput() }
