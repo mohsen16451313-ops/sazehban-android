@@ -224,6 +224,23 @@ jobs:
           (cd app/libs && sha256sum -c llamatik-aar-sha256.txt)
           echo "Verified exact-commit Vulkan AAR downloaded and normalized; owner APK build will use this local artifact."
 
+      - name: Bundle and verify pinned Qwen3 model for offline first launch
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          MODEL_DIR="app/src/main/assets/local-ai-models"
+          MODEL_FILE="Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"
+          MODEL_REVISION="e6687177e00897731e7716267eebd4eba0dde7c2"
+          MODEL_SHA256="03e7da1eb1108b50dffaa9bb52cc7bcbad2eb0c66ca990267f480c1e545d2856"
+          MODEL_SIZE="344671744"
+          mkdir -p "$MODEL_DIR"
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 30 --max-time 1800 \
+            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/$MODEL_REVISION/$MODEL_FILE" \
+            --output "$MODEL_DIR/$MODEL_FILE"
+          echo "$MODEL_SHA256  $MODEL_DIR/$MODEL_FILE" | sha256sum --check --strict
+          test "$(stat -c '%s' "$MODEL_DIR/$MODEL_FILE")" = "$MODEL_SIZE"
+          echo "Pinned Qwen3 model verified and will be embedded in the owner APK."
       - name: Build ARM64 owner debug APK (test only)
         if: github.event_name == 'push' || github.event_name == 'pull_request'
         run: gradle clean assembleDebug -PsazehbanOwnerDeviceAbi=arm64-v8a --stacktrace
@@ -250,10 +267,25 @@ jobs:
                   for item in archive.infolist()
                   if item.filename.startswith("lib/") and item.filename.endswith(".so")
               })
+              model_path = "assets/local-ai-models/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"
+              if model_path not in archive.namelist():
+                  raise SystemExit("APK does not contain the bundled Qwen3 model asset.")
+              import hashlib
+              digest = hashlib.sha256()
+              model_size = 0
+              with archive.open(model_path) as model_stream:
+                  while True:
+                      chunk = model_stream.read(1024 * 1024)
+                      if not chunk:
+                          break
+                      model_size += len(chunk)
+                      digest.update(chunk)
+              if model_size != 344671744 or digest.hexdigest() != "03e7da1eb1108b50dffaa9bb52cc7bcbad2eb0c66ca990267f480c1e545d2856":
+                  raise SystemExit("Bundled Qwen3 model size or SHA-256 does not match the pinned artifact.")
           expected = ["arm64-v8a"]
           if abis != expected:
               raise SystemExit(f"Expected ARM64-only native libraries, found: {abis}")
-          limit = 240 * 1024 * 1024
+          limit = 768 * 1024 * 1024
           if size > limit:
               raise SystemExit(f"Debug APK exceeds 240 MiB owner-device test budget: {size} bytes")
           print(f"Verified ARM64-only owner test APK: {size} bytes; native ABI={abis[0]}")
