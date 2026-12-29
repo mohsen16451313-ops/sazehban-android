@@ -23,6 +23,13 @@ class AssistantRequestIntentTest {
         assertEquals(AssistantRequestIntent.Type.GIF, AssistantRequestIntent.detect("یک گیف متحرک بساز"))
     }
 
+
+    @Test fun recognizesArchitecturalRenderRequests() {
+        assertEquals(AssistantRequestIntent.Type.IMAGE, AssistantRequestIntent.detect("از نمای ساختمان یک رندر بگیر"))
+        assertEquals(AssistantRequestIntent.Type.IMAGE, AssistantRequestIntent.detect("نمای معماری را طراحی کن"))
+        assertEquals(AssistantRequestIntent.Type.IMAGE, AssistantRequestIntent.detect("یک رندر معماری تولید کن"))
+    }
+
     @Test fun supportsArabicPersianLetterVariants() {
         assertEquals(AssistantRequestIntent.Type.IMAGE, AssistantRequestIntent.detect("یک تصویر زیبا توليد كن"))
     }
