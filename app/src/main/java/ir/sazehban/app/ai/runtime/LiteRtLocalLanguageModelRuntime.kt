@@ -55,6 +55,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
     private val mutex = Mutex()
     private var engine: Engine? = null
     private var loadedModelPath: String? = null
+    private var activeBackendName: String? = null
     private val verifiedHashes = mutableSetOf<String>()
 
     suspend fun generate(
@@ -83,7 +84,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 engine?.close()
                 engine = null
                 loadedModelPath = null
-                val candidate = Engine(
+                val gpuCandidate = Engine(
                     EngineConfig(
                         modelPath = path,
                         backend = Backend.GPU(),
@@ -91,17 +92,35 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                     )
                 )
                 try {
-                    candidate.initialize()
-                    engineInitMs = SystemClock.elapsedRealtime() - engineInitStartedAt
-                    engine = candidate
-                    loadedModelPath = path
-                } catch (error: Exception) {
-                    candidate.close()
-                    throw IllegalStateException(
-                        "راه‌اندازی مدل روی GPU محلی ناموفق بود؛ پشتیبانی GPU/OpenCL و حافظه آزاد را بررسی کنید. سازه‌بان به CPU سوییچ نمی‌کند.",
-                        error
+                    gpuCandidate.initialize()
+                    engine = gpuCandidate
+                    activeBackendName = "GPU"
+                } catch (gpuError: Exception) {
+                    runCatching { gpuCandidate.close() }
+                    Log.w("SazehbanAI", "GPU initialization failed; trying CPU fallback", gpuError)
+                    val cpuCandidate = Engine(
+                        EngineConfig(
+                            modelPath = path,
+                            backend = Backend.CPU(),
+                            cacheDir = appContext.cacheDir.absolutePath
+                        )
                     )
+                    try {
+                        cpuCandidate.initialize()
+                        engine = cpuCandidate
+                        activeBackendName = "CPU"
+                    } catch (cpuError: Exception) {
+                        runCatching { cpuCandidate.close() }
+                        cpuError.addSuppressed(gpuError)
+                        throw IllegalStateException(
+                            "راه‌اندازی مدل روی GPU و CPU ناموفق بود؛ جزئیات خطا در گزارش فنی ثبت شد.",
+                            cpuError
+                        )
+                    }
                 }
+                engineInitMs = SystemClock.elapsedRealtime() - engineInitStartedAt
+                loadedModelPath = path
+                Log.i("SazehbanAI", "engine_ready backend=$activeBackendName model=${model.descriptor.id} init_ms=$engineInitMs")
             }
 
             // Keep the most recent readable messages in chronological order.
@@ -141,7 +160,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
             val totalMs = SystemClock.elapsedRealtime() - requestStartedAt
             Log.i(
                 "SazehbanAI",
-                "inference_complete backend=GPU model=${model.descriptor.id} " +
+                "inference_complete backend=$activeBackendName model=${model.descriptor.id} " +
                     "hash_ms=$hashMs engine_init_ms=$engineInitMs inference_ms=$inferenceMs " +
                     "total_ms=$totalMs prompt_chars=${prompt.length} history_messages=${previousMessages.size} " +
                     "output_chars=${generated.length}"
@@ -185,6 +204,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
         runCatching { engine?.close() }
         engine = null
         loadedModelPath = null
+        activeBackendName = null
         verifiedHashes.clear()
     }
 }
