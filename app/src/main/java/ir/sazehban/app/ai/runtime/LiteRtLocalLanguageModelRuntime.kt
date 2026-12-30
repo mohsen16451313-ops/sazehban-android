@@ -63,41 +63,53 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
     }
 
     private fun initializeWithPreferredBackend(path: String): Engine {
-        var gpuFailure: Exception? = null
-        val gpuCandidate = Engine(
-            EngineConfig(
-                modelPath = path,
-                backend = Backend.GPU(),
-                cacheDir = appContext.cacheDir.absolutePath
-            )
-        )
+        var gpuFailure: Throwable? = null
+        var gpuCandidate: Engine? = null
         try {
+            gpuCandidate = Engine(
+                EngineConfig(
+                    modelPath = path,
+                    backend = Backend.GPU(),
+                    cacheDir = appContext.cacheDir.absolutePath
+                )
+            )
             gpuCandidate.initialize()
             activeBackend = "GPU"
             return gpuCandidate
         } catch (error: Exception) {
-            gpuCandidate.close()
+            gpuCandidate?.close()
+            gpuFailure = error
+        } catch (error: LinkageError) {
+            gpuCandidate?.close()
             gpuFailure = error
         }
 
-        val cpuCandidate = Engine(
-            EngineConfig(
-                modelPath = path,
-                backend = Backend.CPU(),
-                cacheDir = appContext.cacheDir.absolutePath
-            )
-        )
+        var cpuCandidate: Engine? = null
         try {
+            cpuCandidate = Engine(
+                EngineConfig(
+                    modelPath = path,
+                    backend = Backend.CPU(),
+                    cacheDir = appContext.cacheDir.absolutePath
+                )
+            )
             cpuCandidate.initialize()
             activeBackend = "CPU"
             return cpuCandidate
         } catch (cpuError: Exception) {
-            cpuCandidate.close()
+            cpuCandidate?.close()
             activeBackend = "NOT_INITIALIZED"
             throw IllegalStateException(
                 "راه‌اندازی مدل محلی با GPU و CPU ناموفق بود؛ سازگاری مدل و حافظه دستگاه را بررسی کنید.",
                 cpuError
-            ).also { it.addSuppressed(gpuFailure) }
+            ).also { failure -> gpuFailure?.let(failure::addSuppressed) }
+        } catch (cpuError: LinkageError) {
+            cpuCandidate?.close()
+            activeBackend = "NOT_INITIALIZED"
+            throw IllegalStateException(
+                "کتابخانه بومی موتور محلی روی این دستگاه در دسترس نیست.",
+                cpuError
+            ).also { failure -> gpuFailure?.let(failure::addSuppressed) }
         }
     }
 
