@@ -10,6 +10,7 @@ on:
       - ".github/workflows/android-apk.yml"
       - "app/build.gradle.kts"
       - "app/src/main/**"
+      - "docs/INTEGRATION_RECOVERY_2026-12-30.md"
   pull_request:
     branches:
       - feature/live-provider-readiness-v1
