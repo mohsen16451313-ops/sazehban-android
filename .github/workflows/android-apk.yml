@@ -149,7 +149,7 @@ jobs:
           if-no-files-found: error
           compression-level: 6
       - name: Wait for and download the verified Vulkan AAR for this exact commit
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -223,16 +223,16 @@ jobs:
           echo "Verified exact-commit Vulkan AAR downloaded and normalized; owner APK build will use this local artifact."
 
       - name: Build ARM64 owner debug APK (test only)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
         run: gradle clean assembleDebug -PsazehbanOwnerDeviceAbi=arm64-v8a --stacktrace
       - name: Confirm debug APK is test-only
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           echo "Debug APK is for owner-led fresh-install testing only; it is not a signed release or update-compatible package."
           echo "Release gate remains closed until on-device LLM and diffusion render are verified."
       - name: Verify owner APK architecture and size
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
@@ -257,7 +257,7 @@ jobs:
           print(f"Verified ARM64-only owner test APK: {size} bytes; native ABI={abis[0]}")
           PY
       - name: Upload owner device-test debug APK
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: sazehban-owner-device-test-build-${{ github.run_number }}
