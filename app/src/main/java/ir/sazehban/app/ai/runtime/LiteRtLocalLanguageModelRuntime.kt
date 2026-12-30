@@ -2,6 +2,8 @@ package ir.sazehban.app.ai.runtime
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
@@ -53,6 +55,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
     private val mutex = Mutex()
     private var engine: Engine? = null
     private var loadedModelPath: String? = null
+    private var activeBackendName: String? = null
     private val verifiedHashes = mutableSetOf<String>()
 
     suspend fun generate(
@@ -69,14 +72,19 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
         require(prompt.isNotBlank()) { "درخواست مدل خالی است." }
 
         mutex.withLock {
+            val requestStartedAt = SystemClock.elapsedRealtime()
+            val hashStartedAt = requestStartedAt
             verifyModelHash(model)
+            val hashMs = SystemClock.elapsedRealtime() - hashStartedAt
             checkDeviceMemory(model.descriptor)
             val path = model.file.absolutePath
+            var engineInitMs = 0L
             if (engine == null || loadedModelPath != path) {
+                val engineInitStartedAt = SystemClock.elapsedRealtime()
                 engine?.close()
                 engine = null
                 loadedModelPath = null
-                val candidate = Engine(
+                val gpuCandidate = Engine(
                     EngineConfig(
                         modelPath = path,
                         backend = Backend.GPU(),
@@ -84,16 +92,35 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                     )
                 )
                 try {
-                    candidate.initialize()
-                    engine = candidate
-                    loadedModelPath = path
-                } catch (error: Exception) {
-                    candidate.close()
-                    throw IllegalStateException(
-                        "راه‌اندازی مدل روی GPU محلی ناموفق بود؛ پشتیبانی GPU/OpenCL و حافظه آزاد را بررسی کنید. سازه‌بان به CPU سوییچ نمی‌کند.",
-                        error
+                    gpuCandidate.initialize()
+                    engine = gpuCandidate
+                    activeBackendName = "GPU"
+                } catch (gpuError: Exception) {
+                    runCatching { gpuCandidate.close() }
+                    Log.w("SazehbanAI", "GPU initialization failed; trying CPU fallback", gpuError)
+                    val cpuCandidate = Engine(
+                        EngineConfig(
+                            modelPath = path,
+                            backend = Backend.CPU(),
+                            cacheDir = appContext.cacheDir.absolutePath
+                        )
                     )
+                    try {
+                        cpuCandidate.initialize()
+                        engine = cpuCandidate
+                        activeBackendName = "CPU"
+                    } catch (cpuError: Exception) {
+                        runCatching { cpuCandidate.close() }
+                        cpuError.addSuppressed(gpuError)
+                        throw IllegalStateException(
+                            "راه‌اندازی مدل روی GPU و CPU ناموفق بود؛ جزئیات خطا در گزارش فنی ثبت شد.",
+                            cpuError
+                        )
+                    }
                 }
+                engineInitMs = SystemClock.elapsedRealtime() - engineInitStartedAt
+                loadedModelPath = path
+                Log.i("SazehbanAI", "engine_ready backend=$activeBackendName model=${model.descriptor.id} init_ms=$engineInitMs")
             }
 
             // Keep the most recent readable messages in chronological order.
@@ -123,11 +150,22 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 maxOutputToken = 1024
             )
             val activeEngine = requireNotNull(engine)
-            activeEngine.createConversation(configuration).use { conversation ->
+            val inferenceStartedAt = SystemClock.elapsedRealtime()
+            val generated = activeEngine.createConversation(configuration).use { conversation ->
                 conversation.sendMessage(prompt).toString().trim().ifBlank {
                     throw IllegalStateException("مدل پاسخی تولید نکرد؛ دوباره تلاش کنید.")
                 }
             }
+            val inferenceMs = SystemClock.elapsedRealtime() - inferenceStartedAt
+            val totalMs = SystemClock.elapsedRealtime() - requestStartedAt
+            Log.i(
+                "SazehbanAI",
+                "inference_complete backend=$activeBackendName model=${model.descriptor.id} " +
+                    "hash_ms=$hashMs engine_init_ms=$engineInitMs inference_ms=$inferenceMs " +
+                    "total_ms=$totalMs prompt_chars=${prompt.length} history_messages=${previousMessages.size} " +
+                    "output_chars=${generated.length}"
+            )
+            generated
         }
     }
 
@@ -166,6 +204,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
         runCatching { engine?.close() }
         engine = null
         loadedModelPath = null
+        activeBackendName = null
         verifiedHashes.clear()
     }
 }

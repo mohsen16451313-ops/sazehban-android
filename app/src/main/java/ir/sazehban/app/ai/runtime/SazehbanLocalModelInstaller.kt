@@ -10,6 +10,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.net.HttpURLConnection
+import java.net.URL
 
 data class InstalledLocalAiModel(
     val descriptor: SazehbanLocalModelDescriptor,
@@ -32,6 +34,105 @@ class SazehbanLocalModelInstaller(context: Context) {
         val digest = preferences.getString("sha256", null).orEmpty()
         if (digest.length != 64) return null
         return InstalledLocalAiModel(descriptor, file, digest, file.length())
+    }
+
+    /**
+     * Downloads the pinned public Qwen3 model into app-private storage on first use.
+     * The user never has to locate or import a model file manually.
+     */
+    suspend fun ensureDefaultModelDownloaded(
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ): InstalledLocalAiModel = withContext(Dispatchers.IO) {
+        installedModel()?.let { return@withContext it }
+        val descriptor = SazehbanLocalModelCatalog.findById("qwen3-0.6b-int4")
+            ?: error("مدل پیش‌فرض سازه‌بان در فهرست وجود ندارد.")
+        val expectedSize = 344_686_592L
+        val expectedSha256 = "96491bb0f78fa68098bf8f1d3628194c97041aff7894f8cc29303b3acdb877a9"
+        val url = URL("https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/${descriptor.fileName}")
+        val availableBytes = StatFs(appContext.filesDir.absolutePath).availableBytes
+        require(availableBytes >= expectedSize + 120_000_000L) {
+            "برای دریافت خودکار مدل حدود ۴۵۰ مگابایت فضای خالی لازم است."
+        }
+        modelDirectory.mkdirs()
+        val destination = File(modelDirectory, descriptor.fileName)
+        val partial = File(modelDirectory, descriptor.fileName + ".download")
+        val offset = if (partial.isFile) partial.length().coerceAtMost(expectedSize) else 0L
+        if (offset >= expectedSize) partial.delete()
+        val startAt = if (offset >= expectedSize) 0L else offset
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 45_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Sazehban-Android/1.34")
+            if (startAt > 0L) setRequestProperty("Range", "bytes=$startAt-")
+        }
+        try {
+            connection.connect()
+            val code = connection.responseCode
+            require(code == HttpURLConnection.HTTP_OK || code == HttpURLConnection.HTTP_PARTIAL) {
+                "دریافت مدل از منبع رسمی ناموفق بود (HTTP $code). بعداً دوباره تلاش کنید."
+            }
+            val append = startAt > 0L && code == HttpURLConnection.HTTP_PARTIAL
+            val actualStart = if (append) startAt else 0L
+            if (!append && partial.exists()) partial.delete()
+            val total = expectedSize
+            var downloaded = actualStart
+            connection.inputStream.use { input ->
+                FileOutputStream(partial, append).use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        downloaded += count
+                        require(downloaded <= expectedSize) { "حجم مدل دریافتی بیشتر از مقدار رسمی است." }
+                        output.write(buffer, 0, count)
+                        onProgress(downloaded, total)
+                    }
+                    output.fd.sync()
+                }
+            }
+            require(partial.isFile && partial.length() == expectedSize) {
+                "دریافت مدل کامل نشد؛ فایل موقت نگهداری شده و تلاش بعدی از ادامه دانلود می‌کند."
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+            partial.inputStream().buffered().use { input ->
+                val buffer = ByteArray(128 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            val actualHash = digest.digest().joinToString("") {
+                "%02x".format(Locale.ROOT, it.toInt() and 0xff)
+            }
+            require(actualHash.equals(expectedSha256, ignoreCase = true)) {
+                partial.delete()
+                "صحت مدل دانلودشده تأیید نشد؛ فایل ناقص یا تغییرکرده حذف شد."
+            }
+            val backup = File(modelDirectory, descriptor.fileName + ".previous")
+            if (destination.exists()) {
+                require(destination.renameTo(backup)) { "نگهداری نسخه قبلی مدل ناموفق بود." }
+            }
+            try {
+                require(partial.renameTo(destination)) { "نصب مدل در حافظه خصوصی سازه‌بان ناموفق بود." }
+                val committed = preferences.edit()
+                    .putString("model_id", descriptor.id)
+                    .putString("sha256", actualHash)
+                    .putLong("size_bytes", expectedSize)
+                    .putLong("installed_at", System.currentTimeMillis())
+                    .commit()
+                require(committed) { "ثبت مدل دانلودشده در سازه‌بان ناموفق بود." }
+                runCatching { backup.delete() }
+            } catch (error: Exception) {
+                if (destination.exists()) runCatching { destination.delete() }
+                if (backup.exists()) runCatching { backup.renameTo(destination) }
+                throw error
+            }
+            InstalledLocalAiModel(descriptor, destination, actualHash, expectedSize)
+        } finally {
+            connection.disconnect()
+        }
     }
 
     suspend fun importModel(uri: Uri): InstalledLocalAiModel = withContext(Dispatchers.IO) {

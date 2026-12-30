@@ -87,6 +87,8 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     val localLanguageModel = remember(context) { LiteRtLocalLanguageModelRuntime(context.applicationContext) }
     var installedModel by remember { mutableStateOf(modelInstaller.installedModel()) }
     var modelStatus by remember { mutableStateOf(modelInstaller.statusText()) }
+    var downloadingModel by remember { mutableStateOf(false) }
+    var modelDownloadRetry by remember { mutableStateOf(0) }
     var modelTestStatus by remember { mutableStateOf("آزمون زنده مدل هنوز اجرا نشده است.") }
     var testingLocalModel by remember { mutableStateOf(false) }
     val historyProjectName = remember(context, projectName) {
@@ -141,8 +143,57 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     var showHistory by remember { mutableStateOf(false) }
     var showQuickMenu by remember { mutableStateOf(false) }
     var showComposerMenu by remember { mutableStateOf(false) }
+    var attachedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var attachedFileUri by remember { mutableStateOf<Uri?>(null) }
+    var attachedFileName by remember { mutableStateOf<String?>(null) }
+    var preparingAttachment by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
+
+    // First-run provisioning retries resumable downloads and exposes an explicit retry after failure.
+    LaunchedEffect(modelInstaller, modelDownloadRetry) {
+        if (installedModel == null && !downloadingModel) {
+            downloadingModel = true
+            var lastDownloadError: Exception? = null
+            try {
+                for (attempt in 1..3) {
+                    modelStatus = if (attempt == 1) {
+                        "سازه‌بان در حال دریافت خودکار موتور گفت‌وگو (حدود ۳۲۹ مگابایت) است…"
+                    } else {
+                        "اتصال قطع شد؛ ادامه دریافت مدل، تلاش $attempt از ۳…"
+                    }
+                    try {
+                        val model = withContext(Dispatchers.IO) {
+                            modelInstaller.ensureDefaultModelDownloaded { downloaded, total ->
+                                scope.launch {
+                                    val percent = if (total > 0L) (downloaded * 100L / total).toInt() else 0
+                                    modelStatus = "دریافت خودکار موتور گفت‌وگو: $percent٪"
+                                }
+                            }
+                        }
+                        installedModel = model
+                        modelStatus = "موتور گفت‌وگو دریافت و صحت فایل آن بررسی شد؛ آزمون اجرای واقعی در اولین پرسش انجام می‌شود."
+                        lastDownloadError = null
+                        break
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        lastDownloadError = error
+                        if (attempt < 3) {
+                            modelStatus = "دریافت کامل نشد؛ سازه‌بان با حفظ بخش دریافت‌شده دوباره تلاش می‌کند…"
+                            delay(5_000L * attempt)
+                        }
+                    }
+                }
+                lastDownloadError?.let { error ->
+                    modelStatus = (error.message ?: "دریافت خودکار موتور گفت‌وگو ناموفق بود.") +
+                        " برای تلاش دوباره، دکمه دریافت را بزنید."
+                }
+            } finally {
+                downloadingModel = false
+            }
+        }
+    }
 
     LaunchedEffect(historyProjectKey) {
         try {
@@ -247,6 +298,19 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         }
     }
 
+    val imageAttachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        attachedImageUri = uri
+        attachedFileUri = null
+        attachedFileName = if (uri != null) "تصویر انتخاب‌شده" else null
+    }
+    val generalAttachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        attachedFileUri = uri
+        attachedImageUri = null
+        attachedFileName = if (uri != null) uri.lastPathSegment?.substringAfterLast('/') ?: "فایل پیوست" else null
+        if (uri != null) runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
     val speechInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
@@ -268,6 +332,22 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         }
         try { speechInput.launch(intent) }
         catch (_: ActivityNotFoundException) { speechInputStatus = "موتور تشخیص گفتار روی دستگاه نصب یا فعال نیست." }
+    }
+
+    fun isGeneralKnowledgeRequest(text: String, activeProjectName: String): Boolean {
+        val parsed = PersianVoiceCommandParser.parse(text)
+        if (parsed.intent != PersianVoiceCommandParser.Intent.UNKNOWN) return false
+        val normalized = normalizeAssistantInput(text).lowercase(Locale.ROOT)
+        val projectTerms = listOf(
+            "پروژه", "کارگاه", "هزینه", "پرداخت", "قرارداد", "خرید", "انبار",
+            "کارمند", "کارگر", "استادکار", "پیمانکار", "فاکتور", "موجودی",
+            "پرونده", "سوابق", "اطلاعات پروژه", "وضعیت پروژه", "واحد فروخته",
+            "صورت وضعیت", "متره", "برآورد", "حسابداری", "حقوق", "دستمزد"
+        )
+        if (projectTerms.any(normalized::contains)) return false
+        if (activeProjectName.isNotBlank() &&
+            normalized.contains(activeProjectName.lowercase(Locale.ROOT))) return false
+        return true
     }
 
     fun runRequest(text: String) {
@@ -452,43 +532,9 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             return
         }
 
-        // Handle ordinary conversational turns directly. The installed build has
-        // no generative model by default; do not route "سلام" through a project
-        // workflow and present a domain-analysis report as a chat reply.
-        if (previousQuestion == null && installedModel == null) {
-            val conversationContext = chatMessages.takeLast(12).map { it.role to it.content }
-            val conversationalReply = LocalConversationResponder.reply(normalizedText, conversationContext)
-            if (conversationalReply != null) {
-                busy = true
-                prompt = ""
-                answer = ""
-                engineDetailsText = ""
-                showEngineDetails = false
-                workforceExecutionText = ""
-                showSpecialistReports = false
-                feedbackCorrection = ""
-                feedbackStatus = ""
-                feedbackSaved = false
-                lastAnsweredPrompt = normalizedText
-                lastAnsweredProject = activeProjectName
-                status = "پاسخ مکالمه‌ای پایه به‌صورت محلی آماده شد؛ مدل زبانی مولد نصب نیست."
-                scope.launch {
-                    try {
-                        val sessionId = ensureChatSession(normalizedText)
-                        persistChatMessage(sessionId, "USER", normalizedText)
-                        persistChatMessage(sessionId, "ASSISTANT", conversationalReply)
-                        answer = conversationalReply
-                    } catch (error: Exception) {
-                        prompt = normalizedText
-                        answer = ""
-                        status = error.message ?: "ذخیره پیام ناموفق بود؛ متن درخواست به کادر ورودی بازگردانده شد."
-                    } finally {
-                        busy = false
-                    }
-                }
-                return
-            }
-        }
+        // Never present a canned phrase matcher as a generative conversation.
+        // Until a real local model is installed and passes its runtime test, the
+        // user receives an explicit readiness message instead of an unrelated reply.
 
         // Do not route an unsupported free-form chat turn into a project-analysis
         // workflow when no generative model is installed. That path produced
@@ -575,6 +621,45 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 val sessionId = ensureChatSession(normalizedText)
                 activeSessionId = sessionId
                 persistChatMessage(sessionId, "USER", normalizedText)
+
+                // General knowledge must bypass project retrieval and specialist reports.
+                // The previous path injected diagnostic text into the prompt, causing the
+                // small local model to echo internal reports instead of answering directly.
+                if (isGeneralKnowledgeRequest(normalizedText, activeProjectName)) {
+                    val model = installedModel
+                        ?: throw IllegalStateException("مدل زبانی محلی نصب نشده است.")
+                    // Do not feed earlier diagnostic/project reports into a clean
+                    // general-knowledge turn; they can contaminate a small local model.
+                    val previousHistory = emptyList<AiChatMessage>()
+                    val generalSystemInstruction = """
+                        تو دستیار عمومی فارسی سازه‌بان هستی.
+                        پرسش عمومی را مستقیم و طبیعی با دانش عمومی خود پاسخ بده.
+                        گزارش موتور، گزارش متخصصان، وضعیت پروژه و متن‌های تشخیصی را تولید یا نقل نکن.
+                        اگر پاسخ را نمی‌دانی یا اطلاعات به‌روز لازم است، محدودیت را کوتاه و روشن بگو.
+                        هیچ داده یا رکورد پروژه‌ای را تغییر نده.
+                        پاسخ را کوتاه، روشن و فقط مرتبط با پرسش کاربر بنویس.
+                    """.trimIndent()
+                    val generatedAnswer = try {
+                        localLanguageModel.generate(
+                            model,
+                            generalSystemInstruction,
+                            normalizedText,
+                            previousHistory,
+                            "",
+                            ""
+                        )
+                    } catch (modelError: Exception) {
+                        modelExecutionFailed = true
+                        engineDetailsText = "خطای اجرای مدل زبانی محلی: " +
+                            (modelError.message ?: "خطای نامشخص")
+                        throw modelError
+                    }
+                    answer = generatedAnswer
+                    persistChatMessage(sessionId, "ASSISTANT", generatedAnswer)
+                    status = "پاسخ عمومی مستقیماً از مدل زبانی محلی تولید شد؛ بازیابی اسناد پروژه اجرا نشد."
+                    return@launch
+                }
+
                 val result = withContext(Dispatchers.IO) {
                     val organizationId = AiChatHistoryScope.LOCAL_ORGANIZATION_ID
                     val adapter = SazehbanLocalAnalysisAgentAdapter(
@@ -700,9 +785,77 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 activeSessionId?.let { sessionId ->
                     runCatching { persistChatMessage(sessionId, "ASSISTANT", safeMessage) }
                 }
-                status = "پردازش ناموفق بود؛ جزئیات فنی در امکانات بیشتر موجود است."
+                status = if (modelExecutionFailed) {
+                    "اجرای مدل زبانی محلی ناموفق بود؛ جزئیات فنی در امکانات بیشتر موجود است."
+                } else {
+                    "پردازش ناموفق بود؛ جزئیات فنی در امکانات بیشتر موجود است."
+                }
             } finally {
                 busy = false
+            }
+        }
+    }
+
+    fun sendCurrentPrompt() {
+        val text = prompt.trim()
+        if (busy || preparingAttachment) return
+        val imageUri = attachedImageUri
+        val fileUri = attachedFileUri
+        val fileName = attachedFileName
+        if (imageUri != null) {
+            // The current local text runtime and remote chat API are text-only.
+            // Keep the selected image visible; never pretend its bytes were sent.
+            status = "پیوست تصویر انتخاب شده است، اما موتور گفتگوی فعلی ورودی تصویری نمی‌پذیرد؛ تصویر حذف نشده است."
+            return
+        }
+        if (fileUri == null) {
+            if (text.isNotBlank()) runRequest(text)
+            return
+        }
+        if (text.isBlank() && fileName.isNullOrBlank()) {
+            status = "فایل پیوست معتبر نیست."
+            return
+        }
+        preparingAttachment = true
+        scope.launch {
+            try {
+                val attachmentText = withContext(Dispatchers.IO) {
+                    val mime = context.contentResolver.getType(fileUri).orEmpty()
+                    val lowerName = fileName.orEmpty().lowercase(Locale.ROOT)
+                    val isText = mime.startsWith("text/") ||
+                        lowerName.endsWith(".txt") || lowerName.endsWith(".csv") ||
+                        lowerName.endsWith(".json") || lowerName.endsWith(".md") ||
+                        lowerName.endsWith(".xml")
+                    require(isText) {
+                        "این نوع فایل هنوز توسط موتور گفتگو قابل خواندن نیست؛ فقط فایل‌های متنی TXT، CSV، JSON، MD و XML پشتیبانی می‌شوند."
+                    }
+                    val output = java.io.ByteArrayOutputStream()
+                    context.contentResolver.openInputStream(fileUri)?.use { input ->
+                        val buffer = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 1_000_000) { "حجم فایل متنی بیشتر از سقف ۱ مگابایت است." }
+                            output.write(buffer, 0, count)
+                        }
+                    } ?: throw IllegalStateException("خواندن فایل پیوست ممکن نشد.")
+                    output.toString(Charsets.UTF_8.name()).trim()
+                }
+                require(attachmentText.isNotBlank()) { "فایل پیوست خالی است." }
+                val submitted = buildString {
+                    if (text.isNotBlank()) append(text).append("\n\n")
+                    append("محتوای فایل پیوست ").append(fileName ?: "").append(":\n")
+                    append(attachmentText)
+                }
+                attachedFileUri = null
+                attachedFileName = null
+                runRequest(submitted)
+            } catch (error: Exception) {
+                status = error.message ?: "خواندن فایل پیوست ناموفق بود."
+            } finally {
+                preparingAttachment = false
             }
         }
     }
@@ -717,15 +870,20 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     }
 
     val chatScrollState = rememberScrollState()
-    LaunchedEffect(chatMessages.size, busy, answer) {
+    LaunchedEffect(chatMessages.size, busy, answer, showHistory) {
+        // Two frames allow both message composition and scroll-range measurement to finish.
+        withFrameNanos { }
+        withFrameNanos { }
         chatScrollState.animateScrollTo(chatScrollState.maxValue)
     }
 
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize()
+                .imePadding()
+                .padding(bottom = 92.dp)
                 .verticalScroll(chatScrollState)
-                .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 108.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -771,6 +929,15 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                         Text("LOCAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                     Text(modelStatus, style = MaterialTheme.typography.bodySmall)
+                    if (installedModel == null) {
+                        OutlinedButton(
+                            onClick = { modelDownloadRetry += 1 },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !downloadingModel && !busy
+                        ) {
+                            Text(if (downloadingModel) "در حال دریافت مدل…" else "تلاش دوباره برای دریافت مدل")
+                        }
+                    }
                     Text(diffusionModelStatus, style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(
                         onClick = { diffusionModelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
@@ -809,7 +976,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                                 val model = installedModel
                                 if (model == null || testingLocalModel) return@Button
                                 testingLocalModel = true
-                                modelTestStatus = "در حال بارگذاری مدل و اجرای آزمون زنده روی GPU محلی…"
+                                modelTestStatus = "در حال بارگذاری مدل و اجرای آزمون زنده روی همین دستگاه…"
                                 scope.launch {
                                     val startedAt = android.os.SystemClock.elapsedRealtime()
                                     try {
@@ -831,7 +998,9 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                                             "مدل پاسخ مورد انتظار آزمون محاسبات پایه را تولید نکرد؛ خروجی: ${output.take(240)}"
                                         }
                                         val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
-                                        modelTestStatus = "آزمون زنده GPU موفق شد؛ مدل روی شتاب‌دهنده گرافیکی همین دستگاه پاسخ تولید کرد. زمان: ${elapsed}ms. نمونه پاسخ: ${output.take(240)}"
+                                        modelTestStatus = "آزمون زنده مدل موفق شد؛ پاسخ روی همین دستگاه تولید شد. backend واقعی در گزارش فنی ثبت شده است. زمان: ${elapsed}ms. نمونه پاسخ: ${output.take(240)}"
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
                                     } catch (error: Exception) {
                                         modelTestStatus = "آزمون زنده ناموفق بود: ${error.message ?: "خطای نامشخص"}. مدل آماده تأیید نیست."
                                     } finally {
@@ -958,12 +1127,19 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         tonalElevation = 5.dp,
         shadowElevation = 5.dp
     ) {
+        Column(Modifier.fillMaxWidth()) {
+        if (attachedFileName != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(attachedFileName!!, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f), maxLines = 1)
+                TextButton(onClick = { attachedImageUri = null; attachedFileUri = null; attachedFileName = null }) { Text("حذف") }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilledTonalIconButton(onClick = { startSpeechInput() }, enabled = !busy) { Text("🎙") }
+            FilledTonalIconButton(onClick = { startSpeechInput() }, enabled = !busy && !preparingAttachment) { Text("🎙") }
             OutlinedTextField(
                 value = prompt,
                 onValueChange = { prompt = it },
@@ -973,18 +1149,24 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 minLines = 1,
                 shape = RoundedCornerShape(24.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = {
-                    if (!busy && prompt.isNotBlank()) runRequest(prompt.trim())
-                })
+                keyboardActions = KeyboardActions(onSend = { sendCurrentPrompt() })
             )
             FilledIconButton(
-                onClick = { runRequest(prompt.trim()) },
-                enabled = !busy && prompt.isNotBlank(),
+                onClick = { sendCurrentPrompt() },
+                enabled = !busy && !preparingAttachment && (prompt.isNotBlank() || attachedFileName != null),
                 modifier = Modifier.size(50.dp)
             ) { Text(if (busy) "…" else "➤") }
             Box {
                 IconButton(onClick = { showComposerMenu = true }) { Text("＋", style = MaterialTheme.typography.titleLarge) }
                 DropdownMenu(expanded = showComposerMenu, onDismissRequest = { showComposerMenu = false }) {
+                    DropdownMenuItem(text = { Text("افزودن تصویر") }, onClick = {
+                        showComposerMenu = false
+                        imageAttachmentPicker.launch("image/*")
+                    })
+                    DropdownMenuItem(text = { Text("پیوست فایل") }, onClick = {
+                        showComposerMenu = false
+                        generalAttachmentPicker.launch(arrayOf("*/*"))
+                    })
                     DropdownMenuItem(text = { Text("گفت‌وگوی جدید") }, onClick = {
                         prompt = ""
                         answer = ""
@@ -1011,6 +1193,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     })
                 }
             }
+        }
         }
     }
     }
