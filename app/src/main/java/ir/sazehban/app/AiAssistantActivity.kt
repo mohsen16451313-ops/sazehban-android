@@ -40,6 +40,12 @@ import ir.sazehban.app.data.AiWorkflowRepository
 import ir.sazehban.app.ai.runtime.LiteRtLocalLanguageModelRuntime
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelInstaller
 import ir.sazehban.app.ai.runtime.SazehbanLocalModelCatalog
+import ir.sazehban.app.ai.autonomy.AutonomyCapability
+import ir.sazehban.app.ai.autonomy.AutonomyRequest
+import ir.sazehban.app.ai.autonomy.DataClassification
+import ir.sazehban.app.ai.autonomy.ExecutionRoute
+import ir.sazehban.app.ai.autonomy.LocalRuntimeState
+import ir.sazehban.app.ai.autonomy.SazehbanAutonomyPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -264,6 +270,26 @@ private fun AiAssistantScreen(projectName: String) {
             status = "تطبیق پروژه لازم است؛ از ثبت در پرونده اشتباه جلوگیری شد."
             return
         }
+        // Enforce the autonomy policy at the assistant execution boundary.
+        // Project context is always classified as internal and cannot be routed to remote AI.
+        val autonomyDecision = SazehbanAutonomyPolicy.decide(
+            AutonomyRequest(
+                capability = AutonomyCapability.PROJECT_ANALYSIS,
+                localRuntime = if (installedModel != null) LocalRuntimeState.READY else LocalRuntimeState.MISSING,
+                localDeterministicFallbackAvailable = true,
+                dataClassification = DataClassification.PROJECT_INTERNAL
+            )
+        )
+        if (autonomyDecision.route !in setOf(
+                ExecutionRoute.LOCAL_ENGINE,
+                ExecutionRoute.LOCAL_DETERMINISTIC
+            ) || autonomyDecision.mayTransmitPrompt
+        ) {
+            answer = "سیاست امنیتی اجازه اجرای این درخواست را نداد؛ هیچ داده‌ای ارسال یا ثبت نشد."
+            status = "دروازه خودمختاری درخواست را متوقف کرد."
+            return
+        }
+
         busy = true
         status = "موتور داخلی در حال تحلیل درخواست و بررسی داده‌های محلی است…"
         answer = ""
