@@ -603,14 +603,9 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 if (isGeneralKnowledgeRequest(normalizedText, activeProjectName)) {
                     val model = installedModel
                         ?: throw IllegalStateException("مدل زبانی محلی نصب نشده است.")
-                    val previousHistory = withContext(Dispatchers.IO) {
-                        historyRepository.loadMessages(
-                            sessionId,
-                            AiChatHistoryScope.LOCAL_ORGANIZATION_ID,
-                            historyProjectKey,
-                            500
-                        ).dropLast(1)
-                    }
+                    // Do not feed earlier diagnostic/project reports into a clean
+                    // general-knowledge turn; they can contaminate a small local model.
+                    val previousHistory = emptyList<AiChatMessage>()
                     val generalSystemInstruction = """
                         تو دستیار عمومی فارسی سازه‌بان هستی.
                         پرسش عمومی را مستقیم و طبیعی با دانش عمومی خود پاسخ بده.
