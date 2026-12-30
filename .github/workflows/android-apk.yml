@@ -153,6 +153,7 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -167,9 +168,10 @@ jobs:
           import json, os, sys
           data=json.load(sys.stdin)
           event=os.environ["GITHUB_EVENT_NAME"]
-          # GitHub Actions indexes both PR workflows by the synthetic merge SHA
-          # (verified from the Vulkan and Android PR run records).
-          sha=os.environ["GITHUB_SHA"]
+          # For pull_request runs, the companion workflow run API exposes the PR head SHA;
+          # GITHUB_SHA is the synthetic merge SHA and will not match that run record.
+          # For push runs, use the pushed commit SHA.
+          sha=os.environ.get("PR_HEAD_SHA") or os.environ["GITHUB_SHA"]
           candidates=[r for r in data.get("workflow_runs", []) if r.get("head_sha")==sha and r.get("event")==event]
           candidates.sort(key=lambda r:r.get("run_number",0), reverse=True)
           if candidates:
