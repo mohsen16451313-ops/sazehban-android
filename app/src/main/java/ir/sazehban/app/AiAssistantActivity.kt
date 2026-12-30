@@ -1021,7 +1021,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             )
             FilledIconButton(
                 onClick = { sendCurrentPrompt() },
-                enabled = !busy && prompt.isNotBlank(),
+                enabled = !busy && (prompt.isNotBlank() || attachedFileName != null),
                 modifier = Modifier.size(50.dp)
             ) { Text(if (busy) "…" else "➤") }
             Box {
