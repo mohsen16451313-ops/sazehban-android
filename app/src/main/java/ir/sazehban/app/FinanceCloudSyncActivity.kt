@@ -156,7 +156,7 @@ private object FlootFinanceApi {
         require(data.optJSONArray("projects") != null) { "حساب به فهرست پروژه‌های سرور دسترسی ندارد." }
     }
 
-    fun syncProject(context: Context, projectName: String): FinanceSyncResult {
+    suspend fun syncProject(context: Context, projectName: String): FinanceSyncResult {
         val token = FlootFinanceTokenStore.read(context) ?: error("ابتدا اتصال سرور را برقرار کنید.")
         val dashboard = call("_api/dashboard", "GET", null, token)
         val projects = dashboard.optJSONArray("projects") ?: error("فهرست پروژه‌های سرور دریافت نشد.")
