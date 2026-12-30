@@ -77,10 +77,10 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
             activeBackend = "GPU"
             return gpuCandidate
         } catch (error: Exception) {
-            gpuCandidate?.close()
+            runCatching { gpuCandidate?.close() }
             gpuFailure = error
         } catch (error: LinkageError) {
-            gpuCandidate?.close()
+            runCatching { gpuCandidate?.close() }
             gpuFailure = error
         }
 
@@ -97,14 +97,14 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
             activeBackend = "CPU"
             return cpuCandidate
         } catch (cpuError: Exception) {
-            cpuCandidate?.close()
+            runCatching { cpuCandidate?.close() }
             activeBackend = "NOT_INITIALIZED"
             throw IllegalStateException(
                 "راه‌اندازی مدل محلی با GPU و CPU ناموفق بود؛ سازگاری مدل و حافظه دستگاه را بررسی کنید.",
                 cpuError
             ).also { failure -> gpuFailure?.let(failure::addSuppressed) }
         } catch (cpuError: LinkageError) {
-            cpuCandidate?.close()
+            runCatching { cpuCandidate?.close() }
             activeBackend = "NOT_INITIALIZED"
             throw IllegalStateException(
                 "کتابخانه بومی موتور محلی روی این دستگاه در دسترس نیست.",
