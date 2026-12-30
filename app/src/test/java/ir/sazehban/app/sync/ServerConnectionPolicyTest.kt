@@ -11,6 +11,7 @@ class ServerConnectionPolicyTest {
 
     @Test fun permitsLoopbackHttpOnlyWhenExplicitlyEnabled() {
         assertEquals("http://127.0.0.1:8080", ServerEndpoint.parse("http://127.0.0.1:8080", true)?.baseUrl)
+        assertNull(ServerEndpoint.parse("http://127.0.0.1:8080"))
         assertNull(ServerEndpoint.parse("http://temporary.example:8080", true))
     }
 
