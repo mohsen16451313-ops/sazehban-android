@@ -87,6 +87,8 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     val localLanguageModel = remember(context) { LiteRtLocalLanguageModelRuntime(context.applicationContext) }
     var installedModel by remember { mutableStateOf(modelInstaller.installedModel()) }
     var modelStatus by remember { mutableStateOf(modelInstaller.statusText()) }
+    var downloadingModel by remember { mutableStateOf(false) }
+    var modelDownloadRetry by remember { mutableStateOf(0) }
     var modelTestStatus by remember { mutableStateOf("آزمون زنده مدل هنوز اجرا نشده است.") }
     var testingLocalModel by remember { mutableStateOf(false) }
     val historyProjectName = remember(context, projectName) {
@@ -148,24 +150,47 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
 
-    // First-run model provisioning is automatic; no file picker or manual model setup.
-    LaunchedEffect(modelInstaller) {
-        if (installedModel == null) {
-            modelStatus = "سازه‌بان در حال دریافت خودکار موتور گفت‌وگو (حدود ۳۲۹ مگابایت) است…"
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    modelInstaller.ensureDefaultModelDownloaded { downloaded, total ->
-                        scope.launch {
-                            val percent = if (total > 0L) (downloaded * 100L / total).toInt() else 0
-                            modelStatus = "دریافت خودکار موتور گفت‌وگو: $percent٪"
+    // First-run provisioning retries resumable downloads and exposes an explicit retry after failure.
+    LaunchedEffect(modelInstaller, modelDownloadRetry) {
+        if (installedModel == null && !downloadingModel) {
+            downloadingModel = true
+            var lastDownloadError: Exception? = null
+            try {
+                for (attempt in 1..3) {
+                    modelStatus = if (attempt == 1) {
+                        "سازه‌بان در حال دریافت خودکار موتور گفت‌وگو (حدود ۳۲۹ مگابایت) است…"
+                    } else {
+                        "اتصال قطع شد؛ ادامه دریافت مدل، تلاش $attempt از ۳…"
+                    }
+                    try {
+                        val model = withContext(Dispatchers.IO) {
+                            modelInstaller.ensureDefaultModelDownloaded { downloaded, total ->
+                                scope.launch {
+                                    val percent = if (total > 0L) (downloaded * 100L / total).toInt() else 0
+                                    modelStatus = "دریافت خودکار موتور گفت‌وگو: $percent٪"
+                                }
+                            }
+                        }
+                        installedModel = model
+                        modelStatus = "موتور گفت‌وگو دریافت و صحت فایل آن بررسی شد؛ آزمون اجرای واقعی در اولین پرسش انجام می‌شود."
+                        lastDownloadError = null
+                        break
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        lastDownloadError = error
+                        if (attempt < 3) {
+                            modelStatus = "دریافت کامل نشد؛ سازه‌بان با حفظ بخش دریافت‌شده دوباره تلاش می‌کند…"
+                            delay(5_000L * attempt)
                         }
                     }
                 }
-            }.onSuccess { model ->
-                installedModel = model
-                modelStatus = "موتور گفت‌وگو دریافت و صحت فایل آن بررسی شد؛ آزمون اجرای واقعی در اولین پرسش انجام می‌شود."
-            }.onFailure { error ->
-                modelStatus = error.message ?: "دریافت خودکار موتور گفت‌وگو ناموفق بود؛ با اتصال اینترنت دوباره تلاش کنید."
+                lastDownloadError?.let { error ->
+                    modelStatus = (error.message ?: "دریافت خودکار موتور گفت‌وگو ناموفق بود.") +
+                        " برای تلاش دوباره، دکمه دریافت را بزنید."
+                }
+            } finally {
+                downloadingModel = false
             }
         }
     }
@@ -904,6 +929,15 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                         Text("LOCAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                     Text(modelStatus, style = MaterialTheme.typography.bodySmall)
+                    if (installedModel == null) {
+                        OutlinedButton(
+                            onClick = { modelDownloadRetry += 1 },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !downloadingModel && !busy
+                        ) {
+                            Text(if (downloadingModel) "در حال دریافت مدل…" else "تلاش دوباره برای دریافت مدل")
+                        }
+                    }
                     Text(diffusionModelStatus, style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(
                         onClick = { diffusionModelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
@@ -942,7 +976,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                                 val model = installedModel
                                 if (model == null || testingLocalModel) return@Button
                                 testingLocalModel = true
-                                modelTestStatus = "در حال بارگذاری مدل و اجرای آزمون زنده روی GPU محلی…"
+                                modelTestStatus = "در حال بارگذاری مدل و اجرای آزمون زنده روی همین دستگاه…"
                                 scope.launch {
                                     val startedAt = android.os.SystemClock.elapsedRealtime()
                                     try {
@@ -964,7 +998,9 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                                             "مدل پاسخ مورد انتظار آزمون محاسبات پایه را تولید نکرد؛ خروجی: ${output.take(240)}"
                                         }
                                         val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
-                                        modelTestStatus = "آزمون زنده GPU موفق شد؛ مدل روی شتاب‌دهنده گرافیکی همین دستگاه پاسخ تولید کرد. زمان: ${elapsed}ms. نمونه پاسخ: ${output.take(240)}"
+                                        modelTestStatus = "آزمون زنده مدل موفق شد؛ پاسخ روی همین دستگاه تولید شد. backend واقعی در گزارش فنی ثبت شده است. زمان: ${elapsed}ms. نمونه پاسخ: ${output.take(240)}"
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
                                     } catch (error: Exception) {
                                         modelTestStatus = "آزمون زنده ناموفق بود: ${error.message ?: "خطای نامشخص"}. مدل آماده تأیید نیست."
                                     } finally {
