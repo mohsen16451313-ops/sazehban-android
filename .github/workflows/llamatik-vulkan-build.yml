@@ -12,6 +12,7 @@ on:
   pull_request:
     branches:
       - feature/live-provider-readiness-v1
+      - fix/in-chat-model-readiness-and-honest-media-v1
     paths:
       - ".github/workflows/llamatik-vulkan-build.yml"
       - ".github/workflows/android-apk.yml"
