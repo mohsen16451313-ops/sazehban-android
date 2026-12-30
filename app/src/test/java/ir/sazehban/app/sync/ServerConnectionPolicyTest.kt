@@ -14,6 +14,14 @@ class ServerConnectionPolicyTest {
         assertNull(ServerEndpoint.parse("http://temporary.example:8080", true))
     }
 
+    @Test fun permitsIpv6LoopbackHttpOnlyWhenExplicitlyEnabled() {
+        assertEquals(
+            "http://[::1]:8080",
+            ServerEndpoint.parse("http://[::1]:8080", true)?.baseUrl
+        )
+        assertNull(ServerEndpoint.parse("http://[::1]:8080"))
+    }
+
     @Test fun rejectsCredentialsQueryAndFragment() {
         assertNull(ServerEndpoint.parse("https://user:pass@example.com"))
         assertNull(ServerEndpoint.parse("https://example.com?token=secret"))
