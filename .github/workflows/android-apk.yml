@@ -167,13 +167,9 @@ jobs:
           import json, os, sys
           data=json.load(sys.stdin)
           event=os.environ["GITHUB_EVENT_NAME"]
-          # For pull_request runs, GITHUB_SHA is the synthetic merge commit,
-          # while the companion Vulkan run is indexed by the PR head SHA.
-          if event == "pull_request":
-              with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event_file:
-                  sha=json.load(event_file)["pull_request"]["head"]["sha"]
-          else:
-              sha=os.environ["GITHUB_SHA"]
+          # GitHub Actions indexes both PR workflows by the synthetic merge SHA
+          # (verified from the Vulkan and Android PR run records).
+          sha=os.environ["GITHUB_SHA"]
           candidates=[r for r in data.get("workflow_runs", []) if r.get("head_sha")==sha and r.get("event")==event]
           candidates.sort(key=lambda r:r.get("run_number",0), reverse=True)
           if candidates:
