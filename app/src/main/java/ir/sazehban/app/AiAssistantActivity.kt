@@ -141,6 +141,9 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     var showHistory by remember { mutableStateOf(false) }
     var showQuickMenu by remember { mutableStateOf(false) }
     var showComposerMenu by remember { mutableStateOf(false) }
+    var attachedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var attachedFileUri by remember { mutableStateOf<Uri?>(null) }
+    var attachedFileName by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
 
@@ -247,6 +250,19 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         }
     }
 
+    val imageAttachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        attachedImageUri = uri
+        attachedFileUri = null
+        attachedFileName = if (uri != null) "تصویر انتخاب‌شده" else null
+    }
+    val generalAttachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        attachedFileUri = uri
+        attachedImageUri = null
+        attachedFileName = if (uri != null) uri.lastPathSegment?.substringAfterLast('/') ?: "فایل پیوست" else null
+        if (uri != null) runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
     val speechInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
@@ -707,6 +723,25 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         }
     }
 
+    fun sendCurrentPrompt() {
+        val text = prompt.trim()
+        val attachment = attachedFileName
+        val submitted = buildString {
+            append(text)
+            if (!attachment.isNullOrBlank()) {
+                if (isNotEmpty()) append("\n\n")
+                append("[پیوست انتخاب‌شده: ").append(attachment)
+                    .append("؛ این نسخه هنوز محتوای پیوست را به موتور زبانی منتقل نمی‌کند.]")
+            }
+        }
+        if (submitted.isNotBlank() && !busy) {
+            runRequest(submitted)
+            attachedImageUri = null
+            attachedFileUri = null
+            attachedFileName = null
+        }
+    }
+
     var initialPromptSubmitted by rememberSaveable(initialPrompt) { mutableStateOf(false) }
     LaunchedEffect(initialPrompt, chatHistoryReady) {
         if (chatHistoryReady && initialPrompt.isNotBlank() && !initialPromptSubmitted) {
@@ -717,15 +752,17 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     }
 
     val chatScrollState = rememberScrollState()
-    LaunchedEffect(chatMessages.size, busy, answer) {
+    LaunchedEffect(chatMessages.size, busy, answer, showHistory) {
+        withFrameNanos { }
         chatScrollState.animateScrollTo(chatScrollState.maxValue)
     }
 
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize()
+                .padding(bottom = 92.dp)
                 .verticalScroll(chatScrollState)
-                .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 108.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -958,6 +995,13 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         tonalElevation = 5.dp,
         shadowElevation = 5.dp
     ) {
+        Column(Modifier.fillMaxWidth()) {
+        if (attachedFileName != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(attachedFileName!!, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f), maxLines = 1)
+                TextButton(onClick = { attachedImageUri = null; attachedFileUri = null; attachedFileName = null }) { Text("حذف") }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.Bottom,
@@ -973,18 +1017,24 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 minLines = 1,
                 shape = RoundedCornerShape(24.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = {
-                    if (!busy && prompt.isNotBlank()) runRequest(prompt.trim())
-                })
+                keyboardActions = KeyboardActions(onSend = { sendCurrentPrompt() })
             )
             FilledIconButton(
-                onClick = { runRequest(prompt.trim()) },
+                onClick = { sendCurrentPrompt() },
                 enabled = !busy && prompt.isNotBlank(),
                 modifier = Modifier.size(50.dp)
             ) { Text(if (busy) "…" else "➤") }
             Box {
                 IconButton(onClick = { showComposerMenu = true }) { Text("＋", style = MaterialTheme.typography.titleLarge) }
                 DropdownMenu(expanded = showComposerMenu, onDismissRequest = { showComposerMenu = false }) {
+                    DropdownMenuItem(text = { Text("افزودن تصویر") }, onClick = {
+                        showComposerMenu = false
+                        imageAttachmentPicker.launch("image/*")
+                    })
+                    DropdownMenuItem(text = { Text("پیوست فایل") }, onClick = {
+                        showComposerMenu = false
+                        generalAttachmentPicker.launch(arrayOf("*/*"))
+                    })
                     DropdownMenuItem(text = { Text("گفت‌وگوی جدید") }, onClick = {
                         prompt = ""
                         answer = ""
@@ -1011,6 +1061,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     })
                 }
             }
+        }
         }
     }
     }
