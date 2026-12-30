@@ -53,7 +53,53 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
     private val mutex = Mutex()
     private var engine: Engine? = null
     private var loadedModelPath: String? = null
+    @Volatile private var activeBackend = "NOT_INITIALIZED"
     private val verifiedHashes = mutableSetOf<String>()
+
+    fun backendStatusText(): String = when (activeBackend) {
+        "GPU" -> "GPU دستگاه"
+        "CPU" -> "CPU دستگاه (جایگزین امن GPU)"
+        else -> "موتور محلی هنوز راه‌اندازی نشده"
+    }
+
+    private fun initializeWithPreferredBackend(path: String): Engine {
+        var gpuFailure: Exception? = null
+        val gpuCandidate = Engine(
+            EngineConfig(
+                modelPath = path,
+                backend = Backend.GPU(),
+                cacheDir = appContext.cacheDir.absolutePath
+            )
+        )
+        try {
+            gpuCandidate.initialize()
+            activeBackend = "GPU"
+            return gpuCandidate
+        } catch (error: Exception) {
+            gpuCandidate.close()
+            gpuFailure = error
+        }
+
+        val cpuCandidate = Engine(
+            EngineConfig(
+                modelPath = path,
+                backend = Backend.CPU(),
+                cacheDir = appContext.cacheDir.absolutePath
+            )
+        )
+        try {
+            cpuCandidate.initialize()
+            activeBackend = "CPU"
+            return cpuCandidate
+        } catch (cpuError: Exception) {
+            cpuCandidate.close()
+            activeBackend = "NOT_INITIALIZED"
+            throw IllegalStateException(
+                "راه‌اندازی مدل محلی با GPU و CPU ناموفق بود؛ سازگاری مدل و حافظه دستگاه را بررسی کنید.",
+                cpuError
+            ).also { it.addSuppressed(gpuFailure) }
+        }
+    }
 
     suspend fun generate(
         model: InstalledLocalAiModel,
@@ -76,24 +122,9 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 engine?.close()
                 engine = null
                 loadedModelPath = null
-                val candidate = Engine(
-                    EngineConfig(
-                        modelPath = path,
-                        backend = Backend.CPU(),
-                        cacheDir = appContext.cacheDir.absolutePath
-                    )
-                )
-                try {
-                    candidate.initialize()
-                    engine = candidate
-                    loadedModelPath = path
-                } catch (error: Exception) {
-                    candidate.close()
-                    throw IllegalStateException(
-                        "بارگذاری مدل محلی ناموفق بود؛ فضای حافظه یا سازگاری مدل را بررسی کنید.",
-                        error
-                    )
-                }
+                val initialized = initializeWithPreferredBackend(path)
+                engine = initialized
+                loadedModelPath = path
             }
 
             // Keep the most recent readable messages in chronological order.
@@ -158,6 +189,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
         runCatching { engine?.close() }
         engine = null
         loadedModelPath = null
+        activeBackend = "NOT_INITIALIZED"
         verifiedHashes.clear()
     }
 }
