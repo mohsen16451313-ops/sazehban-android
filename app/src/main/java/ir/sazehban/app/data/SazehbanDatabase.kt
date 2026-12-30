@@ -12,6 +12,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import ir.sazehban.app.sync.BusinessSyncScheduler
 
 /**
  * Durable local data foundation for the offline-first client.
@@ -785,6 +786,29 @@ class SazehbanLocalRepository(private val database: SazehbanDatabase) {
         // never silently treat a reused key with different data as successful.
         val existing = database.outbox().findByIdempotencyKey(idempotencyKey)
         return existing != null && isSameIdempotentRequest(existing, item)
+    }
+
+    /**
+     * Persists locally first, then requests background delivery. If no Iranian
+     * endpoint is configured, the durable outbox item remains pending offline.
+     */
+    suspend fun enqueueChangeAndSchedule(
+        context: Context,
+        organizationId: String,
+        projectId: String?,
+        entityType: String,
+        entityId: String,
+        operation: String,
+        payloadJson: String,
+        baseVersion: Long? = null,
+        idempotencyKey: String = java.util.UUID.randomUUID().toString()
+    ): Boolean {
+        val stored = enqueueChange(
+            organizationId, projectId, entityType, entityId, operation,
+            payloadJson, baseVersion, idempotencyKey
+        )
+        if (stored) BusinessSyncScheduler.enqueue(context, organizationId)
+        return stored
     }
 
     suspend fun pendingChanges(organizationId: String, limit: Int = 100): List<SyncOutboxEntity> {
