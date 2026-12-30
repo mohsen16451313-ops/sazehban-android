@@ -144,6 +144,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     var attachedImageUri by remember { mutableStateOf<Uri?>(null) }
     var attachedFileUri by remember { mutableStateOf<Uri?>(null) }
     var attachedFileName by remember { mutableStateOf<String?>(null) }
+    var preparingAttachment by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
 
@@ -691,20 +692,65 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
 
     fun sendCurrentPrompt() {
         val text = prompt.trim()
-        val attachment = attachedFileName
-        val submitted = buildString {
-            append(text)
-            if (!attachment.isNullOrBlank()) {
-                if (isNotEmpty()) append("\n\n")
-                append("[پیوست انتخاب‌شده: ").append(attachment)
-                    .append("؛ این نسخه هنوز محتوای پیوست را به موتور زبانی منتقل نمی‌کند.]")
-            }
+        if (busy || preparingAttachment) return
+        val imageUri = attachedImageUri
+        val fileUri = attachedFileUri
+        val fileName = attachedFileName
+        if (imageUri != null) {
+            // The current local text runtime and remote chat API are text-only.
+            // Keep the selected image visible; never pretend its bytes were sent.
+            status = "پیوست تصویر انتخاب شده است، اما موتور گفتگوی فعلی ورودی تصویری نمی‌پذیرد؛ تصویر حذف نشده است."
+            return
         }
-        if (submitted.isNotBlank() && !busy) {
-            runRequest(submitted)
-            attachedImageUri = null
-            attachedFileUri = null
-            attachedFileName = null
+        if (fileUri == null) {
+            if (text.isNotBlank()) runRequest(text)
+            return
+        }
+        if (text.isBlank() && fileName.isNullOrBlank()) {
+            status = "فایل پیوست معتبر نیست."
+            return
+        }
+        preparingAttachment = true
+        scope.launch {
+            try {
+                val attachmentText = withContext(Dispatchers.IO) {
+                    val mime = context.contentResolver.getType(fileUri).orEmpty()
+                    val lowerName = fileName.orEmpty().lowercase(Locale.ROOT)
+                    val isText = mime.startsWith("text/") ||
+                        lowerName.endsWith(".txt") || lowerName.endsWith(".csv") ||
+                        lowerName.endsWith(".json") || lowerName.endsWith(".md") ||
+                        lowerName.endsWith(".xml")
+                    require(isText) {
+                        "این نوع فایل هنوز توسط موتور گفتگو قابل خواندن نیست؛ فقط فایل‌های متنی TXT، CSV، JSON، MD و XML پشتیبانی می‌شوند."
+                    }
+                    val output = java.io.ByteArrayOutputStream()
+                    context.contentResolver.openInputStream(fileUri)?.use { input ->
+                        val buffer = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 1_000_000) { "حجم فایل متنی بیشتر از سقف ۱ مگابایت است." }
+                            output.write(buffer, 0, count)
+                        }
+                    } ?: throw IllegalStateException("خواندن فایل پیوست ممکن نشد.")
+                    output.toString(Charsets.UTF_8.name()).trim()
+                }
+                require(attachmentText.isNotBlank()) { "فایل پیوست خالی است." }
+                val submitted = buildString {
+                    if (text.isNotBlank()) append(text).append("\n\n")
+                    append("محتوای فایل پیوست ").append(fileName ?: "").append(":\n")
+                    append(attachmentText)
+                }
+                attachedFileUri = null
+                attachedFileName = null
+                runRequest(submitted)
+            } catch (error: Exception) {
+                status = error.message ?: "خواندن فایل پیوست ناموفق بود."
+            } finally {
+                preparingAttachment = false
+            }
         }
     }
 
@@ -719,6 +765,8 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
 
     val chatScrollState = rememberScrollState()
     LaunchedEffect(chatMessages.size, busy, answer, showHistory) {
+        // Two frames allow both message composition and scroll-range measurement to finish.
+        withFrameNanos { }
         withFrameNanos { }
         chatScrollState.animateScrollTo(chatScrollState.maxValue)
     }
@@ -726,6 +774,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize()
+                .imePadding()
                 .padding(bottom = 92.dp)
                 .verticalScroll(chatScrollState)
                 .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 18.dp),
@@ -973,7 +1022,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilledTonalIconButton(onClick = { startSpeechInput() }, enabled = !busy) { Text("🎙") }
+            FilledTonalIconButton(onClick = { startSpeechInput() }, enabled = !busy && !preparingAttachment) { Text("🎙") }
             OutlinedTextField(
                 value = prompt,
                 onValueChange = { prompt = it },
@@ -987,7 +1036,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             )
             FilledIconButton(
                 onClick = { sendCurrentPrompt() },
-                enabled = !busy && (prompt.isNotBlank() || attachedFileName != null),
+                enabled = !busy && !preparingAttachment && (prompt.isNotBlank() || attachedFileName != null),
                 modifier = Modifier.size(50.dp)
             ) { Text(if (busy) "…" else "➤") }
             Box {
