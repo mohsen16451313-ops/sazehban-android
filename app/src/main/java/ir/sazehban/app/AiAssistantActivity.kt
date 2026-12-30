@@ -380,7 +380,7 @@ private fun AiAssistantScreen(projectName: String) {
                 persistChatMessage(sessionId, "ASSISTANT", finalAnswer)
                 if (!status.startsWith("مدل مولد در دسترس نبود")) {
                     status = if (model != null) {
-                        "مدل زبانی محلی و موتور تحلیل سازه‌بان اجرا شدند؛ داده پروژه از دستگاه خارج نشد."
+                        "مدل زبانی محلی و موتور تحلیل سازه‌بان اجرا شدند؛ مسیر اجرا: ${localLanguageModel.backendStatusText()}؛ داده پروژه از دستگاه خارج نشد."
                     } else if (result.usedProjectData) {
                         "تحلیل محلی انجام شد؛ مدل مولد نصب نیست و داده پروژه فقط روی همین دستگاه خوانده شد."
                     } else {
