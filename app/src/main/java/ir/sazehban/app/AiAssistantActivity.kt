@@ -309,6 +309,22 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
         catch (_: ActivityNotFoundException) { speechInputStatus = "موتور تشخیص گفتار روی دستگاه نصب یا فعال نیست." }
     }
 
+    fun isGeneralKnowledgeRequest(text: String, activeProjectName: String): Boolean {
+        val parsed = PersianVoiceCommandParser.parse(text)
+        if (parsed.intent != PersianVoiceCommandParser.Intent.UNKNOWN) return false
+        val normalized = normalizeAssistantInput(text).lowercase(Locale.ROOT)
+        val projectTerms = listOf(
+            "پروژه", "کارگاه", "هزینه", "پرداخت", "قرارداد", "خرید", "انبار",
+            "کارمند", "کارگر", "استادکار", "پیمانکار", "فاکتور", "موجودی",
+            "پرونده", "سوابق", "اطلاعات پروژه", "وضعیت پروژه", "واحد فروخته",
+            "صورت وضعیت", "متره", "برآورد", "حسابداری", "حقوق", "دستمزد"
+        )
+        if (projectTerms.any(normalized::contains)) return false
+        if (activeProjectName.isNotBlank() &&
+            normalized.contains(activeProjectName.lowercase(Locale.ROOT))) return false
+        return true
+    }
+
     fun runRequest(text: String) {
         if (busy) return
         val incomingText = normalizeAssistantInput(text)
@@ -580,6 +596,50 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 val sessionId = ensureChatSession(normalizedText)
                 activeSessionId = sessionId
                 persistChatMessage(sessionId, "USER", normalizedText)
+
+                // General knowledge must bypass project retrieval and specialist reports.
+                // The previous path injected diagnostic text into the prompt, causing the
+                // small local model to echo internal reports instead of answering directly.
+                if (isGeneralKnowledgeRequest(normalizedText, activeProjectName)) {
+                    val model = installedModel
+                        ?: throw IllegalStateException("مدل زبانی محلی نصب نشده است.")
+                    val previousHistory = withContext(Dispatchers.IO) {
+                        historyRepository.loadMessages(
+                            sessionId,
+                            AiChatHistoryScope.LOCAL_ORGANIZATION_ID,
+                            historyProjectKey,
+                            500
+                        ).dropLast(1)
+                    }
+                    val generalSystemInstruction = """
+                        تو دستیار عمومی فارسی سازه‌بان هستی.
+                        پرسش عمومی را مستقیم و طبیعی با دانش عمومی خود پاسخ بده.
+                        گزارش موتور، گزارش متخصصان، وضعیت پروژه و متن‌های تشخیصی را تولید یا نقل نکن.
+                        اگر پاسخ را نمی‌دانی یا اطلاعات به‌روز لازم است، محدودیت را کوتاه و روشن بگو.
+                        هیچ داده یا رکورد پروژه‌ای را تغییر نده.
+                        پاسخ را کوتاه، روشن و فقط مرتبط با پرسش کاربر بنویس.
+                    """.trimIndent()
+                    val generatedAnswer = try {
+                        localLanguageModel.generate(
+                            model,
+                            generalSystemInstruction,
+                            normalizedText,
+                            previousHistory,
+                            "",
+                            ""
+                        )
+                    } catch (modelError: Exception) {
+                        modelExecutionFailed = true
+                        engineDetailsText = "خطای اجرای مدل زبانی محلی: " +
+                            (modelError.message ?: "خطای نامشخص")
+                        throw modelError
+                    }
+                    answer = generatedAnswer
+                    persistChatMessage(sessionId, "ASSISTANT", generatedAnswer)
+                    status = "پاسخ عمومی مستقیماً از مدل زبانی محلی تولید شد؛ بازیابی اسناد پروژه اجرا نشد."
+                    return@launch
+                }
+
                 val result = withContext(Dispatchers.IO) {
                     val organizationId = AiChatHistoryScope.LOCAL_ORGANIZATION_ID
                     val adapter = SazehbanLocalAnalysisAgentAdapter(
@@ -705,7 +765,11 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 activeSessionId?.let { sessionId ->
                     runCatching { persistChatMessage(sessionId, "ASSISTANT", safeMessage) }
                 }
-                status = "پردازش ناموفق بود؛ جزئیات فنی در امکانات بیشتر موجود است."
+                status = if (modelExecutionFailed) {
+                    "اجرای مدل زبانی محلی ناموفق بود؛ جزئیات فنی در امکانات بیشتر موجود است."
+                } else {
+                    "پردازش ناموفق بود؛ جزئیات فنی در امکانات بیشتر موجود است."
+                }
             } finally {
                 busy = false
             }
