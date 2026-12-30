@@ -55,6 +55,18 @@ object ServerConnectionPolicy {
         return ServerEndpoint.parse(raw, allowLoopbackHttp)
     }
 
+    /** Save a replaceable endpoint; blank clears it and returns the client to offline-only transport. */
+    fun saveEndpoint(context: Context, raw: String, allowLoopbackHttp: Boolean = false): Boolean {
+        val value = raw.trim()
+        if (value.isNotEmpty() && ServerEndpoint.parse(value, allowLoopbackHttp) == null) return false
+        return context.getSharedPreferences(PREFERENCES_FILE, Context.MODE_PRIVATE)
+            .edit().putString(ENDPOINT_KEY, value).commit()
+    }
+
+    fun saveMode(context: Context, mode: SyncExecutionMode): Boolean =
+        context.getSharedPreferences(PREFERENCES_FILE, Context.MODE_PRIVATE)
+            .edit().putString(MODE_KEY, mode.name).commit()
+
     fun mode(context: Context): SyncExecutionMode {
         val raw = context.getSharedPreferences(PREFERENCES_FILE, Context.MODE_PRIVATE)
             .getString(MODE_KEY, SyncExecutionMode.OFFLINE_FIRST.name)
