@@ -209,7 +209,7 @@ private object FlootFinanceApi {
                 .put("clientExpenseId", expense.id)
                 .put("expenseDate", SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(expense.createdAt)))
                 .put("description", details.toString().take(1000))
-            val result = call("_api/expenses", "POST", JSONObject().put("json", payload), token)
+            val result = call("_api/expenses", "POST", JSONObject().put("json", JSONObject().put("json", payload)), token)
             if (result.optBoolean("duplicate")) duplicates++ else sent++
         }
         return FinanceSyncResult(sent, duplicates, skipped)
