@@ -89,6 +89,14 @@ class BusinessSyncWorker(context: Context, params: WorkerParameters) :
         token: String,
         item: SyncOutboxEntity
     ): SendResult {
+        // A malformed local outbox payload is a data error, not a transient
+        // network failure. Mark it permanent so WorkManager cannot retry it forever.
+        val payloadObject = try {
+            JSONObject(item.payloadJson)
+        } catch (_: Exception) {
+            return SendResult.PermanentFailure(400)
+        }
+
         return try {
             val payload = JSONObject()
                 .put("id", item.id)
@@ -97,7 +105,7 @@ class BusinessSyncWorker(context: Context, params: WorkerParameters) :
                 .put("entityType", item.entityType)
                 .put("entityId", item.entityId)
                 .put("operation", item.operation)
-                .put("payload", JSONObject(item.payloadJson))
+                .put("payload", payloadObject)
                 .put("baseVersion", item.baseVersion ?: JSONObject.NULL)
                 .put("idempotencyKey", item.idempotencyKey)
                 .put("createdAt", item.createdAt)
@@ -117,14 +125,17 @@ class BusinessSyncWorker(context: Context, params: WorkerParameters) :
                         response.code >= 500 -> SendResult.RetryableFailure
                     !response.isSuccessful -> SendResult.PermanentFailure(response.code)
                     else -> {
-                        val accepted = JSONObject(response.body?.string().orEmpty())
-                            .optBoolean("accepted", false)
+                        val accepted = runCatching {
+                            JSONObject(response.body?.string().orEmpty()).optBoolean("accepted", false)
+                        }.getOrDefault(false)
                         if (accepted) SendResult.Accepted else SendResult.PermanentFailure(response.code)
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: java.io.IOException) {
             SendResult.RetryableFailure
+        } catch (_: Exception) {
+            SendResult.PermanentFailure(400)
         }
     }
 
