@@ -328,6 +328,13 @@ interface SyncOutboxDao {
     @Query("SELECT * FROM sync_outbox WHERE organizationId = :organizationId AND state = 'PENDING' ORDER BY createdAt ASC LIMIT :limit")
     suspend fun pendingForOrganization(organizationId: String, limit: Int = 100): List<SyncOutboxEntity>
 
+    /**
+     * Recover work left in SENDING after process death. The scheduler must keep
+     * one unique sync chain per organization so this cannot reset a live peer.
+     */
+    @Query("UPDATE sync_outbox SET state = 'PENDING', lastError = 'Recovered after interrupted sync' WHERE organizationId = :organizationId AND state = 'SENDING'")
+    suspend fun recoverInterruptedForOrganization(organizationId: String): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun enqueue(item: SyncOutboxEntity): Long
 
