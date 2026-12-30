@@ -26,15 +26,39 @@ Reserved for explicitly requested AI text inference, image generation, video/med
 
 ## Client routing contract
 
-The new DualServerTopology.kt defines separately validated Iranian business and foreign AI HTTPS endpoints, atomic storage of the two endpoint URLs in private app preferences, workload-specific routing, local-device fallback, and no cross-role fallback.
+The client implementation now includes:
+- `DualServerTopology.kt`: separately validated Iranian business and foreign AI HTTPS endpoints, atomic storage of endpoint URLs, workload-specific routing, local-device fallback, and no cross-role fallback.
+- `ServerCredentialStore.kt`: separate Android Keystore AES-GCM keys for the Iranian business token and foreign AI token. Tokens are encrypted in app-private preferences and are not embedded in source or endpoint URLs.
+- `BusinessSyncWorker.kt` and `BusinessSyncScheduler.kt`: organization-scoped unique WorkManager delivery of local outbox mutations to the Iranian API, idempotency headers, retry handling, and HTTP 409 conflict preservation.
+- `SazehbanLocalRepository.enqueueChangeAndSchedule(...)`: local persistence happens before scheduling remote delivery; when no Iranian endpoint is configured, the durable local outbox item remains pending.
+- `ForeignAiJobClient.kt`: explicit prompt-only submission to the foreign API, job polling, and output download to app-private storage with a byte limit and SHA-256 verification.
+- `SyncOutboxDao.recoverInterruptedForOrganization(...)`: recovers SENDING rows after process interruption. The WorkManager unique-work key must remain organization-scoped.
 
-The existing ServerConnection.kt endpoint and health probe remain a legacy single-endpoint compatibility path. They do not prove that either server is deployed or that API synchronization is active.
+The existing `ServerConnection.kt` endpoint and health probe remain a legacy single-endpoint compatibility path. They do not prove that either server is deployed. The two new clients require the server contracts below and still need end-to-end testing against deployed services.
 
 ## API and security requirements
 
 Both servers must use HTTPS, separate credentials, short-lived scoped access tokens, server-side organization authorization, request size limits, rate limits, structured audit logs, and secret rotation. Never put tokens, passwords, query parameters, or credentials in a base URL or APK source.
 
-The business API must enforce organization/project scoping on every read and write. The AI API must authenticate each job, validate allowed task types and payload sizes, isolate jobs by tenant, and return a job ID plus status and output metadata. Output files must be verified by SHA-256 before being accepted locally.
+### Business API contract used by the Android client
+
+- `POST /v1/sync/changes`
+- Headers: `Authorization: Bearer <scoped-token>`, `Idempotency-Key: <stable-key>`
+- JSON body: `id`, `organizationId`, `projectId`, `entityType`, `entityId`, `operation`, `payload`, `baseVersion`, `idempotencyKey`, `createdAt`.
+- Return `2xx { "accepted": true }` only after durable commit.
+- Return `409` for a version conflict; the Android client preserves it as CONFLICT for manual review.
+- Return `401/403` for invalid or unauthorized credentials. Other 4xx responses are not automatically retried; 408/425/429/5xx and network failures are retried.
+
+The server must enforce organization/project scoping on every read and write and bind each idempotency key to the exact logical payload. It must reject reuse of the same key with a different payload.
+
+### Foreign AI API contract used by the Android client
+
+- `POST /v1/jobs` with `requestId`, `jobType` (TEXT, IMAGE, VIDEO, AUDIO), and the explicitly selected `prompt`; the same request ID is sent as the idempotency key.
+- Return `{ "jobId": "...", "state": "QUEUED" }`.
+- `GET /v1/jobs/{jobId}` returns `state`, `outputMimeType`, `outputSha256`, and `outputBytes`.
+- `GET /v1/jobs/{jobId}/output` streams the result. The Android client enforces a byte limit and verifies SHA-256 before atomically publishing the app-private file.
+
+The AI server must authenticate each job, validate allowed task types and payload sizes, isolate jobs by tenant, enforce retention limits, and never treat itself as the business database. The Android client currently does not upload project files or fetch arbitrary output URLs.
 
 For sensitive service-to-service authentication, consider OAuth 2.0 scoped tokens and, where supported, mutual TLS. A public Android app must not contain a shared server-wide secret.
 
@@ -90,6 +114,6 @@ Keep API schemas, database migrations, object-storage interfaces and client mode
 
 ## Current implementation boundary
 
-Implemented in this change: dual endpoint configuration model, HTTPS validation through the existing ServerEndpoint, deterministic workload routing, local fallback, and unit tests for role isolation/offline behavior.
+Implemented in the Android client in this branch: dual endpoint configuration and routing, separate Android Keystore-backed token storage, organization-scoped outbox worker and scheduler, local-first enqueue-and-schedule repository entry point, interrupted-send recovery, foreign AI job submit/status/download client, and SHA-256 output verification. Routing policy unit tests are present.
 
-Not implemented by this change: deployed Iranian or foreign servers, credentials, authentication, business API, remote AI provider, actual sync transport, remote database, remote object storage, production backups, and device-to-server end-to-end tests. Do not describe the servers as connected until these are deployed and tested.
+Still not implemented or proven: deployed Iranian or foreign servers, token issuance and refresh, server-side authentication/authorization, the business API and database, the foreign AI provider and job queue, automatic integration of every existing business write path with the new repository entry point, automatic integration of the AI UI with the remote job client, server backups, and device-to-server end-to-end tests. The WorkManager scheduler must be invoked by each write path; the new wrapper is available but existing feature screens have not all been migrated. Do not describe the servers as connected or the feature as production-ready until both services are deployed and all acceptance gates pass.
