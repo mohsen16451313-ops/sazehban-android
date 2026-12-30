@@ -535,6 +535,7 @@ private fun FinanceScreen(context: Context, selectedProject: String?) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text(tr("حسابداری پروژه"),style=MaterialTheme.typography.titleLarge)
         Text(tr("پروژه: $project"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = { context.startActivity(Intent(context, FinanceCloudSyncActivity::class.java).putExtra("project_name", project)) }, modifier = Modifier.fillMaxWidth()) { Text("اتصال و همگام‌سازی با سرور") }
         Card(shape = RoundedCornerShape(20.dp), elevation = CardDefaults.cardElevation(defaultElevation = 5.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) { Text("مجموع قراردادها", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("${financeMoney(totalContractValue)} ریال", style = MaterialTheme.typography.titleSmall) }
