@@ -2,6 +2,8 @@ package ir.sazehban.app.ai.runtime
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
@@ -69,10 +71,15 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
         require(prompt.isNotBlank()) { "درخواست مدل خالی است." }
 
         mutex.withLock {
+            val requestStartedAt = SystemClock.elapsedRealtime()
+            val hashStartedAt = requestStartedAt
             verifyModelHash(model)
+            val hashMs = SystemClock.elapsedRealtime() - hashStartedAt
             checkDeviceMemory(model.descriptor)
             val path = model.file.absolutePath
+            var engineInitMs = 0L
             if (engine == null || loadedModelPath != path) {
+                val engineInitStartedAt = SystemClock.elapsedRealtime()
                 engine?.close()
                 engine = null
                 loadedModelPath = null
@@ -85,6 +92,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 )
                 try {
                     candidate.initialize()
+                    engineInitMs = SystemClock.elapsedRealtime() - engineInitStartedAt
                     engine = candidate
                     loadedModelPath = path
                 } catch (error: Exception) {
@@ -123,11 +131,22 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 maxOutputToken = 1024
             )
             val activeEngine = requireNotNull(engine)
-            activeEngine.createConversation(configuration).use { conversation ->
+            val inferenceStartedAt = SystemClock.elapsedRealtime()
+            val generated = activeEngine.createConversation(configuration).use { conversation ->
                 conversation.sendMessage(prompt).toString().trim().ifBlank {
                     throw IllegalStateException("مدل پاسخی تولید نکرد؛ دوباره تلاش کنید.")
                 }
             }
+            val inferenceMs = SystemClock.elapsedRealtime() - inferenceStartedAt
+            val totalMs = SystemClock.elapsedRealtime() - requestStartedAt
+            Log.i(
+                "SazehbanAI",
+                "inference_complete backend=GPU model=${model.descriptor.id} " +
+                    "hash_ms=$hashMs engine_init_ms=$engineInitMs inference_ms=$inferenceMs " +
+                    "total_ms=$totalMs prompt_chars=${prompt.length} history_messages=${previousMessages.size} " +
+                    "output_chars=${generated.length}"
+            )
+            generated
         }
     }
 
