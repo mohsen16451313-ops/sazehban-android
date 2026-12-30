@@ -166,7 +166,8 @@ jobs:
           import json, os, sys
           data=json.load(sys.stdin)
           sha=os.environ["GITHUB_SHA"]
-          candidates=[r for r in data.get("workflow_runs", []) if r.get("head_sha")==sha and r.get("event")=="push" and r.get("head_branch")=="feature/on-device-ai-independence-v2"]
+          event=os.environ["GITHUB_EVENT_NAME"]
+candidates=[r for r in data.get("workflow_runs", []) if r.get("head_sha")==sha and r.get("event")==event]
           candidates.sort(key=lambda r:r.get("run_number",0), reverse=True)
           if candidates:
               r=candidates[0]
