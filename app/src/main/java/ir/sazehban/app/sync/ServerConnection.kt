@@ -27,7 +27,7 @@ data class ServerEndpoint private constructor(val baseUrl: String) {
                 val host = uri.host?.lowercase()
                 val secure = scheme == "https"
                 val loopback = allowLoopbackHttp && scheme == "http" &&
-                    (host == "localhost" || host == "127.0.0.1" || host == "::1")
+                    (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]")
                 if ((!secure && !loopback) || host.isNullOrBlank() ||
                     uri.userInfo != null || uri.query != null || uri.fragment != null
                 ) null else ServerEndpoint(value)
