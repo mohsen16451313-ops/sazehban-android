@@ -92,10 +92,7 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                 engine?.close()
                 engine = null
                 loadedModelPath = null
-                // Prefer the real LiteRT-LM GPU backend. Android requires the
-                // vendor OpenCL runtime; unsupported devices fall back explicitly to CPU.
-                // Prefer the real LiteRT-LM GPU backend. Android requires the
-                // vendor OpenCL runtime; unsupported devices fall back explicitly to CPU.
+                // Prefer the LiteRT-LM GPU backend; unsupported devices fall back to CPU.
                 var gpuCandidate: Engine? = null
                 var gpuError: Throwable? = null
                 try {
@@ -124,25 +121,31 @@ class LiteRtLocalLanguageModelRuntime(context: Context) : AutoCloseable {
                     gpuFallbackReason = gpuError?.message?.take(240)
                         ?: gpuError?.javaClass?.simpleName
                         ?: "GPU backend در دسترس نیست."
+                    var cpuCandidate: Engine? = null
                     try {
-                        val cpuCandidate = Engine(
+                        val candidate = Engine(
                             EngineConfig(
                                 modelPath = path,
                                 backend = Backend.CPU(),
                                 cacheDir = appContext.cacheDir.absolutePath
                             )
                         )
-                        cpuCandidate.initialize()
-                        engine = cpuCandidate
+                        cpuCandidate = candidate
+                        candidate.initialize()
+                        engine = candidate
                         loadedModelPath = path
                         activeBackend = ActiveBackend.CPU
                     } catch (cpuError: Exception) {
+                        cpuCandidate?.let { runCatching { it.close() } }
+                        loadedModelPath = null
                         activeBackend = ActiveBackend.NOT_INITIALIZED
                         throw IllegalStateException(
                             "راه‌اندازی GPU و CPU ناموفق بود؛ سازگاری مدل و فضای حافظه را بررسی کنید.",
                             cpuError
                         )
                     } catch (cpuError: LinkageError) {
+                        cpuCandidate?.let { runCatching { it.close() } }
+                        loadedModelPath = null
                         activeBackend = ActiveBackend.NOT_INITIALIZED
                         throw IllegalStateException(
                             "کتابخانه بومی اجرای مدل در دسترس نیست.",
