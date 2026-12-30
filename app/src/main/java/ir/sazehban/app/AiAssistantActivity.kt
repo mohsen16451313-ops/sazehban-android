@@ -468,43 +468,9 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
             return
         }
 
-        // Handle ordinary conversational turns directly. The installed build has
-        // no generative model by default; do not route "سلام" through a project
-        // workflow and present a domain-analysis report as a chat reply.
-        if (previousQuestion == null && installedModel == null) {
-            val conversationContext = chatMessages.takeLast(12).map { it.role to it.content }
-            val conversationalReply = LocalConversationResponder.reply(normalizedText, conversationContext)
-            if (conversationalReply != null) {
-                busy = true
-                prompt = ""
-                answer = ""
-                engineDetailsText = ""
-                showEngineDetails = false
-                workforceExecutionText = ""
-                showSpecialistReports = false
-                feedbackCorrection = ""
-                feedbackStatus = ""
-                feedbackSaved = false
-                lastAnsweredPrompt = normalizedText
-                lastAnsweredProject = activeProjectName
-                status = "پاسخ مکالمه‌ای پایه به‌صورت محلی آماده شد؛ مدل زبانی مولد نصب نیست."
-                scope.launch {
-                    try {
-                        val sessionId = ensureChatSession(normalizedText)
-                        persistChatMessage(sessionId, "USER", normalizedText)
-                        persistChatMessage(sessionId, "ASSISTANT", conversationalReply)
-                        answer = conversationalReply
-                    } catch (error: Exception) {
-                        prompt = normalizedText
-                        answer = ""
-                        status = error.message ?: "ذخیره پیام ناموفق بود؛ متن درخواست به کادر ورودی بازگردانده شد."
-                    } finally {
-                        busy = false
-                    }
-                }
-                return
-            }
-        }
+        // Never present a canned phrase matcher as a generative conversation.
+        // Until a real local model is installed and passes its runtime test, the
+        // user receives an explicit readiness message instead of an unrelated reply.
 
         // Do not route an unsupported free-form chat turn into a project-analysis
         // workflow when no generative model is installed. That path produced
