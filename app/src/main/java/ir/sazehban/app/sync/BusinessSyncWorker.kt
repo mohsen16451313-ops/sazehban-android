@@ -89,27 +89,27 @@ class BusinessSyncWorker(context: Context, params: WorkerParameters) :
         token: String,
         item: SyncOutboxEntity
     ): SendResult {
-        val payload = JSONObject()
-            .put("id", item.id)
-            .put("organizationId", item.organizationId)
-            .put("projectId", item.projectId ?: JSONObject.NULL)
-            .put("entityType", item.entityType)
-            .put("entityId", item.entityId)
-            .put("operation", item.operation)
-            .put("payload", JSONObject(item.payloadJson))
-            .put("baseVersion", item.baseVersion ?: JSONObject.NULL)
-            .put("idempotencyKey", item.idempotencyKey)
-            .put("createdAt", item.createdAt)
-
-        val request = Request.Builder()
-            .url(endpoint.baseUrl + "/v1/sync/changes")
-            .header("Authorization", "Bearer $token")
-            .header("Idempotency-Key", item.idempotencyKey)
-            .header("Accept", "application/json")
-            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-
         return try {
+            val payload = JSONObject()
+                .put("id", item.id)
+                .put("organizationId", item.organizationId)
+                .put("projectId", item.projectId ?: JSONObject.NULL)
+                .put("entityType", item.entityType)
+                .put("entityId", item.entityId)
+                .put("operation", item.operation)
+                .put("payload", JSONObject(item.payloadJson))
+                .put("baseVersion", item.baseVersion ?: JSONObject.NULL)
+                .put("idempotencyKey", item.idempotencyKey)
+                .put("createdAt", item.createdAt)
+
+            val request = Request.Builder()
+                .url(endpoint.baseUrl + "/v1/sync/changes")
+                .header("Authorization", "Bearer $token")
+                .header("Idempotency-Key", item.idempotencyKey)
+                .header("Accept", "application/json")
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+
             client.newCall(request).execute().use { response ->
                 when {
                     response.code == 409 -> SendResult.Conflict
@@ -117,9 +117,8 @@ class BusinessSyncWorker(context: Context, params: WorkerParameters) :
                         response.code >= 500 -> SendResult.RetryableFailure
                     !response.isSuccessful -> SendResult.PermanentFailure(response.code)
                     else -> {
-                        val accepted = runCatching {
-                            JSONObject(response.body?.string().orEmpty()).optBoolean("accepted", false)
-                        }.getOrDefault(false)
+                        val accepted = JSONObject(response.body?.string().orEmpty())
+                            .optBoolean("accepted", false)
                         if (accepted) SendResult.Accepted else SendResult.PermanentFailure(response.code)
                     }
                 }
