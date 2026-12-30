@@ -148,6 +148,28 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     val scope = rememberCoroutineScope()
     var speechInputStatus by remember { mutableStateOf("ورودی صوتی آماده است.") }
 
+    // First-run model provisioning is automatic; no file picker or manual model setup.
+    LaunchedEffect(modelInstaller) {
+        if (installedModel == null) {
+            modelStatus = "سازه‌بان در حال دریافت خودکار موتور گفت‌وگو (حدود ۳۲۹ مگابایت) است…"
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    modelInstaller.ensureDefaultModelDownloaded { downloaded, total ->
+                        scope.launch {
+                            val percent = if (total > 0L) (downloaded * 100L / total).toInt() else 0
+                            modelStatus = "دریافت خودکار موتور گفت‌وگو: $percent٪"
+                        }
+                    }
+                }
+            }.onSuccess { model ->
+                installedModel = model
+                modelStatus = "موتور گفت‌وگو دریافت و صحت فایل آن بررسی شد؛ آزمون اجرای واقعی در اولین پرسش انجام می‌شود."
+            }.onFailure { error ->
+                modelStatus = error.message ?: "دریافت خودکار موتور گفت‌وگو ناموفق بود؛ با اتصال اینترنت دوباره تلاش کنید."
+            }
+        }
+    }
+
     LaunchedEffect(historyProjectKey) {
         try {
             val organizationId = AiChatHistoryScope.LOCAL_ORGANIZATION_ID
