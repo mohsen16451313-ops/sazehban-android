@@ -38,6 +38,7 @@ on:
       - feature/ai-self-learning-research-v1
       - feature/creative-orchestrator-core-pr-v1
       - feature/on-device-ai-independence-v2
+      - fix/integrated-latest-studio-autonomy-v1
 # Every capability commit on this branch is built before release review.
 # UX simplification changes are validated on their exact head commit.
 permissions:
@@ -165,8 +166,10 @@ jobs:
             match="$(printf '%s' "$runs" | python3 -c '
           import json, os, sys
           data=json.load(sys.stdin)
-          sha=os.environ["GITHUB_SHA"]
           event=os.environ["GITHUB_EVENT_NAME"]
+          # GitHub Actions indexes both PR workflows by the synthetic merge SHA
+          # (verified from the Vulkan and Android PR run records).
+          sha=os.environ["GITHUB_SHA"]
           candidates=[r for r in data.get("workflow_runs", []) if r.get("head_sha")==sha and r.get("event")==event]
           candidates.sort(key=lambda r:r.get("run_number",0), reverse=True)
           if candidates:

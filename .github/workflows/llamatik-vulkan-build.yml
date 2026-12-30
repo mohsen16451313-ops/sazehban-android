@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/on-device-ai-independence-v2
+      - fix/integrated-latest-studio-autonomy-v1
     paths:
       - ".github/workflows/llamatik-vulkan-build.yml"
       - ".github/workflows/android-apk.yml"
