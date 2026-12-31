@@ -23,6 +23,27 @@ class ServerConnectionPolicyTest {
         assertNull(ServerEndpoint.parse("http://[::1]:8080"))
     }
 
+    @Test fun loopbackHttpAllowlistRejectsOtherLocalAndLookalikeHosts() {
+        listOf(
+            "http://localhost:8080",
+            "http://127.0.0.1:8080",
+            "http://[::1]:8080"
+        ).forEach { endpoint ->
+            assertNotNull("Explicitly approved loopback endpoint should be accepted: $endpoint",
+                ServerEndpoint.parse(endpoint, allowLoopbackHttp = true))
+        }
+
+        listOf(
+            "http://127.0.0.2:8080",
+            "http://192.168.1.10:8080",
+            "http://localhost.evil:8080",
+            "http://127.0.0.1.evil:8080"
+        ).forEach { endpoint ->
+            assertNull("Non-allowlisted or lookalike endpoint must be rejected: $endpoint",
+                ServerEndpoint.parse(endpoint, allowLoopbackHttp = true))
+        }
+    }
+
     @Test fun rejectsCredentialsQueryAndFragment() {
         assertNull(ServerEndpoint.parse("https://user:pass@example.com"))
         assertNull(ServerEndpoint.parse("https://example.com?token=secret"))
