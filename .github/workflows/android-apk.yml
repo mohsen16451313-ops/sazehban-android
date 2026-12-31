@@ -14,6 +14,7 @@ on:
       - feature/executive-ai-voice-ocr-v2
       - feature/creative-orchestrator-core-pr-v1
       - fix/in-chat-model-readiness-and-honest-media-v1
+      - fix/integrated-latest-studio-autonomy-v1
       - feature/ai-self-learning-research-v1
       - feature/live-provider-readiness-v1
   push:

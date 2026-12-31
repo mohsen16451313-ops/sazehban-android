@@ -209,7 +209,10 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     historyRepository.loadMessages(latest.id, organizationId, historyProjectKey)
                 }
                 chatMessages = loaded
-                answer = loaded.lastOrNull { it.role == "ASSISTANT" }?.content.orEmpty()
+                answer = visibleChatMessage(loaded.lastOrNull { it.role == "ASSISTANT" }?.content.orEmpty())
+                val restoredImage = restoreGeneratedImage(context, loaded)
+                generatedImageBitmap = restoredImage.first
+                generatedImageFile = restoredImage.second
                 lastAnsweredPrompt = loaded.lastOrNull { it.role == "USER" }?.content.orEmpty()
                 lastAnsweredProject = historyProjectName
             }
@@ -403,7 +406,12 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                     generatedImageFile = imageResult.file
                     val message = "تصویر محلی تولید شد؛ ابعاد: ${imageResult.width}×${imageResult.height}؛ زمان تولید: ${imageResult.elapsedMs} میلی‌ثانیه."
                     answer = message
-                    persistChatMessage(sessionId, "ASSISTANT", message)
+                    // Keep a private-file reference in the durable chat record so the render
+                    // can be restored when this conversation is reopened.
+                    persistChatMessage(
+                        sessionId, "ASSISTANT",
+                        message + "\n[[SAZEHBAN_IMAGE_PATH:" + imageResult.file.absolutePath + "]]"
+                    )
                     status = "رندر واقعی دریافت و در همین گفتگو نمایش داده شد."
                 } catch (error: Exception) {
                     val message = error.message ?: "تولید تصویر محلی ناموفق بود."
@@ -1048,7 +1056,10 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                                                 }
                                                 currentSessionId = session.id
                                                 chatMessages = loaded
-                                                answer = loaded.lastOrNull { it.role == "ASSISTANT" }?.content.orEmpty()
+                                                answer = visibleChatMessage(loaded.lastOrNull { it.role == "ASSISTANT" }?.content.orEmpty())
+                                                val restoredImage = restoreGeneratedImage(context, loaded)
+                                                generatedImageBitmap = restoredImage.first
+                                                generatedImageFile = restoredImage.second
                                                 lastAnsweredPrompt = loaded.lastOrNull { it.role == "USER" }?.content.orEmpty()
                                                 lastAnsweredProject = historyProjectName
                                                 showHistory = false
@@ -1071,7 +1082,7 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
                 chatMessages.takeLast(60).forEach { message ->
                     SazehbanChatMessage(
                         if (message.role == "USER") "شما" else "سازه‌بان",
-                        message.content,
+                        visibleChatMessage(message.content),
                         isUser = message.role == "USER"
                     )
                 }
@@ -1199,6 +1210,36 @@ private fun AiAssistantScreen(projectName: String, initialPrompt: String = "") {
     }
 }
 
+
+
+private fun visibleChatMessage(content: String): String =
+    content.substringBefore("\n[[SAZEHBAN_IMAGE_PATH:")
+
+private suspend fun restoreGeneratedImage(
+    context: android.content.Context,
+    messages: List<AiChatMessage>
+): Pair<Bitmap?, File?> = withContext(Dispatchers.IO) {
+    val marker = "\n[[SAZEHBAN_IMAGE_PATH:"
+    val storedPath = messages.asReversed()
+        .firstOrNull { it.role == "ASSISTANT" && it.content.contains(marker) }
+        ?.content
+        ?.substringAfter(marker)
+        ?.substringBefore("]]")
+        ?.takeIf { it.isNotBlank() }
+    val exportRoot = runCatching {
+        File(context.filesDir, "media_exports").canonicalFile
+    }.getOrNull()
+    val imageFile = storedPath?.let { path ->
+        runCatching { File(path).canonicalFile }.getOrNull()?.takeIf { candidate ->
+            exportRoot != null &&
+                candidate.path.startsWith(exportRoot.path + File.separator) &&
+                candidate.isFile &&
+                candidate.length() > 4_096L
+        }
+    }
+    val bitmap = imageFile?.let { BitmapFactory.decodeFile(it.absolutePath) }
+    if (bitmap == null) null to null else bitmap to imageFile
+}
 
 private fun localModelReadiness(
     context: android.content.Context,

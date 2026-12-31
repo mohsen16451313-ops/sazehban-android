@@ -59,18 +59,37 @@ class SazehbanLocalModelInstaller(context: Context) {
         val offset = if (partial.isFile) partial.length().coerceAtMost(expectedSize) else 0L
         if (offset >= expectedSize) partial.delete()
         val startAt = if (offset >= expectedSize) 0L else offset
-        val connection = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20_000
-            readTimeout = 45_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Sazehban-Android/1.34")
-            if (startAt > 0L) setRequestProperty("Range", "bytes=$startAt-")
-        }
+        fun openDownloadConnection(fromByte: Long): HttpURLConnection =
+            (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 45_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Sazehban-Android/1.35")
+                if (fromByte > 0L) setRequestProperty("Range", "bytes=$fromByte-")
+            }
+        var connection = openDownloadConnection(startAt)
         try {
             connection.connect()
-            val code = connection.responseCode
+            var code = connection.responseCode
+            // Some CDN mirrors reject a stale/unsupported resume offset with HTTP 416.
+            // Discard only the incomplete model download and retry once from byte zero.
+            if (code == 416 && startAt > 0L) {
+                connection.disconnect()
+                require(partial.delete() || !partial.exists()) {
+                    "پاک‌سازی دریافت ناقص مدل برای شروع دوباره ناموفق بود."
+                }
+                connection = openDownloadConnection(0L)
+                connection.connect()
+                code = connection.responseCode
+            }
             require(code == HttpURLConnection.HTTP_OK || code == HttpURLConnection.HTTP_PARTIAL) {
                 "دریافت مدل از منبع رسمی ناموفق بود (HTTP $code). بعداً دوباره تلاش کنید."
+            }
+            if (code == HttpURLConnection.HTTP_PARTIAL) {
+                val contentRange = connection.getHeaderField("Content-Range").orEmpty()
+                require(contentRange.startsWith("bytes $startAt-") || startAt == 0L) {
+                    "پاسخ ادامه دانلود با محدوده درخواستی سازگار نیست؛ دوباره از ابتدا تلاش کنید."
+                }
             }
             val append = startAt > 0L && code == HttpURLConnection.HTTP_PARTIAL
             val actualStart = if (append) startAt else 0L

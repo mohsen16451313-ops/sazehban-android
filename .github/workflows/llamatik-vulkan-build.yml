@@ -15,6 +15,7 @@ on:
     branches:
       - feature/live-provider-readiness-v1
       - fix/in-chat-model-readiness-and-honest-media-v1
+      - fix/integrated-latest-studio-autonomy-v1
     paths:
       - ".github/workflows/llamatik-vulkan-build.yml"
       - ".github/workflows/android-apk.yml"
