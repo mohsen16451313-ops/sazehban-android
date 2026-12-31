@@ -73,7 +73,7 @@ class SazehbanLocalModelInstaller(context: Context) {
             var code = connection.responseCode
             // Some CDN mirrors reject a stale/unsupported resume offset with HTTP 416.
             // Discard only the incomplete model download and retry once from byte zero.
-            if (code == HttpURLConnection.HTTP_REQUESTED_RANGE_NOT_SATISFIABLE && startAt > 0L) {
+            if (code == 416 && startAt > 0L) {
                 connection.disconnect()
                 require(partial.delete() || !partial.exists()) {
                     "پاک‌سازی دریافت ناقص مدل برای شروع دوباره ناموفق بود."
