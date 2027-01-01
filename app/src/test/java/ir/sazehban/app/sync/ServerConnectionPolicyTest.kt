@@ -56,6 +56,7 @@ class ServerConnectionPolicyTest {
         assertEquals("https://temporary.example:65535", ServerEndpoint.parse("https://temporary.example:65535")?.baseUrl)
         assertNull(ServerEndpoint.parse("https://temporary.example:0"))
         assertNull(ServerEndpoint.parse("https://temporary.example:65536"))
+        assertNull(ServerEndpoint.parse("https://temporary.example:"))
     }
 
     @Test fun offlineOnlyNeverAttemptsRemoteServer() {
