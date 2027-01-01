@@ -51,6 +51,13 @@ class ServerConnectionPolicyTest {
         assertNull(ServerEndpoint.parse("https://example.com#fragment"))
     }
 
+    @Test fun acceptsOnlyValidExplicitPortRange() {
+        assertEquals("https://temporary.example:1", ServerEndpoint.parse("https://temporary.example:1")?.baseUrl)
+        assertEquals("https://temporary.example:65535", ServerEndpoint.parse("https://temporary.example:65535")?.baseUrl)
+        assertNull(ServerEndpoint.parse("https://temporary.example:0"))
+        assertNull(ServerEndpoint.parse("https://temporary.example:65536"))
+    }
+
     @Test fun offlineOnlyNeverAttemptsRemoteServer() {
         val endpoint = ServerEndpoint.parse("https://temporary.example")
         val decision = ServerConnectionPolicy.decide(SyncExecutionMode.OFFLINE_ONLY, endpoint, true)
