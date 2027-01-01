@@ -26,7 +26,8 @@ data class ServerEndpoint private constructor(val baseUrl: String) {
                 val scheme = uri.scheme?.lowercase()
                 val host = uri.host?.lowercase()
                 val port = uri.port
-                val validPort = port == -1 || port in 1..65535
+                val hasEmptyExplicitPort = uri.rawAuthority?.endsWith(":") == true
+                val validPort = !hasEmptyExplicitPort && (port == -1 || port in 1..65535)
                 val secure = scheme == "https"
                 val loopback = allowLoopbackHttp && scheme == "http" &&
                     (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]")
