@@ -59,6 +59,17 @@ class ServerConnectionPolicyTest {
         assertNull(ServerEndpoint.parse("https://temporary.example:"))
     }
 
+    @Test fun rejectsMalformedExplicitPorts() {
+        listOf(
+            "https://temporary.example:abc",
+            "https://temporary.example:-1",
+            "https://temporary.example:+80",
+            "https://temporary.example:80:90"
+        ).forEach { endpoint ->
+            assertNull("Malformed explicit port must be rejected: $endpoint", ServerEndpoint.parse(endpoint))
+        }
+    }
+
     @Test fun offlineOnlyNeverAttemptsRemoteServer() {
         val endpoint = ServerEndpoint.parse("https://temporary.example")
         val decision = ServerConnectionPolicy.decide(SyncExecutionMode.OFFLINE_ONLY, endpoint, true)
