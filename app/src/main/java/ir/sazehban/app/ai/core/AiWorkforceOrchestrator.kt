@@ -3,9 +3,9 @@ package ir.sazehban.app.ai.core
 /**
  * Deterministic workforce planner for Sazehban's central AI manager.
  *
- * This layer assigns work to specialist AI employees; it does not itself execute
- * financial, legal, engineering, or other domain mutations. Actual execution is
- * delegated to capability adapters and remains subject to access checks.
+ * The planner identifies specialist domains; it does not pretend that a domain has
+ * a production model/tool adapter. Execution is possible only when a registered
+ * adapter exists and passes organization, project, role and policy checks.
  */
 enum class AiEmployeeRole {
     CENTRAL_MANAGER,
@@ -19,16 +19,32 @@ enum class AiEmployeeRole {
     HUMAN_RESOURCES_SPECIALIST,
     SAFETY_QUALITY_SPECIALIST,
     REPORTING_SPECIALIST,
-    COMMUNICATION_SPECIALIST
+    COMMUNICATION_SPECIALIST,
+    PROPERTY_MANAGER,
+    FACILITY_MANAGER,
+    ARCHITECTURE_DESIGNER,
+    CAD_BIM_SPECIALIST,
+    SOFTWARE_ENGINEER,
+    LEGAL_COMPLIANCE_SPECIALIST,
+    TAX_SPECIALIST,
+    SALES_MARKETING_SPECIALIST,
+    CUSTOMER_SUPPORT_SPECIALIST,
+    ENERGY_SPECIALIST,
+    LOGISTICS_SPECIALIST,
+    HOSPITALITY_SPECIALIST,
+    SECURITY_SPECIALIST,
+    RESEARCH_SPECIALIST
 }
 
 enum class AiWorkDomain {
     GENERAL, DOCUMENTS, ACCOUNTING, FINANCE, PROCUREMENT, INVENTORY,
-    PROJECT, CONTRACTS, HUMAN_RESOURCES, SAFETY_QUALITY, REPORTING, COMMUNICATION
+    PROJECT, CONTRACTS, HUMAN_RESOURCES, SAFETY_QUALITY, REPORTING, COMMUNICATION,
+    PROPERTY_MANAGEMENT, FACILITY_OPERATIONS, ARCHITECTURE_DESIGN, CAD_BIM,
+    SOFTWARE_ENGINEERING, LEGAL_COMPLIANCE, TAX, SALES_MARKETING, CUSTOMER_SUPPORT,
+    ENERGY_UTILITIES, FLEET_LOGISTICS, HOSPITALITY, SECURITY, RESEARCH
 }
 
 enum class AiWorkRisk { LOW, MEDIUM, HIGH, CRITICAL }
-
 enum class AiProposedAction {
     READ_ONLY_ANALYSIS,
     CREATE_DRAFT,
@@ -96,10 +112,6 @@ data class AiActionAuthorization(
     val reason: String
 )
 
-/**
- * The central manager decomposes a request into bounded specialist assignments.
- * Keywords only select a workflow; they never authorize a business action.
- */
 object AiWorkforceOrchestrator {
     private val employees = listOf(
         AiEmployeeProfile("manager", AiEmployeeRole.CENTRAL_MANAGER, "مدیر مرکزی هوش مصنوعی", setOf(AiWorkDomain.GENERAL)),
@@ -113,7 +125,21 @@ object AiWorkforceOrchestrator {
         AiEmployeeProfile("hr", AiEmployeeRole.HUMAN_RESOURCES_SPECIALIST, "کارشناس منابع انسانی", setOf(AiWorkDomain.HUMAN_RESOURCES)),
         AiEmployeeProfile("quality", AiEmployeeRole.SAFETY_QUALITY_SPECIALIST, "کارشناس کنترل کیفیت و ایمنی", setOf(AiWorkDomain.SAFETY_QUALITY)),
         AiEmployeeProfile("reporting", AiEmployeeRole.REPORTING_SPECIALIST, "کارشناس گزارش و تحلیل", setOf(AiWorkDomain.REPORTING)),
-        AiEmployeeProfile("communications", AiEmployeeRole.COMMUNICATION_SPECIALIST, "کارشناس مکاتبات و ارتباطات", setOf(AiWorkDomain.COMMUNICATION))
+        AiEmployeeProfile("communications", AiEmployeeRole.COMMUNICATION_SPECIALIST, "کارشناس مکاتبات و ارتباطات", setOf(AiWorkDomain.COMMUNICATION)),
+        AiEmployeeProfile("property", AiEmployeeRole.PROPERTY_MANAGER, "کارشناس مدیریت املاک و ساختمان", setOf(AiWorkDomain.PROPERTY_MANAGEMENT)),
+        AiEmployeeProfile("facilities", AiEmployeeRole.FACILITY_MANAGER, "کارشناس تأسیسات و نگهداری", setOf(AiWorkDomain.FACILITY_OPERATIONS)),
+        AiEmployeeProfile("architecture", AiEmployeeRole.ARCHITECTURE_DESIGNER, "کارشناس معماری و طراحی", setOf(AiWorkDomain.ARCHITECTURE_DESIGN)),
+        AiEmployeeProfile("cad-bim", AiEmployeeRole.CAD_BIM_SPECIALIST, "کارشناس CAD و BIM", setOf(AiWorkDomain.CAD_BIM)),
+        AiEmployeeProfile("software", AiEmployeeRole.SOFTWARE_ENGINEER, "مهندس نرم‌افزار و توسعه سازه‌بان", setOf(AiWorkDomain.SOFTWARE_ENGINEERING)),
+        AiEmployeeProfile("legal", AiEmployeeRole.LEGAL_COMPLIANCE_SPECIALIST, "کارشناس حقوقی و انطباق", setOf(AiWorkDomain.LEGAL_COMPLIANCE)),
+        AiEmployeeProfile("tax", AiEmployeeRole.TAX_SPECIALIST, "کارشناس مالیات", setOf(AiWorkDomain.TAX)),
+        AiEmployeeProfile("marketing", AiEmployeeRole.SALES_MARKETING_SPECIALIST, "کارشناس فروش و بازاریابی", setOf(AiWorkDomain.SALES_MARKETING)),
+        AiEmployeeProfile("support", AiEmployeeRole.CUSTOMER_SUPPORT_SPECIALIST, "کارشناس پشتیبانی و مشتریان", setOf(AiWorkDomain.CUSTOMER_SUPPORT)),
+        AiEmployeeProfile("energy", AiEmployeeRole.ENERGY_SPECIALIST, "کارشناس انرژی و تأسیسات مصرفی", setOf(AiWorkDomain.ENERGY_UTILITIES)),
+        AiEmployeeProfile("logistics", AiEmployeeRole.LOGISTICS_SPECIALIST, "کارشناس لجستیک و ناوگان", setOf(AiWorkDomain.FLEET_LOGISTICS)),
+        AiEmployeeProfile("hospitality", AiEmployeeRole.HOSPITALITY_SPECIALIST, "کارشناس خدمات و بهره‌برداری اقامتی", setOf(AiWorkDomain.HOSPITALITY)),
+        AiEmployeeProfile("security", AiEmployeeRole.SECURITY_SPECIALIST, "کارشناس امنیت و کنترل دسترسی", setOf(AiWorkDomain.SECURITY)),
+        AiEmployeeProfile("research", AiEmployeeRole.RESEARCH_SPECIALIST, "کارشناس تحقیق و دانش", setOf(AiWorkDomain.RESEARCH))
     )
 
     fun roster(): List<AiEmployeeProfile> = employees.toList()
@@ -128,12 +154,26 @@ object AiWorkforceOrchestrator {
         if (hasAny("پرداخت", "واریز", "برداشت", "تسویه", "دریافت", "هزینه", "حقوق", "قسط")) selected += AiWorkDomain.FINANCE
         if (hasAny("خرید", "سفارش", "تأمین", "تامین", "فروشنده", "پیش فاکتور")) selected += AiWorkDomain.PROCUREMENT
         if (hasAny("انبار", "موجودی", "ورود کالا", "خروج کالا", "مصرف مصالح")) selected += AiWorkDomain.INVENTORY
-        if (hasAny("پروژه", "ساخت", "متره", "نقشه", "پیشرفت", "برآورد", "مصالح", "کارگاه")) selected += AiWorkDomain.PROJECT
+        if (hasAny("پروژه", "ساخت", "متره", "پیشرفت", "برآورد", "مصالح", "کارگاه")) selected += AiWorkDomain.PROJECT
         if (hasAny("قرارداد", "پیمان", "الحاقیه", "تعهد")) selected += AiWorkDomain.CONTRACTS
         if (hasAny("کارمند", "پرسنل", "حقوق و دستمزد", "حضور", "غیاب", "مرخصی", "شیفت")) selected += AiWorkDomain.HUMAN_RESOURCES
         if (hasAny("ایمنی", "حادثه", "کیفیت", "بازرسی", "ریسک", "نقص")) selected += AiWorkDomain.SAFETY_QUALITY
         if (hasAny("گزارش", "تحلیل", "داشبورد", "مقایسه", "وضعیت", "عملکرد")) selected += AiWorkDomain.REPORTING
         if (hasAny("نامه", "پیام", "مکاتبه", "اطلاع رسانی", "پاسخ مشتری", "صورتجلسه")) selected += AiWorkDomain.COMMUNICATION
+        if (hasAny("مدیریت ساختمان", "مدیریت ملک", "شارژ", "ساکن", "مالک", "اجاره", "اجاره‌نامه", "واحد مسکونی")) selected += AiWorkDomain.PROPERTY_MANAGEMENT
+        if (hasAny("تعمیرات", "نگهداری", "آسانسور", "موتورخانه", "تأسیسات", "تاسیسات", "تجهیزات ساختمان", "سرویس دوره‌ای")) selected += AiWorkDomain.FACILITY_OPERATIONS
+        if (hasAny("طراحی معماری", "معماری", "دکوراسیون", "چیدمان", "نما", "رندر", "طراحی داخلی")) selected += AiWorkDomain.ARCHITECTURE_DESIGN
+        if (hasAny("cad", "bim", "ifc", "dwg", "dxf", "مدل سه‌بعدی", "مدل سه بعدی", "نقشه اجرایی")) selected += AiWorkDomain.CAD_BIM
+        if (hasAny("کدنویسی", "کد نویسی", "برنامه‌نویسی", "برنامه نویسی", "باگ", "رفع خطا", "توسعه نرم‌افزار", "توسعه سازه‌بان", "ارتقای سازه‌بان", "api", "کد")) selected += AiWorkDomain.SOFTWARE_ENGINEERING
+        if (hasAny("حقوقی", "قانون", "انطباق", "مجوز", "دعاوی", "مقررات")) selected += AiWorkDomain.LEGAL_COMPLIANCE
+        if (hasAny("مالیات", "ارزش افزوده", "اظهارنامه", "مالیات حقوق", "تکالیف مالیاتی")) selected += AiWorkDomain.TAX
+        if (hasAny("بازاریابی", "فروش", "تبلیغات", "مشتری جدید", "کمپین", "برندسازی")) selected += AiWorkDomain.SALES_MARKETING
+        if (hasAny("پشتیبانی", "شکایت", "درخواست مشتری", "خدمات مشتری", "تیکت")) selected += AiWorkDomain.CUSTOMER_SUPPORT
+        if (hasAny("انرژی", "برق مصرفی", "آب مصرفی", "گاز مصرفی", "بهره‌وری انرژی", "قبض انرژی")) selected += AiWorkDomain.ENERGY_UTILITIES
+        if (hasAny("ناوگان", "حمل و نقل", "حمل‌ونقل", "خودرو", "راننده", "مسیر ارسال", "لجستیک")) selected += AiWorkDomain.FLEET_LOGISTICS
+        if (hasAny("هتل", "اقامت", "رزرو", "خانه‌داری", "پذیرش", "مهمان", "رستوران")) selected += AiWorkDomain.HOSPITALITY
+        if (hasAny("امنیت", "دسترسی", "مجوز کاربر", "نقش کاربری", "رخداد امنیتی")) selected += AiWorkDomain.SECURITY
+        if (hasAny("تحقیق", "پژوهش", "بررسی بازار", "منابع علمی", "مطالعه تطبیقی")) selected += AiWorkDomain.RESEARCH
         if (selected.isEmpty()) selected += AiWorkDomain.GENERAL
 
         val ordered = selected.sortedBy { it.ordinal }
@@ -144,33 +184,59 @@ object AiWorkforceOrchestrator {
                 employee = employee,
                 domain = domain,
                 objective = objectiveFor(domain),
-                requiresHumanReview = domain in setOf(AiWorkDomain.ACCOUNTING, AiWorkDomain.FINANCE, AiWorkDomain.CONTRACTS, AiWorkDomain.PROJECT, AiWorkDomain.SAFETY_QUALITY)
+                requiresHumanReview = domain in humanReviewDomains
             )
         }
 
         val sensitive = request.dataClass in setOf(AiDataClass.FINANCIAL, AiDataClass.PERSONAL, AiDataClass.CONFIDENTIAL) ||
-            selected.any { it in setOf(AiWorkDomain.FINANCE, AiWorkDomain.ACCOUNTING, AiWorkDomain.CONTRACTS, AiWorkDomain.HUMAN_RESOURCES, AiWorkDomain.SAFETY_QUALITY) }
+            selected.any { it in sensitiveDomains }
         val risk = when {
-            selected.any { it in setOf(AiWorkDomain.FINANCE, AiWorkDomain.ACCOUNTING, AiWorkDomain.CONTRACTS, AiWorkDomain.SAFETY_QUALITY) } -> AiWorkRisk.HIGH
-            selected.any { it in setOf(AiWorkDomain.PROJECT, AiWorkDomain.HUMAN_RESOURCES, AiWorkDomain.PROCUREMENT) } -> AiWorkRisk.MEDIUM
+            selected.any { it in highRiskDomains } -> AiWorkRisk.HIGH
+            selected.any { it in mediumRiskDomains } -> AiWorkRisk.MEDIUM
             else -> AiWorkRisk.LOW
         }
         return AiWorkPlan(
             requestId = request.requestId,
-            summary = "مدیر مرکزی درخواست را به ${assignments.size} کارمند تخصصی واگذار می‌کند.",
+            summary = "مدیر مرکزی درخواست را به ${assignments.size} حوزه تخصصی واگذار می‌کند؛ وجود متخصص در فهرست به معنی فعال بودن موتور اجرایی آن نیست.",
             assignments = assignments,
             risk = risk,
             proposedActions = setOf(AiProposedAction.READ_ONLY_ANALYSIS, AiProposedAction.CREATE_DRAFT),
             requiresHumanApproval = sensitive,
             safetyNotes = buildList {
-                add("هر کارمند فقط در حوزه تخصصی و محدوده سازمان/پروژه مجاز کار می‌کند.")
+                add("هر عامل فقط در حوزه تخصصی و محدوده سازمان/پروژه مجاز کار می‌کند.")
                 add("خروجی هر مرحله باید همراه منبع، شواهد، سطح اطمینان و موارد نامشخص باشد.")
-                add("نتیجه کارمند تخصصی پیش از تحویل نهایی توسط مدیر مرکزی کنترل می‌شود.")
+                add("نتیجه متخصص پیش از تحویل نهایی توسط مدیر مرکزی کنترل می‌شود.")
+                add("تعریف متخصص در برنامه به معنی اتصال مدل یا ابزار اجرایی واقعی نیست؛ رجیستری adapter باید آن را تأیید کند.")
                 if (sensitive) add("داده یا عملیات حساس بدون مجوز نقش‌محور و تأیید انسانی اجرا یا ارسال نمی‌شود.")
                 add("تشخیص متن یا سند به‌تنهایی مجوز ثبت قطعی، پرداخت، سفارش یا تغییر قرارداد نیست.")
             }
         )
     }
+
+    private val humanReviewDomains = setOf(
+        AiWorkDomain.ACCOUNTING, AiWorkDomain.FINANCE, AiWorkDomain.CONTRACTS,
+        AiWorkDomain.PROJECT, AiWorkDomain.SAFETY_QUALITY, AiWorkDomain.PROPERTY_MANAGEMENT,
+        AiWorkDomain.FACILITY_OPERATIONS, AiWorkDomain.ARCHITECTURE_DESIGN, AiWorkDomain.CAD_BIM,
+        AiWorkDomain.SOFTWARE_ENGINEERING, AiWorkDomain.LEGAL_COMPLIANCE, AiWorkDomain.TAX,
+        AiWorkDomain.SECURITY, AiWorkDomain.ENERGY_UTILITIES
+    )
+    private val sensitiveDomains = setOf(
+        AiWorkDomain.FINANCE, AiWorkDomain.ACCOUNTING, AiWorkDomain.CONTRACTS,
+        AiWorkDomain.HUMAN_RESOURCES, AiWorkDomain.SAFETY_QUALITY, AiWorkDomain.PROPERTY_MANAGEMENT,
+        AiWorkDomain.LEGAL_COMPLIANCE, AiWorkDomain.TAX, AiWorkDomain.SECURITY
+    )
+    private val highRiskDomains = setOf(
+        AiWorkDomain.ACCOUNTING, AiWorkDomain.FINANCE, AiWorkDomain.CONTRACTS,
+        AiWorkDomain.SAFETY_QUALITY, AiWorkDomain.ARCHITECTURE_DESIGN, AiWorkDomain.CAD_BIM,
+        AiWorkDomain.SOFTWARE_ENGINEERING, AiWorkDomain.LEGAL_COMPLIANCE,
+        AiWorkDomain.TAX, AiWorkDomain.SECURITY
+    )
+    private val mediumRiskDomains = setOf(
+        AiWorkDomain.PROJECT, AiWorkDomain.HUMAN_RESOURCES, AiWorkDomain.PROCUREMENT,
+        AiWorkDomain.PROPERTY_MANAGEMENT, AiWorkDomain.FACILITY_OPERATIONS,
+        AiWorkDomain.SALES_MARKETING, AiWorkDomain.CUSTOMER_SUPPORT,
+        AiWorkDomain.ENERGY_UTILITIES, AiWorkDomain.FLEET_LOGISTICS, AiWorkDomain.HOSPITALITY
+    )
 
     private fun objectiveFor(domain: AiWorkDomain): String = when (domain) {
         AiWorkDomain.GENERAL -> "درخواست را تحلیل کن، ابهام‌ها را مشخص کن و پاسخ مستند تهیه کن."
@@ -185,12 +251,23 @@ object AiWorkforceOrchestrator {
         AiWorkDomain.SAFETY_QUALITY -> "ریسک و عدم انطباق را شناسایی کن؛ تصمیم ایمنی نهایی با مسئول ذی‌صلاح است."
         AiWorkDomain.REPORTING -> "گزارش خلاصه و قابل ردیابی از داده‌های مجاز تهیه کن."
         AiWorkDomain.COMMUNICATION -> "پیش‌نویس پیام یا مکاتبه را مطابق اطلاعات تأییدشده آماده کن."
+        AiWorkDomain.PROPERTY_MANAGEMENT -> "شارژ، مالکیت/سکونت، قرارداد اجاره، درخواست ساکنان، خدمات مشترک و سوابق واحدها را با تفکیک نقش تحلیل کن."
+        AiWorkDomain.FACILITY_OPERATIONS -> "برنامه نگهداری پیشگیرانه، خرابی تجهیزات، دستورکار تعمیر، پیمانکار سرویس و سوابق دارایی را بررسی کن."
+        AiWorkDomain.ARCHITECTURE_DESIGN -> "گزینه‌های معماری و طراحی را با brief، ابعاد، کاربری، اقلیم، بودجه و ضوابط اعلام‌شده تهیه کن؛ طرح را برای تأیید طراح مسئول نگه دار."
+        AiWorkDomain.CAD_BIM -> "فایل و مدل CAD/BIM را فقط با مبدل‌های معتبر بخوان؛ نسخه، واحد، مقیاس، لایه و شناسه عناصر را حفظ کن."
+        AiWorkDomain.SOFTWARE_ENGINEERING -> "نیازمندی را تحلیل، کد و آزمون پیشنهادی تولید، تغییرات را بازبینی و در محیط ایزوله اجرا کن؛ انتشار مستقیم ممنوع است."
+        AiWorkDomain.LEGAL_COMPLIANCE -> "موضوع حقوقی و الزامات انطباق را با حوزه قضایی و منبع قانونی مشخص بررسی کن؛ جایگزین وکیل یا مرجع رسمی نیست."
+        AiWorkDomain.TAX -> "محاسبات و تکالیف مالیاتی را با کشور، دوره، نوع مؤدی و مستندات بررسی کن؛ ارسال اظهارنامه نیازمند تأیید حسابدار مجاز است."
+        AiWorkDomain.SALES_MARKETING -> "قیف فروش، مشتریان، کمپین، کانال و شاخص‌های عملکرد را تحلیل و پیشنهاد قابل سنجش ارائه کن."
+        AiWorkDomain.CUSTOMER_SUPPORT -> "درخواست‌ها و شکایت‌ها را دسته‌بندی، پاسخ پیشنهادی و ارجاع به مسئول تهیه کن."
+        AiWorkDomain.ENERGY_UTILITIES -> "مصرف آب، برق، گاز و انرژی را با کنتور، دوره، تعرفه و قبض‌های ثبت‌شده تحلیل کن."
+        AiWorkDomain.FLEET_LOGISTICS -> "مسیر، مأموریت، سرویس خودرو، سوخت، تحویل و هزینه حمل را با سوابق معتبر بررسی کن."
+        AiWorkDomain.HOSPITALITY -> "رزرو، پذیرش، خانه‌داری، خدمات مهمان و عملیات رستوران/هتل را با سطح دسترسی نقش‌ها هماهنگ کن."
+        AiWorkDomain.SECURITY -> "نقش‌ها، دسترسی‌ها، رخدادها و ممیزی را بررسی کن؛ هیچ دسترسی ممتاز را خودکار اعطا نکن."
+        AiWorkDomain.RESEARCH -> "پژوهش چندمنبعی انجام بده، تاریخ و اعتبار منابع را ثبت کن و تعارض شواهد را آشکار کن."
     }
 
-    /**
-     * Default-deny authorization for actions that mutate records or create external effects.
-     * Human approval is necessary but does not replace role/permission checks by the caller.
-     */
+    /** Default-deny authorization for actions that mutate records or create external effects. */
     fun authorizeAction(
         action: AiProposedAction,
         humanApproved: Boolean,

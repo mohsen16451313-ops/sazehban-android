@@ -99,6 +99,32 @@ class SazehbanLocalModelInstaller(context: Context) {
         }
     }
 
+    /** Removes only the explicitly installed local model; user chat and project data are untouched. */
+    fun removeInstalledModel(): Boolean {
+        val descriptor = preferences.getString("model_id", null)?.let { SazehbanLocalModelCatalog.findById(it) }
+        if (descriptor == null) {
+            return preferences.edit()
+                .remove("model_id").remove("sha256").remove("size_bytes").remove("installed_at")
+                .commit()
+        }
+        val installedFile = File(modelDirectory, descriptor.fileName)
+        val tombstone = File(modelDirectory, descriptor.fileName + ".removing")
+        if (tombstone.exists() && !tombstone.delete()) return false
+        if (installedFile.exists() && !installedFile.renameTo(tombstone)) return false
+        val metadataCleared = preferences.edit()
+            .remove("model_id").remove("sha256").remove("size_bytes").remove("installed_at")
+            .commit()
+        if (!metadataCleared) {
+            if (tombstone.exists()) tombstone.renameTo(installedFile)
+            return false
+        }
+        if (tombstone.exists() && !tombstone.delete()) {
+            // Metadata is already cleared; the orphaned file is not loadable and can be
+            // safely cleaned on the next import rather than restoring stale metadata.
+        }
+        return true
+    }
+
     fun statusText(): String {
         val model = installedModel()
         return if (model != null) {

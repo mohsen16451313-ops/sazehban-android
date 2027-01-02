@@ -1,10 +1,8 @@
 package ir.sazehban.app
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +16,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.lifecycle.Observer
+import ir.sazehban.app.creative.Media3ExportWorker
+import ir.sazehban.app.creative.CreativeMotionPreset
+import ir.sazehban.app.data.CreativeMediaExportEntity
+import ir.sazehban.app.data.CreativeMediaExportHistoryRepository
+import ir.sazehban.app.data.SazehbanDatabase
+import ir.sazehban.app.ai.runtime.SazehbanSpeechModelInstaller
+import ir.sazehban.app.ai.runtime.SazehbanLocalSpeechRuntime
+import ir.sazehban.app.ai.runtime.PersianSpeechVoices
+import ir.sazehban.app.ai.runtime.PersianSpeechVoiceSelector
+import org.json.JSONArray
+import java.util.UUID
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -31,43 +46,135 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Locale
+import java.security.MessageDigest
 
 class MediaStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val projectName = intent.getStringExtra("project_name").orEmpty()
-        setContent { SazehbanTheme { MediaStudioScreen(projectName) } }
+        val projectIdentity = ProjectIdentity.fromIntent(intent)
+        setContent { SazehbanTheme { MediaStudioScreen(projectIdentity) } }
     }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun MediaStudioScreen(projectName: String) {
+private fun MediaStudioScreen(projectIdentity: ProjectIdentity) {
+    val projectName = projectIdentity.projectName
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val historyRepository = remember(context) {
+        CreativeMediaExportHistoryRepository(SazehbanDatabase.get(context))
+    }
+    val historyFlow = remember(historyRepository, projectIdentity.organizationId, projectIdentity.projectId) {
+        historyRepository.observeRecent(projectIdentity.organizationId, projectIdentity.projectId, 20)
+    }
+    val exportHistory by historyFlow.collectAsState(initial = emptyList())
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var narration by remember { mutableStateOf("") }
     var secondsPerImage by remember { mutableIntStateOf(5) }
+    var motionPreset by remember { mutableStateOf(CreativeMotionPreset.KEN_BURNS) }
+    var motionMenuExpanded by remember { mutableStateOf(false) }
     var loopAudio by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("استودیو آماده است. تصاویر و در صورت نیاز فایل صوتی را انتخاب کنید.") }
     var exporting by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var outputFile by remember { mutableStateOf<File?>(null) }
-    var ttsReady by remember { mutableStateOf(false) }
-    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    val speechInstaller = remember(context) { SazehbanSpeechModelInstaller(context.applicationContext) }
+    val speechRuntime = remember { SazehbanLocalSpeechRuntime() }
+    var selectedSpeechVoiceId by remember { mutableStateOf(PersianSpeechVoices.DEFAULT_ID) }
+    var installedSpeechVoiceIds by remember { mutableStateOf(speechInstaller.installedModels().map { it.voiceId }.toSet()) }
+    var speechModelReady by remember { mutableStateOf(speechInstaller.installedModel(selectedSpeechVoiceId) != null) }
+    var speechModelStatus by remember { mutableStateOf(speechInstaller.statusText(selectedSpeechVoiceId)) }
+    var exportWorkId by remember { mutableStateOf<UUID?>(null) }
+    var pendingDelete by remember { mutableStateOf<CreativeMediaExportEntity?>(null) }
 
-    DisposableEffect(context) {
-        val engine = TextToSpeech(context) { result ->
-            ttsReady = result == TextToSpeech.SUCCESS
+    DisposableEffect(exportWorkId) {
+        val id = exportWorkId
+        if (id == null) {
+            onDispose { }
+        } else {
+            val liveData = WorkManager.getInstance(context).getWorkInfoByIdLiveData(id)
+            val observer = Observer<WorkInfo?> { info ->
+                if (info != null) when (info.state) {
+                    WorkInfo.State.SUCCEEDED -> {
+                        val reference = info.outputData.getString(Media3ExportWorker.KEY_OUTPUT_REFERENCE)
+                        val file = reference?.let { File(Uri.parse(it).path ?: "") }
+                        outputFile = file?.takeIf { it.exists() && it.length() > 4096L }
+                        exporting = false
+                        progress = 100
+                        status = if (outputFile != null) {
+                            "خروجی MP4 با هماهنگ‌کننده سازه‌بان ساخته و checkpoint شد؛ حجم: ${outputFile!!.length() / 1024L} کیلوبایت."
+                        } else "وظیفه پایان یافت اما فایل خروجی معتبر پیدا نشد."
+                    }
+                    WorkInfo.State.FAILED -> {
+                        exporting = false
+                        val reason = info.outputData.getString(Media3ExportWorker.KEY_FAILURE_REASON)
+                        status = if (reason.isNullOrBlank()) {
+                            "ساخت ویدئو ناموفق بود؛ علت در گزارش Worker موجود نیست."
+                        } else {
+                            "ساخت ویدئو ناموفق بود: $reason"
+                        }
+                    }
+                    WorkInfo.State.CANCELLED -> {
+                        exporting = false
+                        status = "ساخت ویدئو لغو شد."
+                    }
+                    WorkInfo.State.RUNNING -> {
+                        exporting = true
+                        progress = info.progress.getInt(Media3ExportWorker.KEY_PROGRESS, progress).coerceIn(0, 99)
+                        status = "موتور Media3 در حال تدوین روی گوشی است…"
+                    }
+                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
+                        exporting = true
+                        status = "درخواست در صف پایدار پردازش قرار گرفت."
+                    }
+                }
+            }
+            liveData.observeForever(observer)
+            onDispose { liveData.removeObserver(observer) }
         }
-        ttsEngine = engine
-        onDispose {
-            engine.stop()
-            engine.shutdown()
-            ttsEngine = null
+    }
+
+    DisposableEffect(context, projectIdentity.projectId) {
+        val workManager = WorkManager.getInstance(context)
+        val liveData = workManager.getWorkInfosByTagLiveData("project-" + projectIdentity.projectId)
+        val observer = Observer<List<WorkInfo>> { workInfos ->
+            val active = workInfos.firstOrNull { info ->
+                info.state == WorkInfo.State.ENQUEUED ||
+                    info.state == WorkInfo.State.BLOCKED ||
+                    info.state == WorkInfo.State.RUNNING
+            }
+            if (active != null) {
+                exportWorkId = active.id
+                exporting = true
+            }
+        }
+        liveData.observeForever(observer)
+        onDispose { liveData.removeObserver(observer) }
+    }
+
+    val speechModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri != null) {
+            scope.launch {
+                speechModelStatus = "در حال واردکردن مدل گفتار به حافظه خصوصی سازه‌بان…"
+                runCatching { speechInstaller.importModelFolder(treeUri, selectedSpeechVoiceId) }
+                    .onSuccess {
+                        installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
+                        speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                        speechModelStatus = speechInstaller.statusText(selectedSpeechVoiceId)
+                        status = "مدل صدای انتخاب‌شده با موفقیت نصب شد؛ اجرای آن کاملاً محلی است."
+                    }
+                    .onFailure {
+                        installedSpeechVoiceIds = speechInstaller.installedModels().map { model -> model.voiceId }.toSet()
+                        speechModelReady = speechInstaller.installedModel(selectedSpeechVoiceId) != null
+                        speechModelStatus = it.message ?: "ورود مدل گفتار ناموفق بود."
+                        status = speechModelStatus
+                    }
+            }
         }
     }
 
@@ -132,43 +239,26 @@ private fun MediaStudioScreen(projectName: String) {
             status = "ابتدا متن گویندگی را وارد کنید."
             return
         }
-        val engine = ttsEngine
-        if (!ttsReady || engine == null) {
-            status = "موتور گفتار گوشی هنوز آماده نیست."
+        val installed = speechInstaller.installedModel(selectedSpeechVoiceId)
+        if (installed == null) {
+            speechModelReady = false
+            speechModelStatus = speechInstaller.statusText(selectedSpeechVoiceId)
+            status = "برای گویندگی آفلاین، ابتدا پوشه مدل فارسی را وارد کنید."
             return
         }
-        val directory = File(context.cacheDir, "media_exports").apply { mkdirs() }
+        val directory = File(context.filesDir, "media_exports").apply { mkdirs() }
         val target = File(directory, "narration_${System.currentTimeMillis()}.wav")
-        val utteranceId = "sazehban-narration-${System.currentTimeMillis()}"
-        val languageStatus = engine.setLanguage(Locale("fa", "IR"))
-        if (languageStatus == TextToSpeech.LANG_MISSING_DATA ||
-            languageStatus == TextToSpeech.LANG_NOT_SUPPORTED
-        ) {
-            status = "صدای فارسی روی موتور گفتار دستگاه نصب یا پشتیبانی نمی‌شود."
-            return
+        scope.launch {
+            status = "در حال تولید گفتار فارسی با مدل عصبی داخلی سازه‌بان…"
+            runCatching {
+                speechRuntime.synthesizeToWav(installed, text, target)
+            }.onSuccess {
+                audioUri = Uri.fromFile(it)
+                status = "گویندگی فارسی با مدل محلی تولید و به پروژه اضافه شد."
+            }.onFailure {
+                status = "تولید گویندگی ناموفق بود: ${it.message ?: "خطای موتور صوتی"}"
+            }
         }
-        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) {
-                status = "در حال تولید فایل گویندگی با موتور گفتار دستگاه…"
-            }
-            override fun onDone(id: String?) {
-                if (id == utteranceId && target.exists() && target.length() > 1024L) {
-                    audioUri = Uri.fromFile(target)
-                    status = "فایل گویندگی ساخته شد و به‌عنوان صدای ویدئو انتخاب شد."
-                } else {
-                    status = "ساخت فایل گویندگی کامل نشد."
-                }
-            }
-            @Deprecated("Deprecated in Android")
-            override fun onError(id: String?) {
-                status = "موتور گفتار نتوانست فایل گویندگی را تولید کند."
-            }
-            override fun onError(id: String?, errorCode: Int) {
-                status = "خطای تولید گویندگی: کد $errorCode"
-            }
-        })
-        val result = engine.synthesizeToFile(text, Bundle(), target, utteranceId)
-        if (result != TextToSpeech.SUCCESS) status = "شروع تولید فایل گویندگی ناموفق بود."
     }
 
     fun exportVideo() {
@@ -177,72 +267,59 @@ private fun MediaStudioScreen(projectName: String) {
             status = "برای ساخت ویدئو دست‌کم یک تصویر انتخاب کنید."
             return
         }
+        if (images.size * secondsPerImage > 240) {
+            status = "برای پایداری پردازش پس‌زمینه، مدت هر خروجی حداکثر ۴ دقیقه است؛ تعداد تصاویر یا زمان نمایش را کاهش دهید."
+            return
+        }
+        val requestId = UUID.randomUUID().toString().replace("-", "")
+        val request = OneTimeWorkRequestBuilder<Media3ExportWorker>()
+            .setInputData(Data.Builder()
+                .putString(Media3ExportWorker.KEY_PROJECT_ID, projectIdentity.projectId)
+                .putString(Media3ExportWorker.KEY_ORGANIZATION_ID, projectIdentity.organizationId)
+                .putString(Media3ExportWorker.KEY_REQUEST_ID, requestId)
+                .build())
+            .addTag("sazehban-media-export")
+            .addTag("project-${projectIdentity.projectId}")
+            .build()
         exporting = true
         progress = 0
         outputFile = null
-        status = "در حال آماده‌سازی تایم‌لاین و خروجی MP4 روی دستگاه…"
-        val imageItems = images.map { uri ->
-            val image = MediaItem.Builder()
-                .setUri(uri)
-                .setImageDurationMs(secondsPerImage * 1000L)
-                .build()
-            EditedMediaItem.Builder(image).setFrameRate(30).build()
-        }
-        val videoSequence = EditedMediaItemSequence.withVideoFrom(imageItems)
-        val sequences = mutableListOf(videoSequence)
-        audioUri?.let { selectedAudio ->
-            val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(selectedAudio))
-                .setRemoveVideo(true)
-                .build()
-            sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
-                .addItem(audioItem)
-                .setIsLooping(loopAudio)
-                .build()
-        }
-        val composition = Composition.Builder(sequences).build()
-        val directory = File(context.cacheDir, "media_exports").apply { mkdirs() }
-        val target = File(directory, "sazehban_video_${System.currentTimeMillis()}.mp4")
-        val transformer = Transformer.Builder(context)
-            .setVideoMimeType(MimeTypes.VIDEO_H264)
-            .setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    exporting = false
-                    progress = 100
-                    outputFile = target.takeIf { it.exists() && it.length() > 4096L }
-                    status = if (outputFile != null) {
-                        "خروجی MP4 با موفقیت ساخته شد؛ حجم فایل: ${target.length() / 1024L} کیلوبایت."
-                    } else {
-                        "فرایند پایان یافت اما فایل خروجی معتبر پیدا نشد."
-                    }
-                }
-                override fun onError(
-                    composition: Composition,
-                    exportResult: ExportResult,
-                    exportException: ExportException
-                ) {
-                    exporting = false
-                    status = "ساخت ویدئو ناموفق بود: ${exportException.message ?: "خطای موتور تدوین"}"
-                    target.delete()
-                }
-            })
-            .build()
-        try {
-            transformer.start(composition, target.absolutePath)
-            scope.launch {
-                val holder = ProgressHolder()
-                while (exporting) {
-                    val state = runCatching { transformer.getProgress(holder) }.getOrDefault(Transformer.PROGRESS_STATE_NOT_STARTED)
-                    if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
-                        progress = holder.progress.coerceIn(0, 99)
-                    }
-                    delay(500)
+        exportWorkId = request.id
+        status = "در حال ثبت امن ورودی‌ها در حافظه داخلی برنامه…"
+        scope.launch {
+            val persisted = runCatching {
+                withContext(Dispatchers.IO) {
+                    Media3ExportWorker.persistRequest(
+                        context = context,
+                        requestId = requestId,
+                        projectId = projectIdentity.projectId,
+                        organizationId = projectIdentity.organizationId,
+                        imageUris = images.map(Uri::toString),
+                        secondsPerImage = secondsPerImage,
+                        audioUri = audioUri?.toString(),
+                        loopAudio = loopAudio,
+                        motionPreset = motionPreset.id
+                    )
+                    historyRepository.enqueue(
+                        requestId = requestId,
+                        organizationId = projectIdentity.organizationId,
+                        projectId = projectIdentity.projectId,
+                        now = System.currentTimeMillis()
+                    )
                 }
             }
-        } catch (error: Exception) {
-            exporting = false
-            target.delete()
-            status = "شروع تدوین ناموفق بود: ${error.message ?: "خطای نامشخص"}"
+            if (persisted.isFailure) {
+                exporting = false
+                exportWorkId = null
+                status = "ثبت پایدار درخواست ناموفق بود: ${persisted.exceptionOrNull()?.message ?: "خطای ذخیره‌سازی"}"
+                return@launch
+            }
+            status = "ورودی‌ها در حافظه داخلی ثبت شد؛ درخواست به صف پردازش سپرده می‌شود…"
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "media3-export-${projectIdentity.projectId}-$requestId",
+                ExistingWorkPolicy.KEEP,
+                request
+            )
         }
     }
 
@@ -279,7 +356,7 @@ private fun MediaStudioScreen(projectName: String) {
                     Text("پروژه فعال: $projectName", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Text(
-                    "با چند تصویر، یک فایل صوتی و متن گویندگی، ویدئوی MP4 بسازید؛ تدوین روی همین گوشی انجام می‌شود.",
+                    "با تصاویر، حرکت دوربین، گویندگی و موسیقی، یک ویدئوی MP4 متحرک بسازید؛ پردازش روی همین گوشی انجام می‌شود.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
@@ -301,6 +378,31 @@ private fun MediaStudioScreen(projectName: String) {
                     steps = 12,
                     enabled = !exporting
                 )
+                Text("حرکت دوربین در هر صحنه", style = MaterialTheme.typography.titleSmall)
+                Box {
+                    OutlinedButton(onClick = { motionMenuExpanded = true }, enabled = !exporting) {
+                        Text(motionPreset.label)
+                    }
+                    DropdownMenu(
+                        expanded = motionMenuExpanded,
+                        onDismissRequest = { motionMenuExpanded = false }
+                    ) {
+                        CreativeMotionPreset.values().forEach { preset ->
+                            DropdownMenuItem(
+                                text = { Text(preset.label) },
+                                onClick = {
+                                    motionPreset = preset
+                                    motionMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "حرکت با منحنی نرم در تمام مدت هر تصویر اعمال می‌شود؛ این قابلیت حرکت دوربین روی تصویر است، نه تولید خودکار حرکت بدن و چهره شخصیت‌ها.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         Card {
@@ -314,8 +416,22 @@ private fun MediaStudioScreen(projectName: String) {
                     label = { Text("متن گویندگی فارسی") },
                     placeholder = { Text("متن روایت یا توضیح ویدئو را بنویسید…") }
                 )
-                Button(onClick = { createNarrationFile() }, enabled = !exporting && ttsReady && narration.isNotBlank()) {
-                    Text("تبدیل متن به فایل صوتی")
+                PersianSpeechVoiceSelector(
+                    selectedVoiceId = selectedSpeechVoiceId,
+                    installedVoiceIds = installedSpeechVoiceIds,
+                    enabled = !exporting,
+                    onVoiceSelected = { voiceId ->
+                        selectedSpeechVoiceId = voiceId
+                        speechModelReady = speechInstaller.installedModel(voiceId) != null
+                        speechModelStatus = speechInstaller.statusText(voiceId)
+                    }
+                )
+                OutlinedButton(onClick = { speechModelPicker.launch(null) }, enabled = !exporting) {
+                    Text(if (speechModelReady) "تغییر مدل صدای فارسی" else "واردکردن پوشه مدل صدای فارسی")
+                }
+                Text(speechModelStatus, style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { createNarrationFile() }, enabled = !exporting && speechModelReady && narration.isNotBlank()) {
+                    Text("تولید گویندگی آفلاین")
                 }
                 OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }, enabled = !exporting) {
                     Text("انتخاب فایل صوتی یا موسیقی")
@@ -330,7 +446,7 @@ private fun MediaStudioScreen(projectName: String) {
                     Text("تکرار صدای پس‌زمینه تا پایان ویدئو (مناسب موسیقی)")
                 }
                 Text(
-                    "پشتیبانی فارسی و کیفیت صدا به موتور TTS و بسته زبان نصب‌شده روی گوشی وابسته است. برای موسیقی، فقط از فایل‌هایی استفاده کنید که اجازه استفاده از آن‌ها را دارید.",
+                    "گویندگی با مدل عصبی فارسی درون سازه‌بان و بدون سرویس ابری انجام می‌شود. برای موسیقی، فقط از فایل‌هایی استفاده کنید که اجازه استفاده از آن‌ها را دارید.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -345,7 +461,11 @@ private fun MediaStudioScreen(projectName: String) {
                 ) { Text(if (exporting) "در حال ساخت ویدئو…" else "ساخت ویدئوی MP4 روی گوشی") }
                 if (exporting) {
                     LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-                    Text("پیشرفت تقریبی: $progress٪")
+                    Text("پیشرفت واقعی تدوین: $progress٪")
+                    OutlinedButton(
+                        onClick = { exportWorkId?.let { WorkManager.getInstance(context).cancelWorkById(it) } },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("لغو پردازش") }
                 }
                 Button(
                     onClick = { shareOutput() },
@@ -365,10 +485,183 @@ private fun MediaStudioScreen(projectName: String) {
                 Text(status, style = MaterialTheme.typography.bodySmall)
             }
         }
+        if (exportHistory.isNotEmpty()) {
+            Card {
+                Column(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("سوابق ویدئوهای این پروژه", style = MaterialTheme.typography.titleMedium)
+                    exportHistory.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    when (item.status) {
+                                        CreativeMediaExportEntity.ENQUEUED -> "در صف پردازش"
+                                        CreativeMediaExportEntity.RUNNING -> "در حال پردازش"
+                                        CreativeMediaExportEntity.COMPLETED -> "تکمیل‌شده · MP4"
+                                        CreativeMediaExportEntity.FAILED -> "پردازش ناموفق"
+                                        CreativeMediaExportEntity.CANCELLED -> "لغوشده"
+                                        else -> item.status
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                if (item.status == CreativeMediaExportEntity.COMPLETED) {
+                                    Text(
+                                        "${item.durationMs ?: 0L} میلی‌ثانیه · ${((item.byteCount ?: 0L) / 1024L)} کیلوبایت",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                } else if (!item.failureReason.isNullOrBlank()) {
+                                    Text(item.failureReason, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            if (item.status == CreativeMediaExportEntity.COMPLETED) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedButton(onClick = {
+                                        scope.launch {
+                                            val candidate = withContext(Dispatchers.IO) {
+                                                verifiedExportFile(context, item)
+                                            }
+                                            if (candidate != null) {
+                                                val uri = FileProvider.getUriForFile(
+                                                    context,
+                                                    "${context.packageName}.fileprovider",
+                                                    candidate
+                                                )
+                                                val viewIntent = Intent(Intent.ACTION_VIEW)
+                                                    .setDataAndType(uri, item.mimeType ?: "video/mp4")
+                                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                runCatching {
+                                                    context.startActivity(Intent.createChooser(viewIntent, "پخش ویدئوی سازه‌بان"))
+                                                }.onFailure {
+                                                    status = "برنامه‌ای برای پخش این فایل پیدا نشد: ${it.message}"
+                                                }
+                                            } else {
+                                                status = "فایل موجود نیست یا کنترل اندازه و SHA-256 آن ناموفق بود."
+                                            }
+                                        }
+                                    }) { Text("پخش") }
+                                    OutlinedButton(onClick = {
+                                        scope.launch {
+                                            val candidate = withContext(Dispatchers.IO) {
+                                                verifiedExportFile(context, item)
+                                            }
+                                            if (candidate != null) {
+                                                outputFile = candidate
+                                                status = "صحت فایل و SHA-256 تأیید شد؛ خروجی قبلی آماده اشتراک‌گذاری است."
+                                                withContext(Dispatchers.IO) {
+                                                    historyRepository.markAccessed(
+                                                        item.requestId,
+                                                        projectIdentity.organizationId,
+                                                        projectIdentity.projectId,
+                                                        System.currentTimeMillis()
+                                                    )
+                                                }
+                                            } else {
+                                                outputFile = null
+                                                status = "فایل خروجی موجود نیست یا اندازه/اثر انگشت آن معتبر نیست."
+                                            }
+                                        }
+                                    }) { Text("بازیابی") }
+                                    OutlinedButton(onClick = { pendingDelete = item }) { Text("حذف") }
+                                }
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
         Text(
-            "محدودیت شفاف: این موتور، تدوین ویدئوی واقعی از تصاویر و صدا را به‌صورت داخلی انجام می‌دهد؛ تولید مولد ویدئو از متن یا تبدیل یک عکس به حرکت سینمایی، هنوز موتور جداگانه و سازگار با سخت‌افزار یا سرویس استنتاجی لازم دارد.",
+            "محدودیت شفاف: حرکت دوربین و تدوین MP4 درون‌برنامه‌ای است؛ تولید مولد صحنه و حرکت طبیعی شخصیت‌ها از متن یا تصویر هنوز به موتور ویدئوساز جداگانه نیاز دارد.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+
+    val deleteItem = pendingDelete
+    if (deleteItem != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("حذف خروجی و سابقه") },
+            text = { Text("فایل MP4 و رکورد تاریخچه این پروژه حذف شوند؟ این عملیات قابل بازگشت نیست.") },
+            confirmButton = {
+                Button(onClick = {
+                    pendingDelete = null
+                    scope.launch {
+                        val fileRemovedOrMissing = withContext(Dispatchers.IO) {
+                            val file = managedExportFile(context, deleteItem)
+                            when {
+                                file == null -> false
+                                !file.exists() -> true
+                                !file.isFile || file.length() != deleteItem.byteCount -> false
+                                deleteItem.sha256.isNullOrBlank() || sha256File(file) != deleteItem.sha256 -> false
+                                else -> file.delete()
+                            }
+                        }
+                        if (fileRemovedOrMissing) {
+                            val rowRemoved = withContext(Dispatchers.IO) {
+                                historyRepository.deleteCompleted(
+                                    deleteItem.requestId,
+                                    projectIdentity.organizationId,
+                                    projectIdentity.projectId
+                                )
+                            }
+                            if (rowRemoved) {
+                                outputFile = null
+                                status = "فایل و سابقه خروجی حذف شدند."
+                            } else {
+                                status = "فایل بررسی و حذف شد، اما رکورد تاریخچه تغییر نکرد؛ صفحه را تازه‌سازی کنید."
+                            }
+                        } else {
+                            status = "حذف انجام نشد؛ مسیر فایل یا اندازه و SHA-256 با سابقه معتبر تطبیق نداشت."
+                        }
+                    }
+                }) { Text("حذف قطعی") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("انصراف") }
+            }
+        )
+    }
+}
+
+
+/** Resolve only a managed export in this app's private media_exports directory. */
+private fun managedExportFile(context: android.content.Context, item: CreativeMediaExportEntity): File? {
+    return runCatching {
+        val reference = item.outputReference ?: return null
+        val uri = Uri.parse(reference)
+        if (uri.scheme != "file") return null
+        val file = File(uri.path ?: return null).canonicalFile
+        val expectedDirectory = File(context.filesDir, "media_exports").canonicalFile
+        file.takeIf { it.parentFile == expectedDirectory }
+    }.getOrNull()
+}
+
+/** Recompute the persisted digest before trusting a recovered private media file. */
+private fun verifiedExportFile(context: android.content.Context, item: CreativeMediaExportEntity): File? {
+    val file = managedExportFile(context, item) ?: return null
+    if (!file.isFile || file.length() != item.byteCount) return null
+    val expected = item.sha256?.takeIf { it.matches(Regex("[a-f0-9]{64}")) } ?: return null
+    return file.takeIf { runCatching { sha256File(it) == expected }.getOrDefault(false) }
+}
+
+private fun sha256File(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
 }

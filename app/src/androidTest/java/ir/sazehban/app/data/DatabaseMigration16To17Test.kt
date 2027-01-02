@@ -55,13 +55,15 @@ class DatabaseMigration16To17Test {
         try {
             raw.execSQL("DROP TABLE IF EXISTS ai_workflow_tasks")
             raw.execSQL("DROP TABLE IF EXISTS ai_workflow_runs")
+            raw.execSQL("DROP TABLE IF EXISTS creative_task_checkpoints")
+            raw.execSQL("DROP TABLE IF EXISTS creative_engine_health")
             raw.version = 16
         } finally {
             raw.close()
         }
 
         val migrated = Room.databaseBuilder(context, SazehbanDatabase::class.java, databaseName)
-            .addMigrations(SazehbanDatabase.MIGRATION_16_17)
+            .addMigrations(SazehbanDatabase.MIGRATION_16_17, SazehbanDatabase.MIGRATION_17_18, SazehbanDatabase.MIGRATION_18_19, SazehbanDatabase.MIGRATION_19_20)
             .build()
         try {
             val sql = migrated.openHelper.writableDatabase

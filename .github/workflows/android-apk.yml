@@ -12,6 +12,7 @@ on:
       - feature/ux-simplification-workflows-v1
       - feature/receipt-invoice-extraction-v1
       - feature/executive-ai-voice-ocr-v2
+      - feature/creative-orchestrator-core-pr-v1
       - feature/ai-self-learning-research-v1
   push:
     branches:
@@ -33,6 +34,7 @@ on:
       - feature/scan-to-ledger-automation-v1
       - feature/executive-ai-voice-ocr-v2
       - feature/ai-self-learning-research-v1
+      - feature/creative-orchestrator-core-pr-v1
 # Every capability commit on this branch is built before release review.
 # UX simplification changes are validated on their exact head commit.
 permissions:
@@ -86,6 +88,21 @@ jobs:
           # Keep hardware acceleration enabled; the preceding step grants this ephemeral runner access to /dev/kvm.
           emulator-boot-timeout: 600
           script: gradle connectedDebugAndroidTest --stacktrace
+      - name: Verify and export Room schema snapshot
+        run: |
+          set -euo pipefail
+          SCHEMA_DIR="app/schemas/ir.sazehban.app.data.SazehbanDatabase"
+          test -d "$SCHEMA_DIR"
+          find "$SCHEMA_DIR" -maxdepth 1 -type f -name '*.json' -print
+          test -s "$SCHEMA_DIR/20.json"
+          python3 -m json.tool "$SCHEMA_DIR/20.json" > /dev/null
+      - name: Upload Room schema snapshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: sazehban-room-schema-v20-build-${{ github.run_number }}
+          path: app/schemas/**/*.json
+          if-no-files-found: error
+          compression-level: 6
       - name: Build debug APK (test only)
         run: gradle assembleDebug --stacktrace
       - name: Upload debug APK
@@ -175,8 +192,8 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           EXPECTED_VERSION_CODE="$GITHUB_RUN_NUMBER"
           test "$EXPECTED_VERSION_CODE" -gt 129
-          printf '%s\n' "$BADGING" | grep -Fq "package: name='ir.sazehban.mobile' versionCode='$EXPECTED_VERSION_CODE' versionName='1.30.0'"
-          echo "Package ID and unique monotonic versionCode $EXPECTED_VERSION_CODE verified (greater than 129)."
+          printf '%s\n' "$BADGING" | grep -Fq "package: name='ir.sazehban.mobile' versionCode='$EXPECTED_VERSION_CODE' versionName='1.34.0'"
+          echo "Package ID, versionName 1.34.0 and unique monotonic versionCode $EXPECTED_VERSION_CODE verified."
 
           SIGNATURE="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
           printf '%s\n' "$SIGNATURE"
@@ -188,7 +205,7 @@ jobs:
         if: env.ANDROID_KEYSTORE_BASE64 != ''
         uses: actions/upload-artifact@v4
         with:
-          name: sazehban-release-signed-v1.30.0-build-${{ github.run_number }}
+          name: sazehban-release-signed-v1.34.0-build-${{ github.run_number }}
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - name: Explain missing signing setup

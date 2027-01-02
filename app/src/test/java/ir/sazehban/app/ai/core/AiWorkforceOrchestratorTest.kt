@@ -37,6 +37,33 @@ class AiWorkforceOrchestratorTest {
     }
 
     @Test
+    fun broadEnterpriseRequestRoutesToDistinctSpecialistDomains() {
+        val plan = AiWorkforceOrchestrator.plan(request(
+            "طراحی معماری و نقشه CAD/BIM، مدیریت ساختمان و تعمیرات، حسابداری، کدنویسی و ارتقای سازه‌بان"
+        ))
+        val domains = plan.assignments.map { it.domain }.toSet()
+        assertTrue(AiWorkDomain.ARCHITECTURE_DESIGN in domains)
+        assertTrue(AiWorkDomain.CAD_BIM in domains)
+        assertTrue(AiWorkDomain.PROPERTY_MANAGEMENT in domains)
+        assertTrue(AiWorkDomain.FACILITY_OPERATIONS in domains)
+        assertTrue(AiWorkDomain.ACCOUNTING in domains)
+        assertTrue(AiWorkDomain.SOFTWARE_ENGINEERING in domains)
+        assertEquals(AiWorkRisk.HIGH, plan.risk)
+        assertTrue(plan.requiresHumanApproval)
+        assertTrue(plan.assignments.filter { it.domain in setOf(
+            AiWorkDomain.ARCHITECTURE_DESIGN, AiWorkDomain.CAD_BIM, AiWorkDomain.SOFTWARE_ENGINEERING
+        ) }.all { it.requiresHumanReview })
+    }
+
+    @Test
+    fun specialistRosterIsUniqueAndCoversEveryDeclaredDomain() {
+        val roster = AiWorkforceOrchestrator.roster()
+        assertEquals(roster.size, roster.map { it.id }.distinct().size)
+        val covered = roster.flatMap { it.domains }.toSet()
+        assertEquals(AiWorkDomain.values().toSet(), covered)
+    }
+
+    @Test
     fun highImpactActionIsDeniedUntilHumanApproval() {
         val denied = AiWorkforceOrchestrator.authorizeAction(AiProposedAction.ISSUE_PAYMENT, false, true)
         assertFalse(denied.allowed)

@@ -41,6 +41,8 @@ import java.text.NumberFormat
 import java.util.Locale
 import androidx.room.withTransaction
 import ir.sazehban.app.data.SazehbanDatabase
+import ir.sazehban.app.data.LegacyProjectIndexMigration
+import ir.sazehban.app.data.LegacyExpenseMigration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -222,11 +224,31 @@ private fun SazehbanApp() {
             if (isEmpty()) add("پروژه نمونه")
         }
     }
+    LaunchedEffect(Unit) {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val database = SazehbanDatabase.get(context)
+                LegacyProjectIndexMigration.migrateOnce(prefs, database)
+                database.projects().activeProjects(LegacyProjectIndexMigration.ORGANIZATION_ID)
+            }
+        }.onSuccess { storedProjects ->
+            // Room is the authoritative project index after the one-time legacy import.
+            projects.clear()
+            projects.addAll(storedProjects.map { it.name })
+            if (storedProjects.none { it.name.equals(project, ignoreCase = true) }) {
+                project = storedProjects.firstOrNull()?.name ?: "پروژه نمونه"
+            }
+            prefs.edit().putString("project_name", project).apply()
+        }.onFailure { failure ->
+            // Keep the legacy in-memory list visible; never erase it on migration failure.
+            projectMessage = "انتقال فهرست پروژه‌های قدیمی به پایگاه داده انجام نشد؛ اطلاعات قبلی حفظ شده است. ${failure.message.orEmpty()}"
+        }
+    }
     var showRenameProjectDialog by remember { mutableStateOf(false) }
     var renameProjectName by remember { mutableStateOf(project) }
+    // The project index is stored in Room. Keep only the selected project name as UI state.
     fun persistProjects() {
-        prefs.edit().putString("projects_list", JSONArray(projects).toString())
-            .putString("project_name", project).apply()
+        prefs.edit().putString("project_name", project).apply()
     }
     fun renameActiveProject(newNameInput: String) {
         val oldName = project.trim()
@@ -332,8 +354,7 @@ private fun SazehbanApp() {
                 val index = projects.indexOf(oldName)
                 if (index >= 0) projects[index] = newName else projects.add(newName)
                 project = newName
-                editor.putString("projects_list", JSONArray(projects).toString())
-                    .putString("project_name", newName).apply()
+                editor.putString("project_name", newName).apply()
                 projectMessage = "نام پروژه تغییر کرد و اطلاعات مالی و خرید در پایگاه داده نیز به نام جدید منتقل شد."
             } catch (e: Exception) {
                 projectMessage = e.message ?: "تغییر نام انجام نشد؛ اطلاعات قبلی دست‌نخورده باقی ماند."
@@ -343,6 +364,8 @@ private fun SazehbanApp() {
     var title by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var expenseRecorder by remember { mutableStateOf("") }
+    var isSavingExpense by remember(project) { mutableStateOf(false) }
+    var expenseStorageReady by remember(project) { mutableStateOf(false) }
     var expenseSearch by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -412,11 +435,14 @@ private fun SazehbanApp() {
                 val restored = mutableListOf<Expense>()
                 for (i in 0 until imported.length()) {
                     val item = imported.getJSONObject(i)
+                    val title = item.optString("title").trim()
                     val rawValue = item.optLong("amount", -1L)
                     val value = if (format == "sazehban-backup-v2") rawValue else runCatching { Math.multiplyExact(rawValue, 10L) }.getOrDefault(-1L)
+                    require(title.isNotBlank()) { "شرح یکی از هزینه‌ها خالی است." }
                     require(value > 0L) { "مبلغ یکی از هزینه‌ها معتبر نیست." }
-                    restored.add(Expense(item.optString("title"), value, item.optString("project"), item.optString("recordedBy")))
+                    restored.add(Expense(title, value, item.optString("project"), item.optString("recordedBy")))
                 }
+                val restoredExtras = linkedMapOf<String, String>()
                 val extraKeys = listOf("contractor_contracts", "ops_projects", "ops_employees", "ops_attendance", "ops_checks")
                 extraKeys.forEach { key ->
                     if (root.has(key)) {
@@ -426,16 +452,47 @@ private fun SazehbanApp() {
                             if (key == "contractor_contracts") convertLegacyContractsToRial(checkedArray)
                             else convertLegacyOperationsToRial(key, checkedArray)
                         }
-                        prefs.edit().putString(key, checkedArray.toString()).apply()
+                        restoredExtras[key] = checkedArray.toString()
                     }
                 }
-                val restoredProject = root.optString("project", project)
-                project = restoredProject
-                prefs.edit().putString("project_name", restoredProject).apply()
-                expenses.clear()
-                expenses.addAll(restored)
-                saveExpenses(prefs, expenses, project)
-                error = "بازیابی انجام شد؛ ${restored.size} هزینه بارگذاری شد."
+                val restoredProject = root.optString("project", project).trim()
+                require(restoredProject.isNotBlank()) { "نام پروژه داخل فایل پشتیبان معتبر نیست." }
+                val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(raw.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+                projectRenameScope.launch {
+                    val importResult = runCatching {
+                        withContext(Dispatchers.IO) {
+                            val records = restored.map { item ->
+                                ir.sazehban.app.data.LegacyExpenseRecord(
+                                    title = item.title,
+                                    amountRial = item.amount,
+                                    projectName = item.project.ifBlank { restoredProject },
+                                    recordedBy = item.recordedBy
+                                )
+                            }
+                            LegacyExpenseMigration.importRestoredExpenses(
+                                database = SazehbanDatabase.get(context),
+                                organizationId = LegacyProjectIndexMigration.ORGANIZATION_ID,
+                                projectName = restoredProject,
+                                records = records,
+                                backupFingerprint = fingerprint
+                            )
+                        }
+                    }
+                    importResult.onSuccess {
+                        restoredExtras.forEach { (key, value) -> prefs.edit().putString(key, value).apply() }
+                        project = restoredProject
+                        if (projects.none { it.equals(restoredProject, ignoreCase = true) }) projects.add(0, restoredProject)
+                        prefs.edit().putString("project_name", restoredProject).apply()
+                        expenses.clear()
+                        expenses.addAll(restored)
+                        saveExpenses(prefs, expenses, restoredProject)
+                        error = "بازیابی انجام شد؛ ${restored.size} هزینه به پایگاه داده منتقل شد. سوابق قبلی حذف نشدند."
+                    }.onFailure { failure ->
+                        error = "بازیابی هزینه‌ها در پایگاه داده انجام نشد؛ اطلاعات فعلی حفظ شدند. ${failure.message.orEmpty()}"
+                    }
+                }
             } catch (e: Exception) {
                 error = "بازیابی ناموفق بود: ${e.message ?: "فایل نامعتبر است."}"
             }
@@ -451,6 +508,31 @@ private fun SazehbanApp() {
                 SazehbanDatabase.get(context).projectProfiles().units("local-default-organization", scopedProjectId)
             }
         }.getOrDefault(emptyList())
+    }
+    LaunchedEffect(project) {
+        expenseStorageReady = false
+        val database = SazehbanDatabase.get(context)
+        val projectId = LegacyExpenseMigration.projectId(project)
+        runCatching {
+            withContext(Dispatchers.IO) {
+                LegacyExpenseMigration.migrateProjectOnce(
+                    preferences = prefs,
+                    database = database,
+                    organizationId = LegacyProjectIndexMigration.ORGANIZATION_ID,
+                    projectName = project
+                )
+                database.finance().expenses(LegacyProjectIndexMigration.ORGANIZATION_ID, projectId)
+            }
+        }.onSuccess { storedExpenses ->
+            expenses.clear()
+            expenses.addAll(storedExpenses.map { row ->
+                Expense(row.title, row.amount, project, row.employeeName)
+            })
+            expenseStorageReady = true
+            error = ""
+        }.onFailure { failure ->
+            error = "هزینه‌ها از پایگاه داده بارگذاری نشدند؛ داده‌های قدیمی حفظ شده‌اند. ${failure.message.orEmpty()}"
+        }
     }
     val total = expenses.sumOf { it.amount }
     var financeDashboardRows by remember(project) {
@@ -499,12 +581,30 @@ private fun SazehbanApp() {
                         TextButton(onClick = {
                             if (target == project) {
                                 projectMessage = "برای حذف از فهرست، ابتدا پروژه دیگری را فعال کنید."
+                                projectToRemove = null
                             } else {
-                                projects.remove(target)
-                                persistProjects()
-                                projectMessage = "پروژه از فهرست خارج شد؛ اطلاعات آن حفظ شده است."
+                                projectToRemove = null
+                                projectRenameScope.launch {
+                                    val archived = runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            SazehbanDatabase.get(context).projects().archiveByNameForOrganization(
+                                                LegacyProjectIndexMigration.ORGANIZATION_ID,
+                                                target,
+                                                System.currentTimeMillis()
+                                            ) == 1
+                                        }
+                                    }.getOrElse { failure ->
+                                        projectMessage = "خروج پروژه از فهرست انجام نشد: ${failure.message.orEmpty()}"
+                                        false
+                                    }
+                                    if (archived) {
+                                        projects.remove(target)
+                                        projectMessage = "پروژه از فهرست فعال خارج شد؛ اطلاعات و اسناد آن در پایگاه داده حفظ شدند."
+                                    } else if (projectMessage.isBlank()) {
+                                        projectMessage = "پروژه در فهرست فعال پیدا نشد؛ اطلاعات آن حذف نشده است."
+                                    }
+                                }
                             }
-                            projectToRemove = null
                         }) { Text(tr("تأیید حذف از فهرست")) }
                     },
                     dismissButton = {
@@ -532,8 +632,9 @@ private fun SazehbanApp() {
                             selected = false,
                             onClick = {
                                 context.startActivity(
-                                    Intent(context, UnifiedAiStudioActivity::class.java)
-                                        .putExtra("project_name", project)
+                                    ProjectIdentity.fromProjectName(project).attachTo(
+                                            Intent(context, UnifiedAiStudioActivity::class.java)
+                                        )
                                 )
                             },
                             icon = { Text("✦", style = MaterialTheme.typography.titleLarge, color = Teal) },
@@ -897,7 +998,7 @@ private fun SazehbanApp() {
                                                 TextButton(onClick = { projectToRemove = savedProject }) { Text(tr("حذف")) }
                                                 TextButton(onClick = {
                                                     project = savedProject
-                                                    prefs.edit().putString("project_name", savedProject).apply()
+                                                    persistProjects()
                                                     val scopedExpenses = prefs.getString(projectDataKey("expenses", savedProject), null)
                                                     val scopedContracts = prefs.getString(projectDataKey("contractor_contracts", savedProject), null)
                                                     expenses.clear()
@@ -1011,24 +1112,50 @@ private fun SazehbanApp() {
                                     )
                                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                                     Button(
+                                        enabled = expenseStorageReady && !isSavingExpense,
                                         onClick = {
                                             val value = SazehbanFormat.parseRial(amount)
                                             val activeProjectName = project.trim()
                                             if (title.isBlank() || expenseRecorder.isBlank() || activeProjectName.isBlank() || value == null || value <= 0L) {
                                                 error = "نام ثبت‌کننده، پروژه، شرح و مبلغ معتبر را وارد کنید."
+                                            } else if (!expenseStorageReady || isSavingExpense) {
+                                                error = "پایگاه داده هزینه‌ها هنوز آماده نیست؛ پس از تکمیل بارگذاری دوباره تلاش کنید."
                                             } else {
-                                                expenses.add(0, Expense(title.trim(), value, activeProjectName, expenseRecorder.trim()))
-                                                saveExpenses(prefs, expenses, activeProjectName)
-                                                title = ""
-                                                amount = ""
-                                                expenseRecorder = ""
-                                                error = ""
+                                                isSavingExpense = true
+                                                projectRenameScope.launch {
+                                                    val saved = runCatching {
+                                                        withContext(Dispatchers.IO) {
+                                                            LegacyExpenseMigration.saveNewExpense(
+                                                                database = SazehbanDatabase.get(context),
+                                                                organizationId = LegacyProjectIndexMigration.ORGANIZATION_ID,
+                                                                projectName = activeProjectName,
+                                                                title = title.trim(),
+                                                                amountRial = value,
+                                                                recordedBy = expenseRecorder.trim()
+                                                            )
+                                                        }
+                                                    }
+                                                    saved.onSuccess { row ->
+                                                        expenses.add(0, Expense(row.title, row.amount, activeProjectName, row.employeeName))
+                                                        financeDashboardRows = (financeDashboardRows.orEmpty().filterNot { it.id == row.id } + row)
+                                                            .sortedByDescending { it.createdAt }
+                                                        // Room is authoritative after this save; do not mirror the new row into legacy JSON.
+                                                        // Keeping both stores writable can make the size-based legacy importer re-import it later.
+                                                        title = ""
+                                                        amount = ""
+                                                        expenseRecorder = ""
+                                                        error = ""
+                                                    }.onFailure { failure ->
+                                                        error = "ثبت هزینه در پایگاه داده انجام نشد: ${failure.message.orEmpty()}"
+                                                    }
+                                                    isSavingExpense = false
+                                                }
                                             }
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(14.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Navy)
-                                    ) { Text(tr("ذخیره هزینه")) }
+                                    ) { Text(if (isSavingExpense) tr("در حال ثبت…") else tr("ذخیره هزینه")) }
                                 }
                             }
                         }
